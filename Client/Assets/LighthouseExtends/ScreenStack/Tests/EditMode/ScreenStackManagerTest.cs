@@ -78,8 +78,7 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
         public IEnumerator Close_EmptyStack_DoesNotThrow() => UniTask.ToCoroutine(async () =>
         {
             var manager = CreateManager(out _);
-            Assert.DoesNotThrow(() => manager.Close().Forget());
-            await UniTask.DelayFrame(1);
+            await manager.Close();
         });
 
         [UnityTest]

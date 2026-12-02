@@ -54,6 +54,12 @@ await sceneManager.BackScene();
 
 ---
 
+## Editor: Play Mode Start Scene
+
+Entering Play Mode from an arbitrary open scene builds that scene's scopes before the product starts. `PlayModeStartSceneSettings` (`Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset`, menu `Lighthouse/Settings/PlayModeStartSceneSettings`) makes the Editor always enter Play Mode from `startScene` instead. It is disabled by default. While one of `excludedScenes` is the active scene, Play Mode starts from that scene as usual. During a Unity Test Framework run the start scene is never redirected.
+
+---
+
 ## Documentation
 
 Full feature reference, setup guide, and architecture overview:  

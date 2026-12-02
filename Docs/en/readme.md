@@ -12,6 +12,7 @@
   - [Scene Interception](#scene-interception)
   - [Back Navigation](#back-navigation)
   - [SceneCameraManager](#scenecameramanager)
+  - [Play Mode Start Scene (Editor only)](#play-mode-start-scene-editor-only)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [IScreenStackData](#iscreenstackdata)
@@ -237,6 +238,20 @@ Automatically rebuilds the URP camera stack on every transition.
 - The UI camera (used by Canvas) is always added as the last Overlay
 
 To control camera order, implement `ISceneCamera` and return the appropriate `SceneCameraType` and `CameraDefaultDepth`.
+
+On every rebuild the stack is built only from the current camera list: the new Base camera's stack is cleared right after it is set up as Base, then the Overlay cameras are added in order. A stack configured on a camera in the Inspector is discarded. The previous Base camera is cleared only while it is still alive and differs from the new Base camera (it may already be destroyed by an Exclusive transition); Overlay cameras are never cleared.
+
+---
+
+### Play Mode Start Scene (Editor only)
+
+Entering Play Mode from an arbitrary open scene (for example a module scene) builds that scene's LifetimeScope before the product starts, which breaks the startup. `PlayModeStartSceneSettings` makes the Editor always enter Play Mode from a fixed start scene.
+
+- Settings asset: `Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset` (menu `Lighthouse/Settings/PlayModeStartSceneSettings`). Created automatically when the Editor loads scripts, whether the feature is enabled or not (except in batch mode and while building a player), or when the menu is opened, like `SceneEditSettings`. It is disabled by default, so Play Mode does not change.
+- `enablePlayModeStartScene`: disabled by default, so importing the package does not change how Play Mode starts.
+- `startScene`: the scene Play Mode starts from. Enabled with no start scene is reported as an error and Play Mode starts from the open scene.
+- `excludedScenes`: scenes meant to be played on their own (benchmarks, sandboxes). While one of them is the active scene, Play Mode starts from it.
+- During a Unity Test Framework run the start scene is never redirected. The Test Framework is an optional reference (`versionDefines`); without it only the PlayMode test scene (`Assets/InitTestScene*`) is detected.
 
 ---
 

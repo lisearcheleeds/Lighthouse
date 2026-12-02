@@ -25,6 +25,11 @@ namespace Lighthouse.Scene.SceneCamera
             this.canvasSceneObject = canvasSceneObject;
         }
 
+        // The stack is always rebuilt from the current list only, independent of each camera's history
+        // (a stack built in the Inspector, or a camera that switched between Base and Overlay, leaves nothing behind).
+        // ClearStackCamera is called only on live cameras whose render type is Base:
+        // URP returns null from cameraStack for non-Base cameras, and only the Base camera ever receives AddStackCamera,
+        // so the previous Overlay cameras are not cleared.
         void ISceneCameraManager.UpdateCameraStack(
             IMainSceneManager mainSceneManager,
             SceneTransitionDiff sceneTransitionDiff)
@@ -50,17 +55,12 @@ namespace Lighthouse.Scene.SceneCamera
                 return;
             }
 
-            if (BaseCamera != null)
+            // Clear the previous Base while it is still a Base camera: it may become an Overlay in the new list
+            // or stay alive outside the list, and neither should keep a stale stack.
+            // An Exclusive transition unloads the previous scene before this runs, so the previous Base may already be destroyed.
+            if (BaseCamera != null && !ReferenceEquals(BaseCamera, baseCamera) && BaseCamera.GetCamera() != null)
             {
                 BaseCamera.ClearStackCamera();
-            }
-
-            if (OverlayCameraList != null)
-            {
-                foreach (var overlayCamera in OverlayCameraList)
-                {
-                    overlayCamera.ClearStackCamera();
-                }
             }
 
             BaseCamera = baseCamera;
@@ -68,6 +68,7 @@ namespace Lighthouse.Scene.SceneCamera
 
             var depth = 0.0f;
             BaseCamera.SetupCamera(CameraRenderType.Base, depth);
+            BaseCamera.ClearStackCamera();
 
             foreach (var overlayCamera in overlayCameraList)
             {

@@ -12,6 +12,7 @@
   - [씬 인터셉트](#씬-인터셉트)
   - [뒤로 가기 내비게이션](#뒤로-가기-내비게이션)
   - [SceneCameraManager](#scenecameramanager)
+  - [Play Mode 시작 씬 (에디터 전용)](#play-mode-시작-씬-에디터-전용)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [IScreenStackData](#iscreenstackdata)
@@ -237,6 +238,20 @@ await sceneManager.BackScene(TransitionType.Cross);
 - UI용 카메라(Canvas가 사용)는 항상 마지막 Overlay로 추가
 
 카메라 순서를 제어하려면 `ISceneCamera`를 구현하고 `SceneCameraType`과 `CameraDefaultDepth`를 반환하면 됩니다.
+
+재구성할 때마다 스택은 현재 카메라 목록만으로 다시 구성됩니다. 새 Base 카메라는 Base로 설정한 직후 스택을 비우고, 그 다음 Overlay 카메라를 순서대로 추가합니다. Inspector에서 카메라에 구성한 스택은 사용되지 않습니다. 이전 Base 카메라는 아직 살아 있고 새 Base 카메라와 다를 때만 비웁니다(`Exclusive` 전환으로 이미 파괴되었을 수 있습니다). Overlay 카메라는 비우지 않습니다.
+
+---
+
+### Play Mode 시작 씬 (에디터 전용)
+
+임의로 열린 씬(예: 모듈 씬)에서 Play Mode에 들어가면 프로덕트가 시작되기 전에 그 씬의 LifetimeScope가 구성되어 시작이 깨집니다. `PlayModeStartSceneSettings`를 사용하면 에디터는 항상 정해진 시작 씬에서 Play Mode에 들어갑니다.
+
+- 설정 에셋: `Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset` (메뉴 `Lighthouse/Settings/PlayModeStartSceneSettings`). `SceneEditSettings`와 마찬가지로 에디터가 스크립트를 로드할 때 기능의 활성화 여부와 관계없이 자동으로 생성됩니다(batch mode와 플레이어 빌드 중은 제외). 메뉴를 열 때도 생성됩니다. 기본적으로 비활성화되어 있으므로 Play Mode는 바뀌지 않습니다.
+- `enablePlayModeStartScene`: 기본값은 비활성화. 패키지를 가져와도 Play Mode의 시작 방식은 바뀌지 않습니다.
+- `startScene`: Play Mode를 시작할 씬. 활성화되어 있는데 시작 씬이 설정되지 않은 경우 오류로 로그에 출력하고, 열린 씬에서 Play Mode를 시작합니다.
+- `excludedScenes`: 단독으로 재생하기 위한 씬(벤치마크, 샌드박스 등). 이 중 하나가 활성 씬일 때는 그 씬에서 Play Mode를 시작합니다.
+- Unity Test Framework의 테스트 실행 중에는 시작 씬을 바꾸지 않습니다. Test Framework는 선택적 참조(`versionDefines`)이며, 없으면 PlayMode 테스트용 씬(`Assets/InitTestScene*`)만으로 감지합니다.
 
 ---
 

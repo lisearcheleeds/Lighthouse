@@ -12,6 +12,7 @@
   - [场景拦截](#场景拦截)
   - [返回导航](#返回导航)
   - [SceneCameraManager](#scenecameramanager)
+  - [Play Mode 起始场景（仅限编辑器）](#play-mode-起始场景仅限编辑器)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [IScreenStackData](#iscreenstackdata)
@@ -237,6 +238,20 @@ await sceneManager.BackScene(TransitionType.Cross);
 - UI 摄像机（Canvas 使用）始终作为最后一个 Overlay 添加
 
 若要控制摄像机顺序，实现 `ISceneCamera` 并返回对应的 `SceneCameraType` 和 `CameraDefaultDepth` 即可。
+
+每次重建时，栈只根据当前的摄像机列表重新组建：新的 Base 摄像机在被设为 Base 后立即清空其栈，然后按顺序添加 Overlay 摄像机。在 Inspector 中为摄像机配置的栈不会被使用。上一个 Base 摄像机仅在其仍然存活且与新的 Base 摄像机不同时才会被清空（它可能已在 `Exclusive` 过渡中被销毁）。Overlay 摄像机不会被清空。
+
+---
+
+### Play Mode 起始场景（仅限编辑器）
+
+从任意打开的场景（例如模块场景）进入 Play Mode 时，该场景的 LifetimeScope 会在产品启动之前被构建，导致启动失败。使用 `PlayModeStartSceneSettings` 可以让编辑器始终从固定的起始场景进入 Play Mode。
+
+- 设置资源：`Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset`（菜单 `Lighthouse/Settings/PlayModeStartSceneSettings`）。与 `SceneEditSettings` 相同，编辑器加载脚本时无论功能是否启用都会自动创建（batch mode 和构建播放器期间除外），打开菜单时也会创建。默认禁用，因此 Play Mode 不会改变。
+- `enablePlayModeStartScene`：默认禁用，导入包不会改变 Play Mode 的启动方式。
+- `startScene`：Play Mode 的起始场景。启用但未设置起始场景时，会作为错误输出日志，并从当前打开的场景开始 Play Mode。
+- `excludedScenes`：用于单独运行的场景（基准测试、沙盒等）。当其中之一为活动场景时，从该场景开始 Play Mode。
+- 在 Unity Test Framework 的测试运行期间不会切换起始场景。Test Framework 是可选引用（`versionDefines`），没有它时仅通过 PlayMode 测试用场景（`Assets/InitTestScene*`）进行检测。
 
 ---
 
