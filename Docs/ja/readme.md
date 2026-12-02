@@ -12,6 +12,7 @@
   - [シーンのインターセプト](#シーンのインターセプト)
   - [戻るナビゲーション](#戻るナビゲーション)
   - [SceneCameraManager](#scenecameramanager)
+  - [Play Mode の開始シーン（エディター専用）](#play-mode-の開始シーンエディター専用)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [IScreenStackData](#iscreenstackdata)
@@ -237,6 +238,20 @@ URP のカメラスタックを遷移のたびに自動で再構築します。
 - UI 用カメラ（Canvas が使う）は常に末尾の Overlay として追加
 
 カメラの順序を制御したい場合は `ISceneCamera` を実装し、`SceneCameraType` と `CameraDefaultDepth` を返すようにします。
+
+再構築のたびに、スタックは現在のカメラ一覧だけから組み直します。新しい Base カメラは Base として設定した直後にスタックを空にし、その後 Overlay カメラを順に積みます。Inspector でカメラに組んだスタックは使われません。前回の Base カメラは、まだ生きていて新しい Base カメラと別のときだけ空にします（`Exclusive` の遷移で既に破棄されていることがあります）。Overlay カメラは空にしません。
+
+---
+
+### Play Mode の開始シーン（エディター専用）
+
+任意の開いているシーン（たとえばモジュールシーン）から Play Mode に入ると、プロダクトが起動する前にそのシーンの LifetimeScope が構築され、起動が壊れます。`PlayModeStartSceneSettings` を使うと、エディターは常に決まった開始シーンから Play Mode に入ります。
+
+- 設定アセット: `Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset`（メニュー `Lighthouse/Settings/PlayModeStartSceneSettings`）。`SceneEditSettings` と同じく、エディターがスクリプトを読み込んだときに機能の有効・無効に関係なく自動で作られます（batch mode とプレイヤーのビルド中を除く）。メニューを開いたときにも作られます。既定で無効なので、Play Mode は変わりません。
+- `enablePlayModeStartScene`: 既定で無効。パッケージを取り込んでも Play Mode の開始のしかたは変わりません。
+- `startScene`: Play Mode を開始するシーン。有効なのに開始シーンが未設定の場合はエラーとしてログに出し、開いているシーンから Play Mode を開始します。
+- `excludedScenes`: 単体で再生するためのシーン（ベンチマーク、サンドボックスなど）。いずれかがアクティブシーンのときは、そのシーンから Play Mode を開始します。
+- Unity Test Framework のテスト実行中は開始シーンを切り替えません。Test Framework は任意の参照（`versionDefines`）で、無い場合は PlayMode テスト用のシーン（`Assets/InitTestScene*`）だけで検出します。
 
 ---
 

@@ -30,6 +30,12 @@ namespace Lighthouse.Editor.Menu
             ShowSettings<SceneEditSettings>();
         }
 
+        [MenuItem("Lighthouse/Settings/PlayModeStartSceneSettings")]
+        public static void ShowPlayModeStartSceneSettings()
+        {
+            ShowSettings<PlayModeStartSceneSettings>();
+        }
+
         public static T GetOrCreateSettings<T>() where T : UnityEngine.ScriptableObject
         {
             return LoadSettings<T>() ?? CreateSettings<T>();

@@ -338,6 +338,17 @@ Runs automatically on `EditorBuildSettings.sceneListChanged`. Can also be trigge
 | `SceneEditSettings.asset` | `Assets/Settings/Lighthouse/` | `Lighthouse > Settings > SceneEditSettings` or auto-created on editor startup |
 | `ScreenStackGenerateSettings.asset` | `Assets/Settings/Lighthouse/` | `Lighthouse > Settings > ScreenStackGenerateSettings` |
 | `TextTableEditorSettings.asset` | `Assets/Settings/Lighthouse/` | Auto-created when the TextTable editor window is opened |
+| `PlayModeStartSceneSettings.asset` | `Assets/Settings/Lighthouse/` | `Lighthouse > Settings > PlayModeStartSceneSettings` or auto-created when the editor loads scripts (except in batch mode and while building a player) |
+
+### PlayModeStartSceneSettings
+**File:** `Lighthouse/Editor/Scripts/ScriptableObject/PlayModeStartSceneSettings.cs` (`Lighthouse.Editor.ScriptableObject`)  
+Fixes the scene the Editor enters Play Mode from. Applied by the internal `PlayModeStartSceneProcessor`; ignored during Test Framework runs.
+
+| Field | Description |
+|---|---|
+| `enablePlayModeStartScene` | Default off. When off, Play Mode starts from the open scene as usual |
+| `startScene` | The scene Play Mode starts from. Enabled with no start scene logs an error and Play Mode starts from the open scene |
+| `excludedScenes` | Scenes played on their own (benchmarks, sandboxes). While one of them is the active scene, Play Mode starts from it |
 
 ---
 
