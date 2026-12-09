@@ -155,6 +155,8 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 | `Exclusive` | 按顺序执行：OutAnimation → 旧场景离开 → 场景加载/卸载 → 新场景进入 → InAnimation |
 | `Cross` | 并行交换旧场景和新场景。用于交叉淡入淡出动画 |
 
+过渡到与当前主场景相同的 `MainSceneId` 会抛出 `InvalidOperationException`，过渡不会开始。因为这会被当作同一组内的过渡处理，场景不会重新加载，并在停用状态下结束。`BackScene` 解析出的返回目标或拦截的重定向目标为当前场景时也同样如此。
+
 ---
 
 ### 过渡阶段管线

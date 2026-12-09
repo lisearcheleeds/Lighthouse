@@ -155,6 +155,8 @@ Specified via the `transitionType` argument of `ISceneManager.TransitionScene`.
 | `Exclusive` | Sequentially: OutAnimation → old scene leave → load/unload → new scene enter → InAnimation |
 | `Cross` | Swaps old and new scenes in parallel. Use when you want a crossfade animation |
 
+A transition to the same `MainSceneId` as the current main scene throws `InvalidOperationException` and does not start. It would be treated as a transition within the same group, so the scene would not be loaded again and would be left deactivated. The same applies when the Back target resolved by `BackScene` or an interception redirect target is the current scene.
+
 ---
 
 ### Transition Phase Pipeline

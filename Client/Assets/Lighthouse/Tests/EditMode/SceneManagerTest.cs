@@ -116,6 +116,84 @@ namespace Lighthouse.Tests.EditMode
         });
 
         [UnityTest]
+        public IEnumerator TransitionScene_ToCurrentMainScene_ThrowsWithoutTransition() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManager(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            controller.Reset();
+
+            var thrown = false;
+            try
+            {
+                await manager.TransitionScene(new TestTransitionData(IdA));
+            }
+            catch (InvalidOperationException)
+            {
+                thrown = true;
+            }
+
+            Assert.IsTrue(thrown);
+            Assert.AreEqual(0, controller.CallCount);
+            Assert.IsFalse(manager.IsTransition);
+
+            // The stack is unchanged: Back from A still does nothing, and a new transition still works.
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdA, controller.LastNextTransitionData.MainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator BackScene_ResolvedTargetIsCurrentMainScene_Throws() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManager(controller);
+
+            // Stack A, B (not backable), A: the only Back candidate left is A, the current scene.
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB, canBackTransition: false));
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            controller.Reset();
+
+            var thrown = false;
+            try
+            {
+                await manager.BackScene(TransitionType.Auto);
+            }
+            catch (InvalidOperationException)
+            {
+                thrown = true;
+            }
+
+            Assert.IsTrue(thrown);
+            Assert.AreEqual(0, controller.CallCount);
+        });
+
+        [UnityTest]
+        public IEnumerator TransitionScene_InterceptRedirectToCurrentMainScene_Throws() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new InterceptOnStubController(IdB, new LHSceneInterceptException(new TestTransitionData(IdA)));
+            var manager = CreateManager(controller);
+            await manager.TransitionScene(new TestTransitionData(IdA));
+
+            var thrown = false;
+            try
+            {
+                // B is intercepted and redirected to A, which is the current scene.
+                await manager.TransitionScene(new TestTransitionData(IdB));
+            }
+            catch (InvalidOperationException)
+            {
+                thrown = true;
+            }
+
+            Assert.IsTrue(thrown);
+            Assert.AreEqual(2, controller.CallCount);
+            Assert.IsFalse(manager.IsTransition);
+        });
+
+        [UnityTest]
         public IEnumerator PreReboot_DuringTransition_Throws() => UniTask.ToCoroutine(async () =>
         {
             var controller = new HoldingStubController();
@@ -281,6 +359,35 @@ namespace Lighthouse.Tests.EditMode
             {
                 CallCount++;
                 await tcs.Task;
+            }
+        }
+
+        class InterceptOnStubController : ISceneTransitionController
+        {
+            readonly MainSceneId interceptOn;
+            readonly LHSceneInterceptException toThrow;
+            public int CallCount { get; private set; }
+
+            public InterceptOnStubController(MainSceneId interceptOn, LHSceneInterceptException toThrow)
+            {
+                this.interceptOn = interceptOn;
+                this.toThrow = toThrow;
+            }
+
+            public UniTask StartTransitionSequence(
+                TransitionDataBase transitionData,
+                SceneTransitionDiff sceneTransitionDiff,
+                TransitionDirectionType transitionDirectionType,
+                TransitionType transitionType,
+                CancellationToken cancelToken)
+            {
+                CallCount++;
+                if (transitionData.MainSceneId == interceptOn)
+                {
+                    throw toThrow;
+                }
+
+                return UniTask.CompletedTask;
             }
         }
 

@@ -125,6 +125,14 @@ namespace Lighthouse.Scene
             var nextSceneGroup = sceneGroupProvider.GetSceneGroup(nextTransitionData.MainSceneId);
             var sceneTransitionDiff = new SceneTransitionDiff(currentSceneGroup, currentTransitionData?.MainSceneId, nextSceneGroup, nextTransitionData.MainSceneId);
 
+            // A transition to the current main scene would leave the scene deactivated without loading it again.
+            // This also covers Back targets and interception redirects, which go through here.
+            if (currentTransitionData != null && currentTransitionData.MainSceneId == nextTransitionData.MainSceneId)
+            {
+                throw new InvalidOperationException(
+                    $"[SceneManager] Cannot transition to the current main scene '{nextTransitionData.MainSceneId}'.");
+            }
+
             TransitionDataBase interceptRedirect = null;
 
             try
