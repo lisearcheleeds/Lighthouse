@@ -21,6 +21,8 @@ namespace Lighthouse.Scene
 
         public bool IsTransition { get; private set; }
 
+        public MainSceneId CurrentMainSceneId { get; private set; }
+
         readonly Stack<TransitionDataBase> transitionDataStack = new();
 
         SceneGroup currentSceneGroup;
@@ -161,6 +163,7 @@ namespace Lighthouse.Scene
             }
 
             currentSceneGroup = nextSceneGroup;
+            CurrentMainSceneId = nextTransitionData.MainSceneId;
 
             transitionDataStack.Push(nextTransitionData);
 
@@ -195,6 +198,7 @@ namespace Lighthouse.Scene
 
             transitionDataStack.Clear();
             currentSceneGroup = null;
+            CurrentMainSceneId = null;
         }
     }
 }

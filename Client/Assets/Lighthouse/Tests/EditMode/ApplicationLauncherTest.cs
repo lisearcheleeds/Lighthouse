@@ -204,6 +204,8 @@ namespace Lighthouse.Tests.EditMode
 
             public bool IsTransition { get; set; }
 
+            public MainSceneId CurrentMainSceneId => null;
+
             public UniTask TransitionScene(TransitionDataBase nextTransitionData, TransitionType transitionType, MainSceneId backMainSceneId)
             {
                 log.Add($"TransitionScene:{nextTransitionData.MainSceneId.Name}");

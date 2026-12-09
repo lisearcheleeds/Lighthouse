@@ -116,6 +116,66 @@ namespace Lighthouse.Tests.EditMode
         });
 
         [UnityTest]
+        public IEnumerator CurrentMainSceneId_BeforeFirstTransition_IsNull() => UniTask.ToCoroutine(async () =>
+        {
+            var manager = CreateManager(new StubSceneTransitionController());
+
+            Assert.IsNull(manager.CurrentMainSceneId);
+            await UniTask.CompletedTask;
+        });
+
+        [UnityTest]
+        public IEnumerator CurrentMainSceneId_FollowsForwardAndBackTransitions() => UniTask.ToCoroutine(async () =>
+        {
+            var manager = CreateManager(new StubSceneTransitionController());
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            Assert.AreEqual(IdB, manager.CurrentMainSceneId);
+
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator CurrentMainSceneId_DuringTransition_IsPreviousScene() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new HoldingStubController();
+            var manager = CreateManager(controller);
+
+            var transition = manager.TransitionScene(new TestTransitionData(IdA));
+            Assert.IsNull(manager.CurrentMainSceneId);
+
+            controller.Complete();
+            await transition;
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator CurrentMainSceneId_AfterInterceptRedirect_IsRedirectTarget() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new ThrowOnceStubController(new LHSceneInterceptException(new TestTransitionData(IdC)));
+            var manager = CreateManager(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+
+            Assert.AreEqual(IdC, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator CurrentMainSceneId_AfterPreReboot_IsNull() => UniTask.ToCoroutine(async () =>
+        {
+            var manager = CreateManager(new StubSceneTransitionController());
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.PreReboot();
+
+            Assert.IsNull(manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
         public IEnumerator PreReboot_DuringTransition_Throws() => UniTask.ToCoroutine(async () =>
         {
             var controller = new HoldingStubController();
