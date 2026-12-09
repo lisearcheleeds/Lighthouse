@@ -99,22 +99,6 @@ namespace Lighthouse.Tests.EditMode
             Assert.AreEqual(IdA, controller.LastNextTransitionData.MainSceneId);
         });
 
-        [UnityTest]
-        public IEnumerator PreReboot_ClearsStack_SubsequentBackDoesNothing() => UniTask.ToCoroutine(async () =>
-        {
-            var controller = new StubSceneTransitionController();
-            var manager = CreateManager(controller);
-
-            await manager.TransitionScene(new TestTransitionData(IdA));
-            await manager.TransitionScene(new TestTransitionData(IdB));
-            await manager.PreReboot();
-            controller.Reset();
-
-            await manager.BackScene(TransitionType.Auto);
-
-            Assert.AreEqual(0, controller.CallCount);
-        });
-
         static readonly MainSceneId IdD = new MainSceneId(4, "D");
 
         static ISceneManager CreateManagerWithD(ISceneTransitionController controller)
@@ -205,6 +189,22 @@ namespace Lighthouse.Tests.EditMode
 
             await manager.BackScene(TransitionType.Auto);
             Assert.AreEqual(1, controller.CallCount);
+        });
+
+        [UnityTest]
+        public IEnumerator PreReboot_ClearsStack_SubsequentBackDoesNothing() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManager(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.PreReboot();
+            controller.Reset();
+
+            await manager.BackScene(TransitionType.Auto);
+
+            Assert.AreEqual(0, controller.CallCount);
         });
 
         [UnityTest]
