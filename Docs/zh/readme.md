@@ -363,6 +363,8 @@ public class SampleDialogData : IScreenStackData
 
 这样可以实现「打开对话框后跳转到其他场景，返回时对话框恢复显示」的效果。
 
+每个 `MainSceneId` 只保留最新的一份已保存栈。再次 `Suspend` 同一场景时，该场景较旧的保存会被丢弃（即使反复前进 A → B → A → B …，保存也不会累积）。因此，越过最新一次访问、返回到同一场景更早的访问时，不会恢复栈。
+
 ---
 
 ### ScreenStackModuleProxy

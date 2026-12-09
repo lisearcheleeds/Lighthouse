@@ -363,6 +363,8 @@ Scenes inheriting from `ScreenStackModuleSceneBase` preserve the stack state acr
 
 This enables a workflow where a dialog remains open when navigating to another scene, and is restored upon returning.
 
+Only the newest saved stack is kept per `MainSceneId`. Suspending the same scene again discards its older save, so repeated forward cycles (A → B → A → B …) do not accumulate saves. As a result, going back past the newest visit to an older visit of the same scene restores no stack.
+
 ---
 
 ### ScreenStackModuleProxy

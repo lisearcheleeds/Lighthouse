@@ -363,6 +363,8 @@ public class SampleDialogData : IScreenStackData
 
 이를 통해 「다이얼로그를 열고 다른 씬으로 이동한 뒤 돌아오면 다이얼로그가 복원되는」 동작을 구현할 수 있습니다.
 
+저장되는 스택은 `MainSceneId`마다 최신 1개뿐입니다. 같은 씬을 다시 `Suspend`하면 그 씬의 이전 저장은 버려집니다(A → B → A → B … 로 전진을 반복해도 저장이 쌓이지 않습니다). 따라서 최신 방문보다 이전의 같은 씬까지 뒤로 돌아간 경우에는 스택이 복원되지 않습니다.
+
 ---
 
 ### ScreenStackModuleProxy

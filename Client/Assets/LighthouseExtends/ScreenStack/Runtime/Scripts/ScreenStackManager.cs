@@ -496,6 +496,10 @@ namespace LighthouseExtends.ScreenStack
 
         protected virtual void SuspendScreenStackFromSceneIdCore(MainSceneId mainSceneId)
         {
+            // Keep only the newest suspension per MainSceneId.
+            // Forward cycles (A -> B -> A -> B ...) never resume, so older entries would otherwise pile up.
+            // Going back past the newest visit to an older one restores no screens.
+            ScreenStackDataSceneList.RemoveAll(x => x.SceneId == mainSceneId);
             ScreenStackDataSceneList.Add((mainSceneId, ScreenStackDataList?.ToList() ?? new List<IScreenStackData>()));
         }
     }
