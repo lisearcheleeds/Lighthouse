@@ -226,7 +226,7 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-또한 `TransitionScene`의 `backMainSceneId` 인수를 지정하면 전환 후 스택을 지정된 씬까지 잘라낼 수 있습니다(특정 씬으로의 단축 전환에 유용).
+또한 `TransitionScene`의 `backMainSceneId` 인수를 지정하면 전환 후 스택을 지정된 씬까지 잘라내어, 전환한 씬에서 `BackScene`을 호출했을 때 지정된 씬으로 돌아가게 할 수 있습니다(특정 씬으로의 단축 전환에 유용). 예를 들어 스택이 A → B → C일 때 `backMainSceneId: A`로 D로 전환하면 스택은 A → D가 됩니다. 지정된 씬이 스택에 없으면 경고를 출력하고 잘라내지 않습니다. 전환 대상 씬 자신을 지정하면 스택에 있는 해당 씬의 항목과 그 위의 이력을 새 항목으로 대체합니다.
 
 ---
 

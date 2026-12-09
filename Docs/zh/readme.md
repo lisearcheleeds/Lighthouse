@@ -226,7 +226,7 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-另外，通过为 `TransitionScene` 指定 `backMainSceneId` 参数，可以在过渡后将栈截断到指定场景（适用于跳转到特定场景的快捷导航）。
+另外，通过为 `TransitionScene` 指定 `backMainSceneId` 参数，可以在过渡后将栈截断到指定场景，使从新场景调用 `BackScene` 时返回到该场景（适用于跳转到特定场景的快捷导航）。例如栈为 A → B → C 时，以 `backMainSceneId: A` 过渡到 D 后，栈变为 A → D。指定的场景不在栈中时会输出警告，且不截断栈。如果指定过渡目标场景本身，则会用新条目替换栈中该场景的条目及其之上的历史。
 
 ---
 

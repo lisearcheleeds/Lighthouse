@@ -226,7 +226,7 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the stack down to a specified scene after transitioning (useful for shortcut navigation to a specific scene).
+You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the stack down to a specified scene after transitioning, so that `BackScene` from the new scene returns to that scene (useful for shortcut navigation to a specific scene). For example, with the stack A → B → C, transitioning to D with `backMainSceneId: A` leaves the stack as A → D. If the specified scene is not in the stack, a warning is logged and the stack is not trimmed. If you specify the destination scene itself, its existing entry and everything above it are replaced by the new entry.
 
 ---
 

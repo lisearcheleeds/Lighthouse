@@ -115,6 +115,98 @@ namespace Lighthouse.Tests.EditMode
             Assert.AreEqual(0, controller.CallCount);
         });
 
+        static readonly MainSceneId IdD = new MainSceneId(4, "D");
+
+        static ISceneManager CreateManagerWithD(ISceneTransitionController controller)
+        {
+            var groupD = new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]> { { IdD, Array.Empty<ModuleSceneId>() } });
+            var provider = new StubSceneGroupProvider(new Dictionary<MainSceneId, SceneGroup>
+            {
+                { IdA, GroupA },
+                { IdB, GroupB },
+                { IdC, GroupC },
+                { IdD, groupD }
+            });
+            return (ISceneManager)new SceneManager(controller, new StubMainSceneManager(), new StubModuleSceneManager(), provider);
+        }
+
+        [UnityTest]
+        public IEnumerator TransitionScene_BackMainSceneId_BackReturnsToThatScene() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManagerWithD(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.TransitionScene(new TestTransitionData(IdC));
+            await manager.TransitionScene(new TestTransitionData(IdD), TransitionType.Auto, IdA);
+            controller.Reset();
+
+            // Stack is A, D: Back from D returns to A, and then there is nothing left to go back to.
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(1, controller.CallCount);
+            Assert.AreEqual(IdA, controller.LastNextTransitionData.MainSceneId);
+
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(1, controller.CallCount);
+        });
+
+        [UnityTest]
+        public IEnumerator TransitionScene_BackMainSceneIdIsCurrentScene_KeepsStack() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManagerWithD(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.TransitionScene(new TestTransitionData(IdC), TransitionType.Auto, IdB);
+            controller.Reset();
+
+            // Stack is A, B, C: same as a plain forward transition.
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdB, controller.LastNextTransitionData.MainSceneId);
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdA, controller.LastNextTransitionData.MainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator TransitionScene_BackMainSceneIdNotFound_DoesNotTrim() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManagerWithD(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            LogAssert.Expect(UnityEngine.LogType.Warning, new System.Text.RegularExpressions.Regex("not found in stack"));
+            await manager.TransitionScene(new TestTransitionData(IdC), TransitionType.Auto, IdD);
+            controller.Reset();
+
+            // Stack is A, B, C.
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdB, controller.LastNextTransitionData.MainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator TransitionScene_BackMainSceneIdIsNextScene_ReplacesOlderEntry() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManagerWithD(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.TransitionScene(new TestTransitionData(IdC));
+            await manager.TransitionScene(new TestTransitionData(IdB), TransitionType.Auto, IdB);
+            controller.Reset();
+
+            // The older B entry and everything above it are replaced by the new B: stack is A, B.
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(1, controller.CallCount);
+            Assert.AreEqual(IdA, controller.LastNextTransitionData.MainSceneId);
+
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(1, controller.CallCount);
+        });
+
         [UnityTest]
         public IEnumerator PreReboot_DuringTransition_Throws() => UniTask.ToCoroutine(async () =>
         {

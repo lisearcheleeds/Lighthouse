@@ -166,6 +166,8 @@ namespace Lighthouse.Scene
 
             if (backMainSceneId != null)
             {
+                // Trim below the new entry so that Back from the new scene returns to backMainSceneId.
+                var pushed = transitionDataStack.Pop();
                 var found = transitionDataStack.Any(d => d.MainSceneId == backMainSceneId);
                 if (!found)
                 {
@@ -173,11 +175,19 @@ namespace Lighthouse.Scene
                 }
                 else
                 {
-                    while (0 < transitionDataStack.Count && transitionDataStack.Peek().MainSceneId != backMainSceneId)
+                    while (transitionDataStack.Peek().MainSceneId != backMainSceneId)
+                    {
+                        transitionDataStack.Pop();
+                    }
+
+                    // backMainSceneId is the new scene itself: replace its older entry instead of stacking a duplicate.
+                    if (backMainSceneId == pushed.MainSceneId)
                     {
                         transitionDataStack.Pop();
                     }
                 }
+
+                transitionDataStack.Push(pushed);
             }
         }
 
