@@ -66,6 +66,8 @@ UniTask BackScene(TransitionType transitionType = TransitionType.Auto);
 UniTask PreReboot();
 ```
 
+`TransitionScene` / `BackScene` throw `InvalidOperationException` while `IsTransition` is true (requests are never dropped silently). `BackScene` with no earlier entry in the stack is a no-op.
+
 ### IApplicationLauncher
 **File:** `Lighthouse/Runtime/Scripts/Scene/IApplicationLauncher.cs`  
 **Namespace:** `Lighthouse.Scene`  
@@ -219,7 +221,7 @@ Base class for dialogs and overlays.
 
 ```csharp
 abstract MainSceneId MainSceneId { get; }           // Target scene ID (required)
-bool CanTransition { get; protected set; }           // default: true
+bool CanTransition { get; protected set; }           // default: true. false: TransitionScene throws InvalidOperationException; BackScene skips it
 bool CanBackTransition { get; protected set; }       // default: true
 virtual UniTask LoadSceneState(TransitionDirectionType, CancellationToken)
 ```

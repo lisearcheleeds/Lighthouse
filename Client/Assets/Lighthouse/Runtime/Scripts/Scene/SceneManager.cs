@@ -45,7 +45,8 @@ namespace Lighthouse.Scene
         {
             if (IsTransition)
             {
-                return;
+                throw new InvalidOperationException(
+                    $"[SceneManager] TransitionScene to '{nextTransitionData.MainSceneId}' was called during a scene transition.");
             }
 
             var currentSceneTransitionData = transitionDataStack.Count != 0 ? transitionDataStack.Peek() : null;
@@ -63,7 +64,7 @@ namespace Lighthouse.Scene
         {
             if (IsTransition)
             {
-                return;
+                throw new InvalidOperationException("[SceneManager] BackScene was called during a scene transition.");
             }
 
             if (transitionDataStack.Count < 2)
@@ -119,7 +120,8 @@ namespace Lighthouse.Scene
         {
             if (!nextTransitionData.CanTransition)
             {
-                return;
+                throw new InvalidOperationException(
+                    $"[SceneManager] Transition data for '{nextTransitionData.MainSceneId}' has CanTransition = false.");
             }
 
             var nextSceneGroup = sceneGroupProvider.GetSceneGroup(nextTransitionData.MainSceneId);

@@ -66,7 +66,7 @@ public class HomeTransitionData : TransitionDataBase
 {
     public override MainSceneId MainSceneId => SceneIds.Home;
 
-    // Set CanTransition = false to skip the transition entirely
+    // A transition to data with CanTransition = false throws InvalidOperationException (Back skips it as a candidate)
     // Set CanBackTransition = false to exclude from the back navigation stack
 
     // Override if async processing is needed before the transition
@@ -84,7 +84,7 @@ public class HomeTransitionData : TransitionDataBase
 | Property / Method | Description |
 |---|---|
 | `MainSceneId` | The ID of the destination main scene |
-| `CanTransition` | Set to `false` to skip transitions to this data |
+| `CanTransition` | When `false`, `TransitionScene` to this data throws `InvalidOperationException`; `BackScene` excludes it as a return destination |
 | `CanBackTransition` | Set to `false` to exclude from BackScene candidates |
 | `LoadSceneState(direction, ct)` | Async processing just before the transition. Also used for interception |
 
@@ -217,6 +217,7 @@ Calling `ISceneManager.BackScene()` walks back through the transition history st
 - Entries with `CanTransition = false` or `CanBackTransition = false` are skipped
 - If no valid return destination exists in the stack, the operation is ignored
 - An invalid state where no valid destination can be found throws `InvalidOperationException`
+- Calling `TransitionScene` / `BackScene` during a transition (`IsTransition` is `true`) throws `InvalidOperationException` instead of silently dropping the request
 
 ```csharp
 // Go back to the previous scene

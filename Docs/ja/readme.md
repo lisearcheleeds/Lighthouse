@@ -66,7 +66,7 @@ public class HomeTransitionData : TransitionDataBase
 {
     public override MainSceneId MainSceneId => SceneIds.Home;
 
-    // CanTransition = false にすると遷移そのものをスキップできる
+    // CanTransition = false のデータへの遷移は InvalidOperationException になる（戻る遷移では候補から外れる）
     // CanBackTransition = false にすると戻る遷移のスタック対象から除外される
 
     // 遷移前に非同期処理が必要な場合はオーバーライドする
@@ -84,7 +84,7 @@ public class HomeTransitionData : TransitionDataBase
 | プロパティ / メソッド | 説明 |
 |---|---|
 | `MainSceneId` | 遷移先のメインシーンID |
-| `CanTransition` | `false` にするとこのデータへの遷移をスキップ |
+| `CanTransition` | `false` のとき、このデータへの `TransitionScene` は `InvalidOperationException`。`BackScene` では戻り先候補から除外 |
 | `CanBackTransition` | `false` にすると BackScene で戻り先候補から除外 |
 | `LoadSceneState(direction, ct)` | 遷移直前の非同期処理。インターセプトもここで行う |
 
@@ -217,6 +217,7 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 - `CanTransition = false` または `CanBackTransition = false` のエントリはスキップされます
 - スタックに戻り先が存在しない場合は操作を無視します
 - 戻り先が見つからない不正な状態では `InvalidOperationException` をスローします
+- 遷移中（`IsTransition` が `true`）に `TransitionScene` / `BackScene` を呼ぶと、要求を捨てずに `InvalidOperationException` をスローします
 
 ```csharp
 // 前のシーンに戻る
