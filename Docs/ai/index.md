@@ -13,6 +13,7 @@ Lighthouse is a Unity 6 (URP) application framework built on VContainer (DI) and
 |---|---|
 | Scene transition & stack management | `com.lisearcheleeds.lighthouse` |
 | Dialog / overlay management | `com.lisearcheleeds.lighthouse-extends.screenstack` |
+| Non-modal movable windows | `com.lisearcheleeds.lighthouse-extends.screenwindow` |
 | Multi-language switching | `com.lisearcheleeds.lighthouse-extends.language` |
 | Font switching per language | `com.lisearcheleeds.lighthouse-extends.font` |
 | Localized text via TSV | `com.lisearcheleeds.lighthouse-extends.texttable` |
@@ -43,6 +44,7 @@ Client/Assets/
     ├── InputLayer/Runtime/Scripts/
     ├── Language/Runtime/Scripts/
     ├── ScreenStack/Runtime/Scripts/
+    ├── ScreenWindow/Runtime/Scripts/
     ├── TextMeshPro/Runtime/Scripts/
     ├── TextTable/Runtime/Scripts/
     └── UIComponent/Runtime/Scripts/
@@ -128,6 +130,20 @@ UniTask ClearAll();
 UniTask ClearCurrentAll();
 ```
 
+### IScreenWindowModule
+**File:** `LighthouseExtends/ScreenWindow/Runtime/Scripts/IScreenWindowModule.cs`
+**Namespace:** `LighthouseExtends.ScreenWindow`
+**DI registration:** `ScreenWindowInstaller.Install(builder, layer, sortingBand, closeAction, pointerPressActions)`
+The product also registers `IScreenWindowEntityFactory`, `IScreenWindowInstanceFactory` and `IScreenWindowStateStore`. Requires `IInputLayerController`.
+
+```csharp
+UniTask Open(IScreenWindowData screenWindowData);   // already open: focus only; being created: no-op
+UniTask Close(ScreenWindowKey key);
+void Focus(ScreenWindowKey key);
+bool IsOpen(ScreenWindowKey key);
+void CaptureAll();                                   // write all open windows to the state store
+```
+
 ### ILanguageService
 **File:** `LighthouseExtends/Language/Runtime/Scripts/ILanguageService.cs`  
 **Namespace:** `LighthouseExtends.Language`  
@@ -210,6 +226,10 @@ Extends `ModuleSceneBase`. Use this for module scenes with a Canvas.
 ### ScreenStackBase
 **File:** `LighthouseExtends/ScreenStack/Runtime/Scripts/ScreenStackBase.cs`  
 Base class for dialogs and overlays.
+
+### ScreenWindowBase
+**File:** `LighthouseExtends/ScreenWindow/Runtime/Scripts/ScreenWindowBase.cs`  
+Base class for non-modal windows. Implement `IScreenWindowSetup<TData>.Setup`; optionally override `CaptureState` / `RestoreState` / `OnFocusChanged`. Assign a `ScreenWindowHeader` in the prefab.
 
 ---
 

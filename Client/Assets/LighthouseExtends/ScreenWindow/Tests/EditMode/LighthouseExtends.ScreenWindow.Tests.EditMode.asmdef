@@ -1,0 +1,29 @@
+{
+    "name": "LighthouseExtends.ScreenWindow.Tests.EditMode",
+    "rootNamespace": "",
+    "references": [
+        "LighthouseExtends.ScreenWindow.Runtime",
+        "LighthouseExtends.InputLayer.Runtime",
+        "Unity.InputSystem",
+        "UniTask",
+        "UnityEngine.UI",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false,
+    "testPlatforms": [
+        "EditMode"
+    ]
+}

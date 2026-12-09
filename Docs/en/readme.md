@@ -21,6 +21,7 @@
   - [Suspend / Resume](#suspend--resume)
   - [ScreenStackModuleProxy](#screenstackmoduleproxy)
   - [Code Generation](#code-generation)
+- [ScreenWindow](#screenwindow)
 - [Addressable](#addressable)
 - [Animation](#animation)
 - [Language](#language)
@@ -380,6 +381,49 @@ Boilerplate code for dialogs can be automatically generated from the editor menu
 
 - **ScreenStackDialogScriptGeneratorWindow**: Generates View / Data classes for dialogs from templates
 - **ScreenStackEntityFactoryGenerator**: Automatically generates switch branches for `IScreenStackEntityFactory`
+
+---
+
+## ScreenWindow
+
+**Package:** `com.lisearcheleeds.lighthouse-extends.screenwindow`
+**Dependencies:** `com.lisearcheleeds.lighthouse-extends.inputlayer`
+
+Manages non-modal, movable windows. Use it for screens the player looks at while still playing (lists, details). Keep exclusive screens (confirmations, settings) on ScreenStack.
+
+- **One window per key**: `ScreenWindowKey` (Group and optional Target) identifies a window. Opening an open key only focuses it; opening a key that is still being created does nothing.
+- **Drag and clamp**: drag by `ScreenWindowHeader`. A window can move off screen, but a header-sized square always stays inside the `ScreenWindowLayer` rect.
+- **Focus**: front-to-back order is the sibling order inside the layer (frontmost = last). sortingOrder is never changed. Canvases inside the window prefab with `overrideSorting` are clamped into the `ScreenWindowSortingBand` on open (with a warning).
+- **Input**: pushed to InputLayer with `BlocksAllInput = false`. The close action (Esc) closes the frontmost window. Pointer presses resolve focus without consuming input. Do not call `Open` while a modal is shown (InputLayer orders layers by push time, so the window layer would end up above the modal).
+- **Saving**: position and window-defined state (`IScreenWindowState`, a concrete `[Serializable]` class) are written to `IScreenWindowStateStore` on open, drag end, close and `CaptureAll`. Whether a window was open is not saved.
+- The ScreenStack code generator does not collect `IScreenWindowData`.
+
+The product implements and registers `IScreenWindowEntityFactory`, `IScreenWindowInstanceFactory` and `IScreenWindowStateStore`.
+
+```csharp
+// Window data. The key decides identity; one window per key.
+public class ItemListWindowData : IScreenWindowData
+{
+    public ScreenWindowKey Key => ScreenWindowKey.FromType<ItemListWindow>();
+}
+
+public class ItemListWindow : ScreenWindowBase, IScreenWindowSetup<ItemListWindowData>
+{
+    public void Setup(ItemListWindowData data) { }
+}
+
+// Registration (in any existing LifetimeScope)
+ScreenWindowInstaller.Install(builder, screenWindowLayer,
+    new ScreenWindowSortingBand(100, 200), closeAction, new[] { leftClick, rightClick });
+builder.Register<ProductScreenWindowEntityFactory>(Lifetime.Singleton).As<IScreenWindowEntityFactory>();
+builder.Register<ProductScreenWindowInstanceFactory>(Lifetime.Singleton).As<IScreenWindowInstanceFactory>();
+builder.Register<ProductScreenWindowStateStore>(Lifetime.Singleton).As<IScreenWindowStateStore>();
+
+// Use
+await screenWindowModule.Open(new ItemListWindowData());
+await screenWindowModule.Close(ScreenWindowKey.FromType<ItemListWindow>());
+screenWindowModule.CaptureAll();
+```
 
 ---
 
