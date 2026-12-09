@@ -11,6 +11,7 @@
   - [遷移フェーズパイプライン](#遷移フェーズパイプライン)
   - [シーンのインターセプト](#シーンのインターセプト)
   - [戻るナビゲーション](#戻るナビゲーション)
+  - [起動と再起動](#起動と再起動)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode の開始シーン（エディター専用）](#play-mode-の開始シーンエディター専用)
 - [ScreenStack](#screenstack)
@@ -226,6 +227,33 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 また `TransitionScene` の `backMainSceneId` 引数を指定すると、遷移後にスタックを指定シーンまで切り詰めることができます（特定シーンへのショートカット遷移に便利）。
+
+---
+
+### 起動と再起動
+
+`IApplicationLauncher`（実装は `ApplicationLauncher`）がアプリの起動と再起動の手順を持ちます。プロダクトは `IApplicationLaunchProcess` を実装し、各タイミングの処理だけを書きます。Launcher シーンは Build Settings の index 0 のシーンです。
+
+| メソッド | 処理の順番 |
+|---|---|
+| `Launch()` | `OnFirstLaunch` → `OnLaunch` → `GetEntryTransitionData` のシーンへ遷移 → Launcher シーンをアンロード |
+| `Reboot()` | 遷移の完了を待つ → `OnPreReboot` → `ISceneManager.PreReboot` → Launcher シーンを Single でロード → `OnLaunch` → 遷移 → Launcher シーンをアンロード |
+
+```csharp
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();  // IApplicationLaunchProcess の実装
+
+await applicationLauncher.Launch(cancellation);  // ProductEntryPoint から
+await applicationLauncher.Reboot();               // タイトルへ戻る、遷移中の例外のあとなど
+```
+
+- どちらも遷移と Launcher のアンロードが終わってから完了し、例外は呼び出し元に伝わります。
+- `OnFirstLaunch` は一度成功するまで、`Reboot` のたびに再実行されます。
+- 再起動中の `Reboot()` は実行中の再起動に合流します。`Launch()` 実行中の `Reboot()` と、二度目の `Launch()` は `InvalidOperationException` です。
+- `Reboot()` はシーン遷移の完了を待つため、`OnEnter` などシーン遷移の処理の中から await しないでください（`Forget()` で呼びます）。
+- `ISceneManager.PreReboot()` はシーン遷移中に呼ぶと `InvalidOperationException` になります。
+
+詳しくは [セットアップガイド Step 5](./setup/step5.md) を参照してください。
 
 ---
 

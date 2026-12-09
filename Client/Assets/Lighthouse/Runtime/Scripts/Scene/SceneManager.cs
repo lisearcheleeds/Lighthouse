@@ -93,7 +93,7 @@ namespace Lighthouse.Scene
 
             if (!backTargetSceneTransitionData.CanTransition || !backTargetSceneTransitionData.CanBackTransition)
             {
-                // If this exception occurs at runtime, we recommend rebooting after performing the necessary processing.
+                // If this exception occurs at runtime, call IApplicationLauncher.Reboot after performing the necessary processing.
                 throw new InvalidOperationException(
                     $"Back transition target '{backTargetSceneTransitionData.MainSceneId}' " +
                     "has CanTransition=false or CanBackTransition=false. " +
@@ -145,7 +145,7 @@ namespace Lighthouse.Scene
             catch (Exception e)
             {
                 // Intentionally no recovery attempt. Scene and data consistency cannot be guaranteed after an exception.
-                // Callers should handle this exception and prompt the user to restart the application.
+                // Callers should handle this exception and restart the application with IApplicationLauncher.Reboot.
                 LHLogger.LogError($"[SceneManager] Exception during scene transition to '{nextTransitionData.MainSceneId}'.\n{e}");
                 throw;
             }
@@ -183,6 +183,13 @@ namespace Lighthouse.Scene
 
         async UniTask ISceneManager.PreReboot()
         {
+            if (IsTransition)
+            {
+                throw new InvalidOperationException(
+                    "[SceneManager] PreReboot cannot be called during a scene transition. " +
+                    "Use IApplicationLauncher.Reboot, which waits for the transition to end.");
+            }
+
             await mainSceneManager.PreReboot();
             await moduleSceneManager.PreReboot();
 

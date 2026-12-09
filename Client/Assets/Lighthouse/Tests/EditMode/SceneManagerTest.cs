@@ -116,6 +116,30 @@ namespace Lighthouse.Tests.EditMode
         });
 
         [UnityTest]
+        public IEnumerator PreReboot_DuringTransition_Throws() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new HoldingStubController();
+            var manager = CreateManager(controller);
+
+            var transition = manager.TransitionScene(new TestTransitionData(IdA));
+
+            var thrown = false;
+            try
+            {
+                await manager.PreReboot();
+            }
+            catch (InvalidOperationException)
+            {
+                thrown = true;
+            }
+
+            controller.Complete();
+            await transition;
+
+            Assert.IsTrue(thrown);
+        });
+
+        [UnityTest]
         public IEnumerator TransitionScene_WhileAlreadyTransitioning_IsIgnored() => UniTask.ToCoroutine(async () =>
         {
             var controller = new HoldingStubController();

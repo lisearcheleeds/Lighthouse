@@ -11,6 +11,7 @@
   - [전환 페이즈 파이프라인](#전환-페이즈-파이프라인)
   - [씬 인터셉트](#씬-인터셉트)
   - [뒤로 가기 내비게이션](#뒤로-가기-내비게이션)
+  - [실행과 재시작](#실행과-재시작)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode 시작 씬 (에디터 전용)](#play-mode-시작-씬-에디터-전용)
 - [ScreenStack](#screenstack)
@@ -226,6 +227,33 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 또한 `TransitionScene`의 `backMainSceneId` 인수를 지정하면 전환 후 스택을 지정된 씬까지 잘라낼 수 있습니다(특정 씬으로의 단축 전환에 유용).
+
+---
+
+### 실행과 재시작
+
+`IApplicationLauncher`(구현은 `ApplicationLauncher`)가 앱의 실행과 재시작 절차를 담당합니다. 프로덕트는 `IApplicationLaunchProcess`를 구현하고 각 타이밍의 처리만 작성합니다. Launcher 씬은 Build Settings의 index 0 씬입니다.
+
+| 메서드 | 처리 순서 |
+|---|---|
+| `Launch()` | `OnFirstLaunch` → `OnLaunch` → `GetEntryTransitionData`의 씬으로 전환 → Launcher 씬 언로드 |
+| `Reboot()` | 전환 완료를 기다림 → `OnPreReboot` → `ISceneManager.PreReboot` → Launcher 씬을 Single로 로드 → `OnLaunch` → 전환 → Launcher 씬 언로드 |
+
+```csharp
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();  // IApplicationLaunchProcess 구현
+
+await applicationLauncher.Launch(cancellation);  // ProductEntryPoint에서
+await applicationLauncher.Reboot();               // 타이틀로 돌아갈 때, 전환 중 예외 발생 후 등
+```
+
+- 둘 다 전환과 Launcher 언로드가 끝난 후 완료되며, 예외는 호출자에게 전달됩니다.
+- `OnFirstLaunch`는 한 번 성공할 때까지 `Reboot`할 때마다 다시 실행됩니다.
+- 재시작 중의 `Reboot()`는 실행 중인 재시작에 합류합니다. `Launch()` 실행 중의 `Reboot()`와 두 번째 `Launch()`는 `InvalidOperationException`이 발생합니다.
+- `Reboot()`는 씬 전환 완료를 기다리므로 `OnEnter` 등 씬 전환 처리 안에서 await하지 마세요(`Forget()`으로 호출합니다).
+- `ISceneManager.PreReboot()`는 씬 전환 중에 호출하면 `InvalidOperationException`이 발생합니다.
+
+자세한 내용은 [세팅 가이드 Step 5](./setup/step5.md)를 참조하세요.
 
 ---
 

@@ -11,6 +11,7 @@
   - [Transition Phase Pipeline](#transition-phase-pipeline)
   - [Scene Interception](#scene-interception)
   - [Back Navigation](#back-navigation)
+  - [Launch and Reboot](#launch-and-reboot)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode Start Scene (Editor only)](#play-mode-start-scene-editor-only)
 - [ScreenStack](#screenstack)
@@ -226,6 +227,33 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the stack down to a specified scene after transitioning (useful for shortcut navigation to a specific scene).
+
+---
+
+### Launch and Reboot
+
+`IApplicationLauncher` (implemented by `ApplicationLauncher`) owns the app's launch and reboot sequence. The product implements `IApplicationLaunchProcess` and only writes the work for each step. The Launcher scene is the scene at index 0 in Build Settings.
+
+| Method | Order of execution |
+|---|---|
+| `Launch()` | `OnFirstLaunch` → `OnLaunch` → transition to the scene from `GetEntryTransitionData` → unload the Launcher scene |
+| `Reboot()` | Wait for the transition to complete → `OnPreReboot` → `ISceneManager.PreReboot` → load the Launcher scene with Single → `OnLaunch` → transition → unload the Launcher scene |
+
+```csharp
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();  // implementation of IApplicationLaunchProcess
+
+await applicationLauncher.Launch(cancellation);  // from ProductEntryPoint
+await applicationLauncher.Reboot();               // returning to the title, after an exception during a transition, etc.
+```
+
+- Both complete after the transition and the Launcher unload have finished, and exceptions propagate to the caller.
+- `OnFirstLaunch` is re-run on every `Reboot` until it succeeds once.
+- `Reboot()` during a reboot joins the running reboot. `Reboot()` while `Launch()` is running, and a second `Launch()`, throw `InvalidOperationException`.
+- `Reboot()` waits for the scene transition to complete, so do not await it from inside scene transition processing such as `OnEnter` (call it with `Forget()`).
+- `ISceneManager.PreReboot()` throws `InvalidOperationException` when called during a scene transition.
+
+See [Setup Guide Step 5](./setup/step5.md) for details.
 
 ---
 
