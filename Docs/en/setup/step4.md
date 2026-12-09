@@ -140,6 +140,7 @@ public class ProductLifetimeScope : LifetimeScope
         builder.Register<ModuleSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
         builder.Register<SceneCameraManager>(Lifetime.Singleton).AsImplementedInterfaces();
         builder.Register<DefaultSceneTransitionSequenceProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+        builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
 
         // LighthouseExtends — Language / Font / TextTable
         builder.RegisterInstance(supportedLanguageSettings);
@@ -174,7 +175,7 @@ public class ProductLifetimeScope : LifetimeScope
         builder.Register<ScreenStackModuleProxy>(Lifetime.Singleton).AsImplementedInterfaces();
 
         // Product services
-        builder.Register<Launcher>(Lifetime.Singleton).AsImplementedInterfaces();
+        builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();  // Implementation of IApplicationLaunchProcess (Step 5)
     }
 }
 ```
@@ -188,7 +189,7 @@ In `ProductEntryPoint`, set the parent scope on scene managers and resolve the i
 public class ProductEntryPoint : IAsyncStartable
 {
     readonly ProductLifetimeScope productLifetimeScope;
-    readonly ILauncher launcher;
+    readonly IApplicationLauncher applicationLauncher;
     readonly IMainSceneManager mainSceneManager;
     readonly IModuleSceneManager moduleSceneManager;
     readonly ILanguageService languageService;
@@ -197,14 +198,14 @@ public class ProductEntryPoint : IAsyncStartable
     [Inject]
     public ProductEntryPoint(
         ProductLifetimeScope productLifetimeScope,
-        ILauncher launcher,
+        IApplicationLauncher applicationLauncher,
         IMainSceneManager mainSceneManager,
         IModuleSceneManager moduleSceneManager,
         ILanguageService languageService,
         ISupportedLanguageService supportedLanguageService)
     {
         this.productLifetimeScope = productLifetimeScope;
-        this.launcher = launcher;
+        this.applicationLauncher = applicationLauncher;
         this.mainSceneManager = mainSceneManager;
         this.moduleSceneManager = moduleSceneManager;
         this.languageService = languageService;
@@ -221,7 +222,7 @@ public class ProductEntryPoint : IAsyncStartable
         await languageService.SetLanguage(
             ResolveInitialLanguage(Application.systemLanguage), cancellation);
 
-        await launcher.Launch();
+        await applicationLauncher.Launch(cancellation);
     }
 
     string ResolveInitialLanguage(SystemLanguage systemLanguage)

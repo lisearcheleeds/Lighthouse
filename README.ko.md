@@ -102,6 +102,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
 - **씬 기반 클래스** — `MainSceneBase<TTransitionData>`와 `ModuleSceneBase`가 활성화, 애니메이션 훅, Canvas 주입을 처리합니다. Canvas 변형(`CanvasMainSceneBase`, `CanvasModuleSceneBase`)은 CanvasGroup 알파 제어를 추가합니다.
 - **카메라 스택 관리** — `SceneCameraManager`가 각 전환 시 URP 카메라 스택을 재구성하여 Base/Overlay 역할과 깊이 순서를 자동으로 지정합니다.
 - **뒤로 가기 내비게이션** — `SceneManager`가 전환 이력 스택을 유지하고 `CanBackTransition = false` 항목을 건너뛰며 올바른 뒤로 가기 대상을 결정합니다.
+- **실행과 재시작** — `ApplicationLauncher`가 실행·재시작 절차(Launcher 씬 재로드, `PreReboot`, 첫 씬으로의 전환, Launcher 씬 언로드)를 담당합니다. 프로덕트는 `IApplicationLaunchProcess`의 각 처리만 구현하면 됩니다.
 
 ### 스크린 스택 (`LighthouseExtends.ScreenStack`)
 

@@ -102,6 +102,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
 - **场景基类** — `MainSceneBase<TTransitionData>` 和 `ModuleSceneBase` 处理激活、动画钩子和 Canvas 注入。Canvas 变体（`CanvasMainSceneBase`、`CanvasModuleSceneBase`）添加 CanvasGroup 透明度控制。
 - **摄像机栈管理** — `SceneCameraManager` 在每次切换时重建 URP 摄像机栈，自动分配 Base/Overlay 角色和深度顺序。
 - **返回导航** — `SceneManager` 维护切换历史栈，跳过 `CanBackTransition = false` 的条目，解析正确的返回目标。
+- **启动与重启** — `ApplicationLauncher` 负责启动与重启流程（重新加载 Launcher 场景、`PreReboot`、切换到首个场景、卸载 Launcher 场景）。产品侧只需实现 `IApplicationLaunchProcess` 的各个钩子。
 
 ### 屏幕栈 (`LighthouseExtends.ScreenStack`)
 

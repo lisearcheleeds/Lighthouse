@@ -11,6 +11,7 @@
   - [过渡阶段管线](#过渡阶段管线)
   - [场景拦截](#场景拦截)
   - [返回导航](#返回导航)
+  - [启动与重启](#启动与重启)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode 起始场景（仅限编辑器）](#play-mode-起始场景仅限编辑器)
 - [ScreenStack](#screenstack)
@@ -226,6 +227,33 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 另外，通过为 `TransitionScene` 指定 `backMainSceneId` 参数，可以在过渡后将栈截断到指定场景（适用于跳转到特定场景的快捷导航）。
+
+---
+
+### 启动与重启
+
+`IApplicationLauncher`（实现为 `ApplicationLauncher`）负责应用的启动与重启流程。产品只需实现 `IApplicationLaunchProcess`，编写各个时机的处理。Launcher 场景是 Build Settings 中 index 0 的场景。
+
+| 方法 | 处理顺序 |
+|---|---|
+| `Launch()` | `OnFirstLaunch` → `OnLaunch` → 过渡到 `GetEntryTransitionData` 指定的场景 → 卸载 Launcher 场景 |
+| `Reboot()` | 等待过渡完成 → `OnPreReboot` → `ISceneManager.PreReboot` → 以 Single 方式加载 Launcher 场景 → `OnLaunch` → 过渡 → 卸载 Launcher 场景 |
+
+```csharp
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();  // IApplicationLaunchProcess 的实现
+
+await applicationLauncher.Launch(cancellation);  // 从 ProductEntryPoint 调用
+await applicationLauncher.Reboot();               // 返回标题画面、过渡中发生异常后等
+```
+
+- 两者都会在过渡和 Launcher 卸载结束后才完成，异常会传递给调用方。
+- `OnFirstLaunch` 在成功一次之前，每次 `Reboot` 都会重新执行。
+- 重启过程中调用 `Reboot()` 会合并到正在执行的重启中。在 `Launch()` 执行过程中调用 `Reboot()`，以及第二次调用 `Launch()`，都会抛出 `InvalidOperationException`。
+- `Reboot()` 会等待场景过渡完成，因此不要在 `OnEnter` 等场景过渡处理内部 await 它（请用 `Forget()` 调用）。
+- 在场景过渡过程中调用 `ISceneManager.PreReboot()` 会抛出 `InvalidOperationException`。
+
+详情请参见 [设置指南 Step 5](./setup/step5.md)。
 
 ---
 

@@ -19,99 +19,141 @@ Launcher 场景是应用程序的**入口场景**。
 Unity 启动时最先加载，是 VContainer 生成 `RootLifetimeScope` 的起点。  
 场景本身不放置游戏逻辑，尽量保持空场景。
 
+Lighthouse **将 Build Settings 中 index 0 的场景视为 Launcher 场景**（参见 [Step 6](./step6.md)）。无需设置场景名称。
+
 ```
 Build Settings:
   0: Launcher      ← 启动时最先加载的场景
   1: （各游戏场景）
 ```
 
-### ILauncher / Launcher 的职责
+### 启动与重启的流程
 
-`ILauncher` 是负责应用首次启动和重启（Reboot）的接口。
+启动和重启的流程由 Lighthouse 的 `IApplicationLauncher`（实现为 `ApplicationLauncher`）负责。  
+产品只需实现 `IApplicationLaunchProcess`，编写各个时机要执行的处理。
+
+```
+Launch()                                   Reboot()
+  ├── OnFirstLaunch()  ※仅首次               ├── 等待正在执行的场景跳转完成
+  ├── OnLaunch()                             ├── OnPreReboot()
+  ├── 跳转到第一个场景                       ├── ISceneManager.PreReboot()
+  │     (GetEntryTransitionData)             ├── 以 Single 方式加载 Launcher 场景
+  └── 卸载 Launcher 场景                     ├── OnFirstLaunch()  ※仅在从未成功过时
+                                             ├── OnLaunch()
+                                             ├── 跳转到第一个场景
+                                             └── 卸载 Launcher 场景
+```
+
+- `Launch()` / `Reboot()` 会在跳转到第一个场景以及卸载 Launcher 场景**完成之后**才结束。
+- 各处理中的异常会原样传递给调用方。不会自动重试。
+- `Reboot()` 不会重新创建 Root / Product 的 LifetimeScope（它们保持 `DontDestroyOnLoad` 状态）。
+
+### 实现 IApplicationLaunchProcess
 
 ```csharp
-public interface ILauncher
+public interface IApplicationLaunchProcess
 {
-    UniTask Launch();   // 首次启动
-    void Reboot();      // 重启应用（返回 Launcher 场景并重新执行）
+    UniTask OnFirstLaunch(CancellationToken cancellationToken);  // 应用运行期间只需执行一次的处理
+    UniTask OnLaunch(CancellationToken cancellationToken);       // 每次启动和重启时执行的处理
+    UniTask OnPreReboot(CancellationToken cancellationToken);    // 重启前产品侧的清理
+    TransitionDataBase GetEntryTransitionData();                 // 最先跳转到的场景
 }
 ```
 
-将 `Launcher` 注册到 `ProductLifetimeScope`，即可从 `ProductEntryPoint` 调用。
+实现示例：
 
 ```csharp
-builder.Register<Launcher>(Lifetime.Singleton).AsImplementedInterfaces();
-```
-
-### 实现示例
-
-```csharp
-public sealed class Launcher : ILauncher
+public sealed class LaunchProcess : IApplicationLaunchProcess
 {
-    static readonly string LauncherSceneName = "Launcher";
-
-    readonly ISceneManager sceneManager;
-
-    [Inject]
-    public Launcher(ISceneManager sceneManager)
+    UniTask IApplicationLaunchProcess.OnFirstLaunch(CancellationToken cancellationToken)
     {
-        this.sceneManager = sceneManager;
+        // 仅首次启动时需要的处理（构建缓存等）
+        return UniTask.CompletedTask;
     }
 
-    async UniTask ILauncher.Launch()
+    UniTask IApplicationLaunchProcess.OnLaunch(CancellationToken cancellationToken)
     {
-        await FirstLaunchProcess();  // 仅首次启动时需要的处理（构建缓存等）
-        await LaunchProcess();       // 每次启动时需要的处理（加载主数据等）
-        TransitionNextScene();       // 跳转到第一个游戏场景
+        // 每次启动时需要的处理（加载主数据等）
+        return UniTask.CompletedTask;
     }
 
-    void ILauncher.Reboot()
+    UniTask IApplicationLaunchProcess.OnPreReboot(CancellationToken cancellationToken)
     {
-        RebootProcess().Forget();
-
-        async UniTask RebootProcess()
-        {
-            await sceneManager.PreReboot();
-            await UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(
-                LauncherSceneName, LoadSceneMode.Single);
-            await LaunchProcess();
-            TransitionNextScene();
-        }
+        // 重启前的清理（断开通信、丢弃游戏状态等）
+        return UniTask.CompletedTask;
     }
 
-    UniTask FirstLaunchProcess() => UniTask.CompletedTask;  // 按需实现
-    UniTask LaunchProcess() => UniTask.CompletedTask;       // 按需实现
-
-    void TransitionNextScene()
+    TransitionDataBase IApplicationLaunchProcess.GetEntryTransitionData()
     {
-        UniTask.Void(async () =>
-        {
-            await sceneManager.TransitionScene(new SplashTransitionData());
-
-            // 跳转完成后卸载 Launcher 场景
-            if (!string.IsNullOrEmpty(
-                    UnityEngine.SceneManagement.SceneManager.GetSceneByName(LauncherSceneName).name))
-            {
-                await UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(LauncherSceneName);
-            }
-        });
+        return new SplashTransitionData();
     }
 }
 ```
+
+> 不要将 `IApplicationLauncher` 注入到 `IApplicationLaunchProcess` 的实现中，否则会产生循环引用。
+
+### DI 注册与启动
+
+将 `ApplicationLauncher` 和产品的 `IApplicationLaunchProcess` 实现注册到 `ProductLifetimeScope`（参见 [Step 4](./step4.md)）。
+
+```csharp
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();
+```
+
+从 `ProductEntryPoint` 调用 `Launch()`。
+
+```csharp
+await applicationLauncher.Launch(cancellation);
+```
+
+### 重启
+
+在返回标题画面、跳转过程中发生异常等情况下，调用 `IApplicationLauncher.Reboot()`。
+
+```csharp
+try
+{
+    await sceneManager.TransitionScene(new HomeTransitionData());
+}
+catch (Exception)
+{
+    // 跳转过程中发生异常后，无法保证场景与数据的一致性，因此重启
+    await applicationLauncher.Reboot();
+}
+```
+
+- 在场景跳转过程中调用时，会等待跳转结束后再重启。因此，请**不要**在 `OnEnter` 等场景跳转处理内部 await `Reboot()`（跳转无法结束，会一直等待）。从这些地方调用时，请使用 `Reboot().Forget()`。
+- 在重启过程中再次调用 `Reboot()`，会一同等待正在执行的重启完成。重启不会重复执行。
+- 在 `Launch()` 执行过程中调用 `Reboot()` 会抛出 `InvalidOperationException`。`Launch()` 因异常结束后可以调用 `Reboot()`。
+- 调用两次 `Launch()` 会抛出 `InvalidOperationException`。
+- 无需直接调用 `ISceneManager.PreReboot()`。在场景跳转过程中调用会抛出 `InvalidOperationException`。
 
 ### 完整启动流程
 
 ```
 Unity 启动
-  └── 加载 Launcher 场景
+  └── 加载 Launcher 场景（index 0）
         └── VContainerSettings 自动生成 RootLifetimeScope Prefab
               └── RootEntryPoint.Start()
                     └── 将 ProductLifetimeScope Prefab 作为子作用域生成
                           └── ProductEntryPoint.StartAsync()
                                 ├── 向场景管理器注册父作用域
                                 ├── 语言初始化
-                                └── Launcher.Launch()
-                                      ├── 首次启动处理
-                                      ├── 启动处理
+                                └── IApplicationLauncher.Launch()
+                                      ├── OnFirstLaunch / OnLaunch
                                       └── 跳转到第一个场景 → 卸载 Launcher 场景
 ```
+
+### 从 1.0.x 迁移
+
+在 1.0.x 的设置指南中，产品侧实现了 `ILauncher` / `Launcher`，并直接调用 Unity 的 `SceneManager`。在 1.1.0 中按如下方式替换。
+
+1. 删除产品的 `ILauncher` / `Launcher`，将其处理移到 `IApplicationLaunchProcess` 的实现中。
+   - `FirstLaunchProcess()` → `OnFirstLaunch()`
+   - `LaunchProcess()` → `OnLaunch()`
+   - `TransitionNextScene()` 的跳转目标 → `GetEntryTransitionData()`
+   - 在 `Reboot()` 中 `PreReboot()` 之前进行的清理 → `OnPreReboot()`
+2. 在 `ProductLifetimeScope` 中注册 `ApplicationLauncher`。
+3. 将 `ProductEntryPoint` 以及调用重启的地方替换为 `IApplicationLauncher`。
+4. 确认 Launcher 场景位于 Build Settings 的 index 0。

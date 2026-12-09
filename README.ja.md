@@ -103,6 +103,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
 - **シーン基底クラス** — `MainSceneBase<TTransitionData>` と `ModuleSceneBase` がアクティブ化・アニメーションフック・Canvas インジェクションを処理します。Canvas バリアント（`CanvasMainSceneBase`、`CanvasModuleSceneBase`）は CanvasGroup のアルファ制御を追加します
 - **カメラスタック管理** — `SceneCameraManager` が各遷移時に URP カメラスタックを再構築し、Base/Overlay ロールと深度順を自動で割り当てます
 - **戻るナビゲーション** — `SceneManager` が遷移履歴スタックを保持し、`CanBackTransition = false` のエントリをスキップしながら正しい戻り先を解決します
+- **起動と再起動** — `ApplicationLauncher` が起動・再起動の手順（Launcher シーンの再ロード、`PreReboot`、最初のシーンへの遷移、Launcher シーンのアンロード）を持ちます。プロダクトは `IApplicationLaunchProcess` の各処理を実装するだけです
 
 ### スクリーンスタック (`LighthouseExtends.ScreenStack`)
 

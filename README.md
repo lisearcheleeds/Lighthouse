@@ -102,6 +102,7 @@ Download the latest `.unitypackage` from [Releases](https://github.com/lisearche
 - **Scene base classes** — `MainSceneBase<TTransitionData>` and `ModuleSceneBase` handle activation, animation hooks, and canvas injection. Canvas variants (`CanvasMainSceneBase`, `CanvasModuleSceneBase`) add CanvasGroup alpha control.
 - **Camera stack management** — `SceneCameraManager` rebuilds the URP camera stack on each transition, assigning Base/Overlay roles and depth order automatically.
 - **Back navigation** — `SceneManager` maintains a transition history stack and resolves the correct Back target, skipping entries with `CanBackTransition = false`.
+- **Launch and reboot** — `ApplicationLauncher` owns the launch and reboot sequence (Launcher scene reload, `PreReboot`, entry transition, Launcher unload). The product fills in `IApplicationLaunchProcess` hooks.
 
 ### Screen Stack (`LighthouseExtends.ScreenStack`)
 

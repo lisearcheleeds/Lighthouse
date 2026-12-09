@@ -66,6 +66,29 @@ UniTask BackScene(TransitionType transitionType = TransitionType.Auto);
 UniTask PreReboot();
 ```
 
+### IApplicationLauncher
+**File:** `Lighthouse/Runtime/Scripts/Scene/IApplicationLauncher.cs`  
+**Namespace:** `Lighthouse.Scene`  
+**DI registration:** `builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces()`  
+Owns the launch / reboot sequence. The Launcher scene is the scene at build index 0. Requires an `IApplicationLaunchProcess` implementation in the same scope.
+
+```csharp
+bool IsLaunching { get; }
+UniTask Launch(CancellationToken cancellationToken = default);   // OnFirstLaunch → OnLaunch → entry transition → unload Launcher. Once only.
+UniTask Reboot(CancellationToken cancellationToken = default);   // wait transition → OnPreReboot → PreReboot → load Launcher (Single) → OnLaunch → entry transition → unload Launcher
+```
+
+### IApplicationLaunchProcess (implemented by the product)
+**File:** `Lighthouse/Runtime/Scripts/Scene/IApplicationLaunchProcess.cs`  
+Do not inject `IApplicationLauncher` into the implementation (circular dependency).
+
+```csharp
+UniTask OnFirstLaunch(CancellationToken cancellationToken);   // reruns on Reboot until it has succeeded once
+UniTask OnLaunch(CancellationToken cancellationToken);
+UniTask OnPreReboot(CancellationToken cancellationToken);
+TransitionDataBase GetEntryTransitionData();
+```
+
 ### IMainSceneManager
 **File:** `Lighthouse/Runtime/Scripts/Scene/IMainSceneManager.cs`  
 **DI registration:** `builder.Register<MainSceneManager>(Lifetime.Singleton).AsImplementedInterfaces()`
