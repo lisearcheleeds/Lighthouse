@@ -61,6 +61,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
     "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.0.0",
     "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.0.0",
     "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.0.0",
+    "com.lisearcheleeds.lighthouse-extends.screenwindow": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenWindow#v1.0.0",
     "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.0.0"
   }
 }
@@ -125,6 +126,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
 | **TextTable** | `TextTableService` — `ITextTableLoader` 経由で言語ごとの TSV ファイルをロードし、実行時に `{param}` プレースホルダーを解決します。シーンや Prefab をまたいでキーと翻訳を編集できるエディターウィンドウを付属します。 |
 | **TextMeshPro** | `LHTextMeshPro` — `TextMeshProUGUI` を拡張し、`TextTableService` と `FontService` を通じて言語・フォントの変更を自動反映します。 |
 | **InputLayer** | `InputLayerController` — `InputActionAsset` 上のスタックベースの入力ディスパッチ。レイヤーはイベントを消費したり `BlocksAllInput` で下位レイヤーをすべてブロックできます。 |
+| **ScreenWindow** | `ScreenWindowModule` — 非モーダルで動かせるウィンドウ。キーごとに 1 枚、ヘッダーでドラッグでき掴める正方形が常に画面内に残る、兄弟順によるフォーカス、位置と状態をプロダクト側の保管先へ保存。Esc で InputLayer 経由で最前面のウィンドウを閉じます。 |
 
 ---
 
@@ -147,6 +149,7 @@ LighthouseArchitecture/
     ├── InputLayer/
     ├── Language/
     ├── ScreenStack/
+    ├── ScreenWindow/
     ├── TextMeshPro/
     └── TextTable/
 ```

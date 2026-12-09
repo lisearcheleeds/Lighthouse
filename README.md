@@ -60,6 +60,7 @@ Open `Packages/manifest.json` and add the packages you need:
     "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.0.0",
     "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.0.0",
     "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.0.0",
+    "com.lisearcheleeds.lighthouse-extends.screenwindow": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenWindow#v1.0.0",
     "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.0.0"
   }
 }
@@ -124,6 +125,7 @@ Download the latest `.unitypackage` from [Releases](https://github.com/lisearche
 | **TextTable** | `TextTableService` — Loads per-language TSV files via `ITextTableLoader` and resolves `{param}` placeholders at runtime. Comes with a full editor window for editing keys and translations across Scenes and Prefabs. |
 | **TextMeshPro** | `LHTextMeshPro` — Extends `TextMeshProUGUI` to automatically reflect language and font changes via `TextTableService` and `FontService`. |
 | **InputLayer** | `InputLayerController` — Stack-based input dispatch over `InputActionAsset`; a layer can consume an event or block all lower layers via `BlocksAllInput`. |
+| **ScreenWindow** | `ScreenWindowModule` — Non-modal movable windows: one window per key, header drag that always keeps a grabbable square on screen, focus by sibling order, and position/state saved to a product-provided store. Esc closes the frontmost window via InputLayer. |
 
 ---
 
@@ -146,6 +148,7 @@ LighthouseArchitecture/
     ├── InputLayer/
     ├── Language/
     ├── ScreenStack/
+    ├── ScreenWindow/
     ├── TextMeshPro/
     └── TextTable/
 ```

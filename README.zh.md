@@ -60,6 +60,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
     "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.0.0",
     "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.0.0",
     "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.0.0",
+    "com.lisearcheleeds.lighthouse-extends.screenwindow": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenWindow#v1.0.0",
     "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.0.0"
   }
 }
@@ -124,6 +125,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
 | **TextTable** | `TextTableService` — 通过 `ITextTableLoader` 加载各语言 TSV 文件，在运行时解析 `{param}` 占位符。附带可跨场景和 Prefab 编辑键值与翻译的编辑器窗口。 |
 | **TextMeshPro** | `LHTextMeshPro` — 扩展 `TextMeshProUGUI`，通过 `TextTableService` 和 `FontService` 自动反映语言和字体变更。 |
 | **InputLayer** | `InputLayerController` — 基于 `InputActionAsset` 的栈式输入分发；层可以消耗事件，或通过 `BlocksAllInput` 阻断所有下层输入。 |
+| **ScreenWindow** | `ScreenWindowModule` — 非模态可移动窗口。每个键只有一个窗口，拖动标题栏时始终保留可抓取的正方形在屏幕内，按同级顺序决定焦点，位置和状态保存到产品提供的存储中。按 Esc 通过 InputLayer 关闭最前面的窗口。 |
 
 ---
 
@@ -146,6 +148,7 @@ LighthouseArchitecture/
     ├── InputLayer/
     ├── Language/
     ├── ScreenStack/
+    ├── ScreenWindow/
     ├── TextMeshPro/
     └── TextTable/
 ```

@@ -60,6 +60,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
     "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.0.0",
     "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.0.0",
     "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.0.0",
+    "com.lisearcheleeds.lighthouse-extends.screenwindow": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenWindow#v1.0.0",
     "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.0.0"
   }
 }
@@ -124,6 +125,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
 | **TextTable** | `TextTableService` — `ITextTableLoader`를 통해 언어별 TSV 파일을 로드하고 런타임에 `{param}` 플레이스홀더를 해석합니다. 씬과 Prefab에 걸쳐 키와 번역을 편집할 수 있는 에디터 창을 포함합니다. |
 | **TextMeshPro** | `LHTextMeshPro` — `TextMeshProUGUI`를 확장하여 `TextTableService`와 `FontService`를 통해 언어 및 폰트 변경을 자동 반영합니다. |
 | **InputLayer** | `InputLayerController` — `InputActionAsset` 위의 스택 기반 입력 디스패치. 레이어는 이벤트를 소비하거나 `BlocksAllInput`으로 하위 레이어를 모두 차단할 수 있습니다. |
+| **ScreenWindow** | `ScreenWindowModule` — 비모달 이동식 윈도우. 키마다 1개, 헤더 드래그 시 잡을 수 있는 정사각형이 항상 화면 안에 남음, 형제 순서에 의한 포커스, 위치와 상태를 프로덕트가 제공하는 저장소에 저장. Esc로 InputLayer를 통해 최전면 윈도우를 닫습니다. |
 
 ---
 
@@ -146,6 +148,7 @@ LighthouseArchitecture/
     ├── InputLayer/
     ├── Language/
     ├── ScreenStack/
+    ├── ScreenWindow/
     ├── TextMeshPro/
     └── TextTable/
 ```

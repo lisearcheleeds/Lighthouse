@@ -21,6 +21,7 @@
   - [Suspend / Resume](#suspend--resume)
   - [ScreenStackModuleProxy](#screenstackmoduleproxy)
   - [코드 생성](#코드-생성)
+- [ScreenWindow](#screenwindow)
 - [Addressable](#addressable)
 - [Animation](#animation)
 - [Language](#language)
@@ -380,6 +381,49 @@ DI 스코프를 넘어 스택 API에 접근하기 위한 프록시 클래스입�
 
 - **ScreenStackDialogScriptGeneratorWindow**: 템플릿에서 다이얼로그의 View / Data 클래스 생성
 - **ScreenStackEntityFactoryGenerator**: `IScreenStackEntityFactory`의 switch 분기를 자동 생성
+
+---
+
+## ScreenWindow
+
+**패키지:** `com.lisearcheleeds.lighthouse-extends.screenwindow`
+**의존 패키지:** `com.lisearcheleeds.lighthouse-extends.inputlayer`
+
+비모달로 이동할 수 있는 윈도우를 관리하는 모듈입니다. 게임을 조작하면서 보는 화면(목록, 상세 등)에 사용합니다. 배타적인 화면(확인, 설정 등)은 ScreenStack을 사용합니다.
+
+- **키마다 1개**: `ScreenWindowKey`(Group과 선택적 Target)로 윈도우를 구분합니다. 열려 있는 키를 다시 열면 포커스만 하고, 생성 중인 키를 열면 아무것도 하지 않습니다.
+- **드래그와 클램프**: `ScreenWindowHeader`로 드래그합니다. 화면 밖으로 나갈 수 있지만, 헤더 높이의 정사각형은 항상 `ScreenWindowLayer` 영역 안에 남습니다.
+- **포커스**: Layer 안의 형제 순서로 앞뒤를 정합니다(최전면 = 마지막). sortingOrder는 바꾸지 않습니다. 윈도우 prefab 안의 `overrideSorting` Canvas는 열 때 `ScreenWindowSortingBand` 대역으로 맞춰집니다(Warning).
+- **입력**: InputLayer에 `BlocksAllInput = false`로 쌓이며, 닫기 조작(Esc)으로 최전면 윈도우를 닫습니다. 포인터 누름으로 포커스를 정하지만 입력은 소비하지 않습니다. 모달 표시 중에는 `Open`을 호출하지 마세요(InputLayer는 쌓은 순서이므로 윈도우 레이어가 모달 위에 옵니다).
+- **저장**: 위치와 윈도우 고유 상태(`IScreenWindowState`, `[Serializable]` 구체 클래스)를 `IScreenWindowStateStore`에 씁니다(열 때, 드래그 종료 시, 닫을 때, `CaptureAll`). 열려 있었는지는 저장하지 않습니다.
+- ScreenStack 코드 생성은 `IScreenWindowData`를 대상으로 하지 않습니다.
+
+프로덕트는 `IScreenWindowEntityFactory`, `IScreenWindowInstanceFactory`, `IScreenWindowStateStore`를 구현하여 등록합니다.
+
+```csharp
+// Window data. The key decides identity; one window per key.
+public class ItemListWindowData : IScreenWindowData
+{
+    public ScreenWindowKey Key => ScreenWindowKey.FromType<ItemListWindow>();
+}
+
+public class ItemListWindow : ScreenWindowBase, IScreenWindowSetup<ItemListWindowData>
+{
+    public void Setup(ItemListWindowData data) { }
+}
+
+// Registration (in any existing LifetimeScope)
+ScreenWindowInstaller.Install(builder, screenWindowLayer,
+    new ScreenWindowSortingBand(100, 200), closeAction, new[] { leftClick, rightClick });
+builder.Register<ProductScreenWindowEntityFactory>(Lifetime.Singleton).As<IScreenWindowEntityFactory>();
+builder.Register<ProductScreenWindowInstanceFactory>(Lifetime.Singleton).As<IScreenWindowInstanceFactory>();
+builder.Register<ProductScreenWindowStateStore>(Lifetime.Singleton).As<IScreenWindowStateStore>();
+
+// Use
+await screenWindowModule.Open(new ItemListWindowData());
+await screenWindowModule.Close(ScreenWindowKey.FromType<ItemListWindow>());
+screenWindowModule.CaptureAll();
+```
 
 ---
 

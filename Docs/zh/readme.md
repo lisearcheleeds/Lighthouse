@@ -21,6 +21,7 @@
   - [Suspend / Resume](#suspend--resume)
   - [ScreenStackModuleProxy](#screenstackmoduleproxy)
   - [代码生成](#代码生成)
+- [ScreenWindow](#screenwindow)
 - [Addressable](#addressable)
 - [Animation](#animation)
 - [Language](#language)
@@ -380,6 +381,49 @@ public class SampleDialogData : IScreenStackData
 
 - **ScreenStackDialogScriptGeneratorWindow**: 从模板生成对话框的 View / Data 类
 - **ScreenStackEntityFactoryGenerator**: 自动生成 `IScreenStackEntityFactory` 的 switch 分支
+
+---
+
+## ScreenWindow
+
+**包:** `com.lisearcheleeds.lighthouse-extends.screenwindow`
+**依赖包:** `com.lisearcheleeds.lighthouse-extends.inputlayer`
+
+管理非模态、可移动窗口的模块。用于玩家在操作游戏时查看的画面（列表、详情等）。需要独占的画面（确认、设置等）使用 ScreenStack。
+
+- **每个键一个窗口**: 用 `ScreenWindowKey`（Group 和可选的 Target）区分窗口。再次打开已打开的键只会聚焦；打开正在创建的键不会做任何事。
+- **拖动与限制**: 通过 `ScreenWindowHeader` 拖动。窗口可以移出屏幕，但标题栏高度的正方形始终保留在 `ScreenWindowLayer` 的矩形内。
+- **焦点**: 前后顺序由 Layer 内的同级顺序决定（最前面 = 最后一个）。不改变 sortingOrder。窗口 prefab 中启用 `overrideSorting` 的 Canvas 在打开时会被限制到 `ScreenWindowSortingBand` 范围内（输出 Warning）。
+- **输入**: 以 `BlocksAllInput = false` 压入 InputLayer，关闭操作（Esc）关闭最前面的窗口。指针按下用于决定焦点，但不消费输入。模态显示期间不要调用 `Open`（InputLayer 按压入顺序排列，窗口层会位于模态之上）。
+- **保存**: 位置和窗口自身的状态（`IScreenWindowState`，`[Serializable]` 的具体类）会写入 `IScreenWindowStateStore`（打开时、拖动结束时、关闭时、`CaptureAll`）。不保存窗口是否处于打开状态。
+- ScreenStack 的代码生成不收集 `IScreenWindowData`。
+
+产品侧实现并注册 `IScreenWindowEntityFactory`、`IScreenWindowInstanceFactory` 和 `IScreenWindowStateStore`。
+
+```csharp
+// Window data. The key decides identity; one window per key.
+public class ItemListWindowData : IScreenWindowData
+{
+    public ScreenWindowKey Key => ScreenWindowKey.FromType<ItemListWindow>();
+}
+
+public class ItemListWindow : ScreenWindowBase, IScreenWindowSetup<ItemListWindowData>
+{
+    public void Setup(ItemListWindowData data) { }
+}
+
+// Registration (in any existing LifetimeScope)
+ScreenWindowInstaller.Install(builder, screenWindowLayer,
+    new ScreenWindowSortingBand(100, 200), closeAction, new[] { leftClick, rightClick });
+builder.Register<ProductScreenWindowEntityFactory>(Lifetime.Singleton).As<IScreenWindowEntityFactory>();
+builder.Register<ProductScreenWindowInstanceFactory>(Lifetime.Singleton).As<IScreenWindowInstanceFactory>();
+builder.Register<ProductScreenWindowStateStore>(Lifetime.Singleton).As<IScreenWindowStateStore>();
+
+// Use
+await screenWindowModule.Open(new ItemListWindowData());
+await screenWindowModule.Close(ScreenWindowKey.FromType<ItemListWindow>());
+screenWindowModule.CaptureAll();
+```
 
 ---
 

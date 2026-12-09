@@ -1,0 +1,25 @@
+{
+  "name": "com.lisearcheleeds.lighthouse-extends.screenwindow",
+  "version": "1.0.0",
+  "displayName": "Lighthouse Extends - ScreenWindow",
+  "description": "Non-modal movable windows: one window per key, drag with a grabbable header always kept on screen, focus by sibling order, and saved position/state.",
+  "unity": "6000.0",
+  "author": {
+    "name": "Lise",
+    "url": "https://github.com/lisearcheleeds"
+  },
+  "keywords": [
+    "lighthouse",
+    "window",
+    "screen",
+    "ui",
+    "vcontainer"
+  ],
+  "dependencies": {
+    "com.lisearcheleeds.lighthouse-extends.inputlayer": "1.0.0",
+    "com.cysharp.unitask": "2.5.10",
+    "jp.hadashikick.vcontainer": "1.17.0",
+    "com.unity.inputsystem": "1.17.0",
+    "com.unity.ugui": "2.0.0"
+  }
+}
