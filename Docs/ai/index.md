@@ -128,6 +128,21 @@ UniTask ClearAll();
 UniTask ClearCurrentAll();
 ```
 
+### IAssetScope
+**File:** `LighthouseExtends/Addressable/Runtime/Scripts/IAssetScope.cs`
+**Namespace:** `LighthouseExtends.Addressable`
+**DI registration:** `builder.Register<AssetManager>(Lifetime.Singleton).As<IAssetManager>()`, then `assetManager.CreateScope()`
+
+```csharp
+UniTask<IAssetHandle<T>> LoadAsync<T>(string address, CancellationToken ct = default);
+UniTask<bool> ExistsAsync<T>(string address, CancellationToken ct = default);                  // registered? (does not load)
+UniTask<IAssetHandle<T>> LoadIfExistsAsync<T>(string address, CancellationToken ct = default); // null when not registered, no error log
+UniTask<IReadOnlyList<IAssetHandle<T>>> LoadAsync<T>(IReadOnlyList<string> addresses, CancellationToken ct = default);
+UniTask<IReadOnlyList<T>> LoadByLabelAsync<T>(string label, CancellationToken ct = default);
+UniTask<ParallelLoadResult> TryLoadAsync(ParallelLoadData data, CancellationToken ct = default);
+void Dispose();   // releases every handle acquired through the scope
+```
+
 ### ILanguageService
 **File:** `LighthouseExtends/Language/Runtime/Scripts/ILanguageService.cs`  
 **Namespace:** `LighthouseExtends.Language`  

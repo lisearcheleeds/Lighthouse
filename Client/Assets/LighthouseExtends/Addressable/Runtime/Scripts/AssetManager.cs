@@ -63,6 +63,41 @@ namespace LighthouseExtends.Addressable
             }
         }
 
+        internal async UniTask<bool> ExistsInternalAsync<T>(string address, CancellationToken ct)
+            where T : UnityEngine.Object
+        {
+            if (disposed)
+            {
+                throw new ObjectDisposedException(nameof(AssetManager));
+            }
+
+            var handle = Addressables.LoadResourceLocationsAsync(address, typeof(T));
+
+            try
+            {
+                await handle.ToUniTask(cancellationToken: ct);
+                if (handle.Status != AsyncOperationStatus.Succeeded)
+                {
+                    throw handle.OperationException
+                        ?? new InvalidOperationException($"Addressables location lookup failed for '{address}'.");
+                }
+
+                return handle.Result != null && handle.Result.Count > 0;
+            }
+            finally
+            {
+                // On cancellation the lookup may still be running; release it once it completes.
+                if (handle.IsDone)
+                {
+                    Addressables.Release(handle);
+                }
+                else
+                {
+                    handle.Completed += h => Addressables.Release(h);
+                }
+            }
+        }
+
         internal async UniTask<AssetListHandle<T>> LoadAssetsInternalAsync<T>(string label, CancellationToken ct)
             where T : UnityEngine.Object
         {

@@ -417,6 +417,13 @@ IReadOnlyList<IAssetHandle<Sprite>> handles =
 // 라벨에 일치하는 모든 에셋 로드
 IReadOnlyList<AudioClip> clips = await scope.LoadByLabelAsync<AudioClip>("bgm", ct);
 
+// 등록되어 있으면 로드하고, 없으면 null (에러 로그를 출력하지 않음)
+IAssetHandle<FacilitySettings> settings =
+    await scope.LoadIfExistsAsync<FacilitySettings>("settings/facility", ct);
+
+// 등록 여부만 확인 (로드하지 않음)
+bool exists = await scope.ExistsAsync<FacilitySettings>("settings/facility", ct);
+
 // 스코프가 보유한 모든 핸들 해제
 scope.Dispose();
 ```
@@ -426,6 +433,8 @@ scope.Dispose();
 | `LoadAsync<T>(string address, ct)` | 주소로 단일 에셋 로드. `IAssetHandle<T>` 반환 |
 | `LoadAsync<T>(IReadOnlyList<string> addresses, ct)` | 주소 리스트로 순차 로드. `IReadOnlyList<IAssetHandle<T>>` 반환 |
 | `LoadByLabelAsync<T>(string label, ct)` | 라벨에 일치하는 모든 에셋 로드. `IReadOnlyList<T>` 반환 |
+| `ExistsAsync<T>(string address, ct)` | 타입 `T`의 에셋이 주소에 등록되어 있는지 반환. 에셋은 로드하지 않음 |
+| `LoadIfExistsAsync<T>(string address, ct)` | 등록되어 있으면 로드하여 `IAssetHandle<T>` 반환. 없으면 `null` 반환. 등록되지 않은 주소를 `LoadAsync`하면 Addressables가 에러 로그를 출력하므로, 선택적인 에셋에는 이 메서드를 사용 |
 | `TryLoadAsync(ParallelLoadData data, ct)` | 다양한 타입의 에셋을 병렬 로드. 부분 실패 허용. `ParallelLoadResult` 반환 |
 | `Dispose()` | 스코프가 취득한 모든 핸들 해제 |
 

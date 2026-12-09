@@ -417,6 +417,13 @@ IReadOnlyList<IAssetHandle<Sprite>> handles =
 // 加载匹配标签的所有资源
 IReadOnlyList<AudioClip> clips = await scope.LoadByLabelAsync<AudioClip>("bgm", ct);
 
+// 已注册则加载，否则返回 null（不输出错误日志）
+IAssetHandle<FacilitySettings> settings =
+    await scope.LoadIfExistsAsync<FacilitySettings>("settings/facility", ct);
+
+// 仅检查是否已注册（不加载）
+bool exists = await scope.ExistsAsync<FacilitySettings>("settings/facility", ct);
+
 // 释放此作用域持有的所有句柄
 scope.Dispose();
 ```
@@ -426,6 +433,8 @@ scope.Dispose();
 | `LoadAsync<T>(string address, ct)` | 按地址加载单个资源，返回 `IAssetHandle<T>` |
 | `LoadAsync<T>(IReadOnlyList<string> addresses, ct)` | 顺序加载多个资源，返回 `IReadOnlyList<IAssetHandle<T>>` |
 | `LoadByLabelAsync<T>(string label, ct)` | 加载匹配标签的所有资源，返回 `IReadOnlyList<T>` |
+| `ExistsAsync<T>(string address, ct)` | 返回地址上是否注册了类型为 `T` 的资源，不加载资源 |
+| `LoadIfExistsAsync<T>(string address, ct)` | 已注册则加载并返回 `IAssetHandle<T>`，否则返回 `null`。对未注册的地址调用 `LoadAsync` 时 Addressables 会输出错误日志，因此可选资源请使用此方法 |
 | `TryLoadAsync(ParallelLoadData data, ct)` | 并行加载多种类型资源，允许部分失败，返回 `ParallelLoadResult` |
 | `Dispose()` | 释放此作用域获取的所有句柄 |
 
