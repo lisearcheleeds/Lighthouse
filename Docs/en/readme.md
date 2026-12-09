@@ -381,6 +381,14 @@ Boilerplate code for dialogs can be automatically generated from the editor menu
 - **ScreenStackDialogScriptGeneratorWindow**: Generates View / Data classes for dialogs from templates
 - **ScreenStackEntityFactoryGenerator**: Automatically generates switch branches for `IScreenStackEntityFactory`
 
+#### Deleting, renaming or moving types
+
+If you delete or rename an `IScreenStackData` implementation or a dialog class, or move it to another namespace, the generated factory (`ScreenStackEntityFactory.g.cs`) still refers to the old type and fails to compile.
+
+When you are working in the Editor, no manual steps are needed. The generator detects this error and rewrites the generated file as an empty factory (same class name and constructor). After the project compiles, it regenerates the factory from the current types. If you delete every dialog, the empty factory stays.
+
+If it does not recover on its own (for example, the project already had the error when the Editor was opened), run **Lighthouse > Generate > Auto > Reset "ScreenStackEntityFactory" to empty**. If the menu is not available, delete the lines in the generated file that refer to missing types (the `using` and the switch arm); the factory is regenerated after the next compile.
+
 ---
 
 ## Addressable

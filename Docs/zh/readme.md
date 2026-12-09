@@ -381,6 +381,14 @@ public class SampleDialogData : IScreenStackData
 - **ScreenStackDialogScriptGeneratorWindow**: 从模板生成对话框的 View / Data 类
 - **ScreenStackEntityFactoryGenerator**: 自动生成 `IScreenStackEntityFactory` 的 switch 分支
 
+#### 删除、重命名或移动类型的命名空间
+
+删除或重命名 `IScreenStackData` 的实现或对话框类，或将其移到其他命名空间后，已生成的工厂（`ScreenStackEntityFactory.g.cs`）仍会引用旧类型，导致编译错误。
+
+在编辑器中操作时无需任何手动步骤。生成器检测到该错误后，会把生成文件改写为空工厂（类名和构造函数不变）。编译通过后，再根据当前的类型重新生成工厂。如果删除了所有对话框，则保留空工厂。
+
+如果没有自动恢复（例如打开编辑器时已经存在该错误），请执行 **Lighthouse > Generate > Auto > Reset "ScreenStackEntityFactory" to empty**。菜单无法使用时，删除生成文件中引用不存在类型的行（`using` 和 switch 分支），下次编译后会重新生成。
+
 ---
 
 ## Addressable

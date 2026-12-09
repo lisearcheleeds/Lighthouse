@@ -381,6 +381,14 @@ DI スコープをまたいでスタック API にアクセスするためのプ
 - **ScreenStackDialogScriptGeneratorWindow**: ダイアログの View / Data クラスをテンプレートから生成
 - **ScreenStackEntityFactoryGenerator**: `IScreenStackEntityFactory` の switch 分岐を自動生成
 
+#### 型の削除・改名・名前空間の移動
+
+`IScreenStackData` の実装やダイアログのクラスを削除・改名したり、別の名前空間へ移したりすると、生成済みのファクトリ（`ScreenStackEntityFactory.g.cs`）が古い型を参照したままになり、コンパイルエラーになります。
+
+エディターで作業している場合、手順は不要です。ジェネレーターがこのエラーを検知すると、生成ファイルを空のファクトリ（クラス名とコンストラクタは同じ）に書き戻します。コンパイルが通ったあと、今の型からファクトリを作り直します。ダイアログを全部削除した場合は空のファクトリのまま残ります。
+
+自動で戻らない場合（エディターを開いた時点ですでにエラーになっている場合など）は、**Lighthouse > Generate > Auto > Reset "ScreenStackEntityFactory" to empty** を実行してください。メニューが使えないときは、生成ファイルから存在しない型を参照している行（`using` と switch の分岐）を消すと、コンパイル後に作り直されます。
+
 ---
 
 ## Addressable

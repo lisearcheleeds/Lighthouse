@@ -381,6 +381,14 @@ DI 스코프를 넘어 스택 API에 접근하기 위한 프록시 클래스입�
 - **ScreenStackDialogScriptGeneratorWindow**: 템플릿에서 다이얼로그의 View / Data 클래스 생성
 - **ScreenStackEntityFactoryGenerator**: `IScreenStackEntityFactory`의 switch 분기를 자동 생성
 
+#### 타입 삭제·이름 변경·네임스페이스 이동
+
+`IScreenStackData` 구현이나 다이얼로그 클래스를 삭제·이름 변경하거나 다른 네임스페이스로 옮기면, 생성된 팩토리(`ScreenStackEntityFactory.g.cs`)가 이전 타입을 계속 참조하여 컴파일 오류가 발생합니다.
+
+에디터에서 작업 중이라면 별도의 절차는 필요 없습니다. 제너레이터가 이 오류를 감지하면 생성 파일을 빈 팩토리(클래스 이름과 생성자는 동일)로 되돌립니다. 컴파일이 통과하면 현재 타입으로 팩토리를 다시 생성합니다. 다이얼로그를 모두 삭제한 경우에는 빈 팩토리가 그대로 남습니다.
+
+자동으로 복구되지 않는 경우(에디터를 열었을 때 이미 오류가 있는 경우 등)에는 **Lighthouse > Generate > Auto > Reset "ScreenStackEntityFactory" to empty** 를 실행하세요. 메뉴를 사용할 수 없을 때는 생성 파일에서 존재하지 않는 타입을 참조하는 줄(`using` 과 switch 분기)을 지우면, 컴파일 후 다시 생성됩니다.
+
 ---
 
 ## Addressable

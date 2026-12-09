@@ -335,6 +335,14 @@ Runs automatically on `EditorBuildSettings.sceneListChanged`. Can also be trigge
 | `{{SCENE_ID_CLASS}}` | Generated SceneId class name (e.g. `SampleProductMainSceneId`) |
 | `{{GENERATED_SCENE_ID_NAMESPACE}}` | Namespace of the generated SceneId class |
 
+### ScreenStackEntityFactoryGenerator
+**File:** `LighthouseExtends/ScreenStack/Editor/Scripts/ScriptGenerator/ScreenStackEntityFactoryGenerator.cs`
+Runs after every script reload when `ScreenStackGenerateSettings` has an output folder. Writes `{ClassName}.g.cs` with one switch arm per `IScreenStackData` implementation that has a matching `IScreenStackSetup<TData>` class.
+
+- **Menu:** `Lighthouse > Generate > Auto > Generate "ScreenStackEntityFactory" manually`
+- **Menu:** `Lighthouse > Generate > Auto > Reset "ScreenStackEntityFactory" to empty`
+- **Deleted / renamed / moved types:** if the generated file fails to compile, the generator rewrites it as an empty factory (same class and constructor) and regenerates it after the next successful compile. No manual step is needed in the Editor; use the Reset menu if the project was opened already broken.
+
 ### GenerateSettings
 **File:** `Lighthouse/Editor/Scripts/ScriptableObject/GenerateSettings.cs`  
 **Creation menu:** `Lighthouse > Settings > GenerateSettings`  
