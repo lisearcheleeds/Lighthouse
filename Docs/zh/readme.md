@@ -742,6 +742,12 @@ public class HomeInputLayer : IInputLayer
 
 独占管理指针 ID 的服务。由 `LHButton` 自动使用，通常无需直接操作。
 
+使用 `AsImplementedInterfaces()`（或 `RegisterEntryPoint`）注册时，它会作为 `IInitializable` 在作用域构建时被创建，因此即使没有任何地方 Resolve，`LHButton` 的独占控制也会生效。仅使用 `.As<IExclusiveInputService>()` 注册时，在有人 Resolve 之前独占控制不会生效。
+
+```csharp
+builder.Register<ExclusiveInputService>(Lifetime.Singleton).AsImplementedInterfaces();
+```
+
 ### LHRaycastTargetObject
 
 不进行渲染、仅接受射线检测的透明 `Graphic` 组件。用于在没有图片的情况下定义按钮等的点击区域。

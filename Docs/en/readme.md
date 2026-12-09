@@ -742,6 +742,12 @@ A button component inheriting from `UnityEngine.UI.Button`. Works with `Exclusiv
 
 A service that exclusively manages pointer IDs. Used automatically by `LHButton`; direct access is rarely needed.
 
+Registered with `AsImplementedInterfaces()` (or `RegisterEntryPoint`), it is created as an `IInitializable` when the scope is built, so the `LHButton` guard works even if nothing resolves it. Registered only with `.As<IExclusiveInputService>()`, the guard stays inactive until something resolves it.
+
+```csharp
+builder.Register<ExclusiveInputService>(Lifetime.Singleton).AsImplementedInterfaces();
+```
+
 ### LHRaycastTargetObject
 
 A transparent `Graphic` component that only receives raycasts without rendering anything. Use this to define hit areas for buttons without an image.
