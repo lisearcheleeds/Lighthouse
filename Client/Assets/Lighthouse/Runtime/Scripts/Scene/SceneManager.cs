@@ -91,6 +91,15 @@ namespace Lighthouse.Scene
                 return;
             }
 
+            // Checked before the transition starts: once the scene has changed, a missing target could only be logged
+            // and the history would no longer match what the caller asked for.
+            if (backMainSceneId != null && historyStack.All(e => e.TransitionData.MainSceneId != backMainSceneId))
+            {
+                throw new InvalidOperationException(
+                    $"[SceneManager] backMainSceneId '{backMainSceneId}' is not in the scene history. " +
+                    "Pass a scene that is in the history, or null to keep the history as it is.");
+            }
+
             await TransitionSceneCore(
                 new HistoryEntry(IssueEntryId(), nextTransitionData),
                 TransitionDirectionType.Forward,
@@ -223,25 +232,30 @@ namespace Lighthouse.Scene
 
             currentEntry = nextEntry;
 
-            historyStack.Push(nextEntry);
-
             if (backMainSceneId != null)
             {
-                var found = historyStack.Any(e => e.TransitionData.MainSceneId == backMainSceneId);
-                if (!found)
-                {
-                    LHLogger.LogWarning($"[SceneManager] backMainSceneId '{backMainSceneId}' not found in stack. Stack will not be trimmed.");
-                }
-                else
-                {
-                    while (0 < historyStack.Count && historyStack.Peek().TransitionData.MainSceneId != backMainSceneId)
-                    {
-                        removedEntryIds.Add(historyStack.Pop().Id);
-                    }
-                }
+                TrimHistoryTo(backMainSceneId, nextEntry.TransitionData.MainSceneId);
             }
 
+            historyStack.Push(nextEntry);
+
             NotifyRemovedEntries();
+        }
+
+        // Trims the history below the entry about to be pushed, so that Back from it returns to backMainSceneId.
+        // When backMainSceneId is the next scene itself, its older entry is removed as well and the new entry replaces it.
+        // TransitionScene has already checked that backMainSceneId is in the history.
+        void TrimHistoryTo(MainSceneId backMainSceneId, MainSceneId nextMainSceneId)
+        {
+            while (historyStack.Peek().TransitionData.MainSceneId != backMainSceneId)
+            {
+                removedEntryIds.Add(historyStack.Pop().Id);
+            }
+
+            if (backMainSceneId == nextMainSceneId)
+            {
+                removedEntryIds.Add(historyStack.Pop().Id);
+            }
         }
 
         async UniTask ISceneManager.PreReboot()
