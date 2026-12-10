@@ -229,7 +229,7 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-また `TransitionScene` の `backMainSceneId` 引数を指定すると、遷移後にスタックを指定シーンまで切り詰めることができます（特定シーンへのショートカット遷移に便利）。
+また `TransitionScene` の `backMainSceneId` 引数を指定すると、遷移後にスタックを指定シーンまで切り詰め、遷移先からの `BackScene` で指定シーンに戻るようにできます（特定シーンへのショートカット遷移に便利）。たとえばスタックが A → B → C のときに `backMainSceneId: A` で D へ遷移すると、スタックは A → D になります。指定シーンがスタックにない場合は、遷移を始める前に `InvalidOperationException` を投げます（遷移もスタックの変更も起きません）。遷移先自身のシーンを指定すると、スタック内のそのシーンのエントリとそれより上の履歴を新しいエントリで置き換えます。
 
 #### 履歴エントリと ISceneHistory
 

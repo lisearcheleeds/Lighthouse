@@ -18,6 +18,7 @@ namespace Lighthouse.Tests.EditMode
         static readonly MainSceneId IdA = new MainSceneId(1, "A");
         static readonly MainSceneId IdB = new MainSceneId(2, "B");
         static readonly MainSceneId IdC = new MainSceneId(3, "C");
+        static readonly MainSceneId IdD = new MainSceneId(4, "D");
 
         static readonly SceneGroup GroupA = new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
         {
@@ -31,6 +32,10 @@ namespace Lighthouse.Tests.EditMode
         {
             { IdC, Array.Empty<ModuleSceneId>() }
         });
+        static readonly SceneGroup GroupD = new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
+        {
+            { IdD, Array.Empty<ModuleSceneId>() }
+        });
 
         static ISceneManager CreateManager(ISceneTransitionController controller)
         {
@@ -38,7 +43,8 @@ namespace Lighthouse.Tests.EditMode
             {
                 { IdA, GroupA },
                 { IdB, GroupB },
-                { IdC, GroupC }
+                { IdC, GroupC },
+                { IdD, GroupD }
             });
             return (ISceneManager)new SceneManager(controller, new StubMainSceneManager(), new StubModuleSceneManager(), provider);
         }
@@ -100,6 +106,119 @@ namespace Lighthouse.Tests.EditMode
             Assert.AreEqual(1, controller.CallCount);
             Assert.AreEqual(TransitionDirectionType.Back, controller.LastDirection);
             Assert.AreEqual(IdA, controller.LastNextTransitionData.MainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator TransitionScene_BackMainSceneId_BackReturnsToThatScene() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManager(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.TransitionScene(new TestTransitionData(IdC));
+            await manager.TransitionScene(new TestTransitionData(IdD), TransitionType.Auto, IdA);
+            controller.Reset();
+
+            // History is A, D: Back from D returns to A, and then there is nothing left to go back to.
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(1, controller.CallCount);
+            Assert.AreEqual(IdA, controller.LastNextTransitionData.MainSceneId);
+
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(1, controller.CallCount);
+        });
+
+        [UnityTest]
+        public IEnumerator TransitionScene_BackMainSceneIdIsCurrentScene_KeepsHistory() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManager(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.TransitionScene(new TestTransitionData(IdC), TransitionType.Auto, IdB);
+            controller.Reset();
+
+            // History is A, B, C: same as a plain forward transition.
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdB, controller.LastNextTransitionData.MainSceneId);
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdA, controller.LastNextTransitionData.MainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator TransitionScene_BackMainSceneIdIsNextScene_ReplacesOlderEntry() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManager(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.TransitionScene(new TestTransitionData(IdC));
+            await manager.TransitionScene(new TestTransitionData(IdB), TransitionType.Auto, IdB);
+            controller.Reset();
+
+            // The older B entry and everything above it are replaced by the new B: history is A, B.
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(1, controller.CallCount);
+            Assert.AreEqual(IdA, controller.LastNextTransitionData.MainSceneId);
+
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(1, controller.CallCount);
+        });
+
+        [UnityTest]
+        public IEnumerator TransitionScene_BackMainSceneIdNotInHistory_ThrowsWithoutTransition() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManager(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            controller.Reset();
+
+            var thrown = false;
+            try
+            {
+                await manager.TransitionScene(new TestTransitionData(IdC), TransitionType.Auto, IdD);
+            }
+            catch (InvalidOperationException)
+            {
+                thrown = true;
+            }
+
+            Assert.IsTrue(thrown);
+            Assert.AreEqual(0, controller.CallCount);
+            Assert.AreEqual(IdB, manager.CurrentMainSceneId);
+
+            // History is still A, B.
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdA, controller.LastNextTransitionData.MainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator TransitionScene_BackMainSceneIdIsNextSceneNotInHistory_ThrowsWithoutTransition() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManager(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            controller.Reset();
+
+            var thrown = false;
+            try
+            {
+                await manager.TransitionScene(new TestTransitionData(IdC), TransitionType.Auto, IdC);
+            }
+            catch (InvalidOperationException)
+            {
+                thrown = true;
+            }
+
+            Assert.IsTrue(thrown);
+            Assert.AreEqual(0, controller.CallCount);
         });
 
         [UnityTest]
@@ -473,9 +592,9 @@ namespace Lighthouse.Tests.EditMode
             await manager.TransitionScene(new TestTransitionData(IdB));
             await manager.TransitionScene(new TestTransitionData(IdC), TransitionType.Auto, IdA);
 
+            // Only B is trimmed: A stays as the Back target and C is the scene on screen.
             var removed = observer.Notifications.Single();
-            CollectionAssert.Contains(removed, controller.NextEntryIds[1]);
-            CollectionAssert.DoesNotContain(removed, controller.NextEntryIds[0]);
+            CollectionAssert.AreEquivalent(new[] { controller.NextEntryIds[1] }, removed);
         });
 
         [UnityTest]

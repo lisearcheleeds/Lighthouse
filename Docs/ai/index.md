@@ -282,6 +282,8 @@ public class HomeScene : CanvasMainSceneBase<HomeScene.HomeTransitionData>
 
 A transition (forward or interception redirect) to the current `MainSceneId` throws `InvalidOperationException` before it starts. `BackScene` never picks the current scene; when no valid target exists it does nothing and leaves the stack unchanged.
 
+`backMainSceneId` trims the history below the new entry, so Back from it returns to that scene (A, B, C → D with `backMainSceneId: A` gives A, D). If it is the destination's own scene, the older entry of that scene and everything above it are replaced by the new entry. If it is not in the history, `TransitionScene` throws `InvalidOperationException` before the transition starts. Trimmed entries are reported to `ISceneHistoryObserver`.
+
 ---
 
 ## LHLogger
