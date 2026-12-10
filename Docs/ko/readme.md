@@ -142,7 +142,7 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 | `OnSceneTransitionFinished(diff)` | 전환이 완전히 완료된 후 | |
 | `ResetInAnimation(context)` | InAnimation의 초기 상태로 리셋 | Cross 전환 시 사용 |
 
-`context` (`ISceneTransitionContext`)에서는 `TransitionData`·`SceneTransitionDiff`·`TransitionDirectionType`·`TransitionType` 등을 참조할 수 있습니다.
+`context` (`ISceneTransitionContext`)에서는 `TransitionData`·`SceneTransitionDiff`·`TransitionDirectionType`·`TransitionType`·`CurrentHistoryEntryId`·`NextHistoryEntryId` 등을 참조할 수 있습니다.
 
 ---
 
@@ -228,6 +228,17 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 또한 `TransitionScene`의 `backMainSceneId` 인수를 지정하면 전환 후 스택을 지정된 씬까지 잘라낼 수 있습니다(특정 씬으로의 단축 전환에 유용).
+
+#### 히스토리 엔트리와 ISceneHistory
+
+뒤로 가기 히스토리의 소유자는 `SceneManager`뿐입니다. 히스토리의 각 엔트리(1회 방문)에는 `SceneHistoryEntryId`가 붙습니다. 같은 `MainSceneId`라도 방문마다 다른 ID입니다.
+
+- 전환의 `context`에는 떠나는 엔트리의 `CurrentHistoryEntryId`(첫 전환에서는 `null`)와 들어가는 엔트리의 `NextHistoryEntryId`가 들어갑니다. Forward에서는 새 ID, Back에서는 돌아갈 방문의 ID입니다
+- 히스토리를 따라가려는 확장은 `ISceneHistory.AddObserver`로 `ISceneHistoryObserver`를 등록합니다. 히스토리에서 사라진 엔트리의 ID가 엔트리마다 한 번만 통지됩니다. 같은 observer의 중복 등록과 등록되지 않은 observer의 해제는 예외가 됩니다
+- 통지 대상은 Back으로 떠난 엔트리, 돌아갈 대상을 찾는 도중 건너뛴 엔트리, 인터셉트된 Back의 대상, `backMainSceneId`로 잘라낸 엔트리입니다. 전환이 완료될 때 한꺼번에 통지합니다
+- `PreReboot()`는 남아 있는 모든 엔트리를 통지합니다. 예외로 끝난 전환의 엔트리는 이때 통지됩니다
+
+`ISceneTransitionContextFactory`나 `ISceneTransitionController`를 직접 구현한 경우에는 `currentHistoryEntryId`와 `nextHistoryEntryId` 인수를 추가하세요.
 
 ---
 
@@ -373,6 +384,10 @@ public class SampleDialogData : IScreenStackData
 - **Back 전환(뒤로)**: 진입 시 저장된 스택을 `Resume`(복원)
 
 이를 통해 「다이얼로그를 열고 다른 씬으로 이동한 뒤 돌아오면 다이얼로그가 복원되는」 동작을 구현할 수 있습니다.
+
+저장은 씬 히스토리 엔트리(`SceneHistoryEntryId`)마다 하나입니다. 같은 씬을 두 번 방문해도 각 방문의 저장이 따로 남고, 돌아간 방문의 저장이 복원됩니다. 저장은 해당 엔트리가 히스토리에서 사라졌다고 `ISceneHistory`가 통지할 때 버려지므로, 히스토리보다 오래 남지 않습니다. 히스토리의 규칙(쌓기・뒤로・잘라내기)은 `SceneManager`만 가집니다.
+
+저장은 엔트리보다 먼저 사라질 수 있습니다. 예를 들어 ScreenStack 모듈을 포함하지 않는 씬을 사이에 두면, `ScreenStackManager`의 스코프와 함께 저장이 버려집니다. 그 방문으로 돌아가면 Warning을 출력하고 스택을 복원하지 않습니다.
 
 ---
 

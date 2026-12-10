@@ -142,7 +142,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 | `OnSceneTransitionFinished(diff)` | 过渡完全完成后 | |
 | `ResetInAnimation(context)` | 重置为 InAnimation 的初始状态 | Cross 过渡时使用 |
 
-从 `context`（`ISceneTransitionContext`）可以访问 `TransitionData`、`SceneTransitionDiff`、`TransitionDirectionType`、`TransitionType` 等。
+从 `context`（`ISceneTransitionContext`）可以访问 `TransitionData`、`SceneTransitionDiff`、`TransitionDirectionType`、`TransitionType`、`CurrentHistoryEntryId`、`NextHistoryEntryId` 等。
 
 ---
 
@@ -228,6 +228,17 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 另外，通过为 `TransitionScene` 指定 `backMainSceneId` 参数，可以在过渡后将栈截断到指定场景（适用于跳转到特定场景的快捷导航）。
+
+#### 历史条目与 ISceneHistory
+
+返回历史的所有者只有 `SceneManager`。历史中的每个条目（一次访问）都有一个 `SceneHistoryEntryId`。即使是同一个 `MainSceneId`，每次访问的 ID 也不同。
+
+- 过渡的 `context` 中包含离开的条目 `CurrentHistoryEntryId`（首次过渡时为 `null`）和进入的条目 `NextHistoryEntryId`。Forward 时是新的 ID，Back 时是返回目标那次访问的 ID
+- 需要跟随历史的扩展通过 `ISceneHistory.AddObserver` 注册 `ISceneHistoryObserver`。从历史中移除的条目 ID 会按条目各通知一次。重复注册同一个 observer，或注销未注册的 observer，都会抛出异常
+- 通知的对象是：Back 离开的条目、查找返回目标时跳过的条目、被拦截的 Back 的目标、通过 `backMainSceneId` 截断的条目。在过渡完成时一并通知
+- `PreReboot()` 会通知所有剩余条目。以异常结束的过渡所涉及的条目，也在此时通知
+
+如果自行实现了 `ISceneTransitionContextFactory` 或 `ISceneTransitionController`，请添加 `currentHistoryEntryId` 和 `nextHistoryEntryId` 参数。
 
 ---
 
@@ -373,6 +384,10 @@ public class SampleDialogData : IScreenStackData
 - **Back 过渡（返回）**: 进入时 `Resume`（恢复）已保存的栈
 
 这样可以实现「打开对话框后跳转到其他场景，返回时对话框恢复显示」的效果。
+
+每个场景历史条目（`SceneHistoryEntryId`）保存一份栈。即使两次访问同一场景，各次访问的保存也分别保留，返回时恢复所返回那次访问的保存。当 `ISceneHistory` 通知该条目已从历史中移除时，保存会被丢弃，因此保存不会比历史存在得更久。历史的规则（压入、返回、截断）只由 `SceneManager` 持有。
+
+保存可能比条目更早消失。例如，中间经过不包含 ScreenStack 模块的场景时，`ScreenStackManager` 的作用域会连同保存一起被销毁。返回到这样的访问时，会输出 Warning 且不恢复栈。
 
 ---
 

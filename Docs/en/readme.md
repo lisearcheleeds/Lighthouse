@@ -142,7 +142,7 @@ Lifecycle hooks available in all scene base classes.
 | `OnSceneTransitionFinished(diff)` | After the transition fully completes | |
 | `ResetInAnimation(context)` | Reset to the initial state of InAnimation | Used during Cross transitions |
 
-From `context` (`ISceneTransitionContext`) you can access `TransitionData`, `SceneTransitionDiff`, `TransitionDirectionType`, `TransitionType`, and more.
+From `context` (`ISceneTransitionContext`) you can access `TransitionData`, `SceneTransitionDiff`, `TransitionDirectionType`, `TransitionType`, `CurrentHistoryEntryId`, `NextHistoryEntryId`, and more.
 
 ---
 
@@ -228,6 +228,17 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the stack down to a specified scene after transitioning (useful for shortcut navigation to a specific scene).
+
+#### History entries and ISceneHistory
+
+`SceneManager` is the only owner of the back history. Each history entry (one visit) has a `SceneHistoryEntryId`. Two visits to the same `MainSceneId` get different ids.
+
+- The transition `context` carries `CurrentHistoryEntryId`, the entry being left (`null` on the first transition), and `NextHistoryEntryId`, the entry being entered: a new id on Forward, the target visit's id on Back
+- An extension that follows the history registers an `ISceneHistoryObserver` with `ISceneHistory.AddObserver`. It is told the id of each entry that left the history, once per entry. Registering the same observer twice, or removing an unregistered one, throws
+- Reported entries: the entry left by Back, entries skipped while looking for the Back target, the target of an intercepted Back, and entries trimmed by `backMainSceneId`. They are reported together when the transition completes
+- `PreReboot()` reports every remaining entry. Entries of a transition that ended with an exception are reported then
+
+If you implement `ISceneTransitionContextFactory` or `ISceneTransitionController` yourself, add the `currentHistoryEntryId` and `nextHistoryEntryId` parameters.
 
 ---
 
@@ -373,6 +384,10 @@ Scenes inheriting from `ScreenStackModuleSceneBase` preserve the stack state acr
 - **Back transition**: `Resume` (restores) the saved stack on entry
 
 This enables a workflow where a dialog remains open when navigating to another scene, and is restored upon returning.
+
+A stack is saved per scene history entry (`SceneHistoryEntryId`). Two visits to the same scene keep separate saves, and going back restores the save of the visit you return to. A save is discarded when `ISceneHistory` reports its entry as removed, so saves never outlive the history. The history rules (push, back, trim) live in `SceneManager` only.
+
+A save can disappear earlier than its entry. For example, a scene without the ScreenStack module in between destroys the `ScreenStackManager` scope together with its saves. Going back to such a visit logs a warning and restores no stack.
 
 ---
 

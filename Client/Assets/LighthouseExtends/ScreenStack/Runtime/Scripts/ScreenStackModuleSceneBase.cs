@@ -27,7 +27,7 @@ namespace LighthouseExtends.ScreenStack
             if (context.TransitionDirectionType == TransitionDirectionType.Back && context.TransitionType == TransitionType.Exclusive)
             {
                 return UniTask.WhenAll(
-                    screenStackManager.ResumeFromSceneId(context.SceneTransitionDiff.NextMainSceneId, false),
+                    screenStackManager.Resume(context.NextHistoryEntryId, false),
                     base.OnEnter(context, cancelToken));
             }
 
@@ -39,7 +39,7 @@ namespace LighthouseExtends.ScreenStack
             if (context.TransitionDirectionType == TransitionDirectionType.Forward && context.TransitionType == TransitionType.Exclusive)
             {
                 return UniTask.WhenAll(
-                    screenStackManager.SuspendFromSceneId(context.SceneTransitionDiff.CurrentMainSceneId),
+                    screenStackManager.Suspend(context.CurrentHistoryEntryId),
                     base.OnLeave(context, cancelToken));
             }
 
@@ -50,7 +50,7 @@ namespace LighthouseExtends.ScreenStack
         {
             if (context.TransitionDirectionType == TransitionDirectionType.Back && context.TransitionType == TransitionType.Cross)
             {
-                return screenStackManager.ResumeFromSceneId(context.SceneTransitionDiff.NextMainSceneId, true);
+                return screenStackManager.Resume(context.NextHistoryEntryId, true);
             }
 
             return UniTask.CompletedTask;
@@ -60,7 +60,7 @@ namespace LighthouseExtends.ScreenStack
         {
             if (context.TransitionDirectionType == TransitionDirectionType.Forward && context.TransitionType == TransitionType.Cross)
             {
-                return screenStackManager.SuspendFromSceneId(context.SceneTransitionDiff.CurrentMainSceneId);
+                return screenStackManager.Suspend(context.CurrentHistoryEntryId);
             }
 
             return UniTask.CompletedTask;
