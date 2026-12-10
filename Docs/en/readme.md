@@ -779,6 +779,12 @@ A button component inheriting from `UnityEngine.UI.Button`. Works with `Exclusiv
 
 A service that exclusively manages pointer IDs. Used automatically by `LHButton`; direct access is rarely needed.
 
+Register it with `RegisterExclusiveInput()`. This is the only way to register it (the `ExclusiveInputService` type is internal). It is created when the scope is built, so the `LHButton` guard works even if nothing resolves it. To use it outside buttons, resolve `IExclusiveInputService`.
+
+```csharp
+builder.RegisterExclusiveInput();
+```
+
 ### LHRaycastTargetObject
 
 A transparent `Graphic` component that only receives raycasts without rendering anything. Use this to define hit areas for buttons without an image.

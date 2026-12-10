@@ -780,6 +780,12 @@ UI に関する汎用コンポーネント群です。
 ポインター ID を排他管理するサービスです。`LHButton` が自動で利用するため、通常は直接操作不要です。
 ボタン以外にも入力の排他制御を行いたい場合はこちらを利用します。
 
+`RegisterExclusiveInput()` で登録します。登録の方法はこれだけです（`ExclusiveInputService` 型は internal です）。スコープの構築時に生成されるので、どこからも Resolve しなくても `LHButton` の排他が有効になります。ボタン以外で使う場合は `IExclusiveInputService` を Resolve します。
+
+```csharp
+builder.RegisterExclusiveInput();
+```
+
 ### LHRaycastTargetObject
 
 描画を行わずレイキャストのみを受け付ける透明な `Graphic` コンポーネントです。ボタンなどのヒット領域を画像なしで定義したい場合に使います。
