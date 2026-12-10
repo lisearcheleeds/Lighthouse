@@ -21,9 +21,13 @@ namespace Lighthouse.Scene
 
         public bool IsTransition { get; private set; }
 
+        public MainSceneId CurrentMainSceneId => currentTransitionData?.MainSceneId;
+
         readonly Stack<TransitionDataBase> transitionDataStack = new();
 
-        SceneGroup currentSceneGroup;
+        // The scene on screen. Written only when a transition completes (and cleared by PreReboot).
+        // Not the same as transitionDataStack.Peek(): BackScene pops the stack before the transition starts.
+        TransitionDataBase currentTransitionData;
 
         [Inject]
         public SceneManager(
@@ -48,10 +52,7 @@ namespace Lighthouse.Scene
                 return;
             }
 
-            var currentSceneTransitionData = transitionDataStack.Count != 0 ? transitionDataStack.Peek() : null;
-
             await TransitionSceneCore(
-                currentSceneTransitionData,
                 nextTransitionData,
                 TransitionDirectionType.Forward,
                 transitionType,
@@ -101,7 +102,6 @@ namespace Lighthouse.Scene
             }
 
             await TransitionSceneCore(
-                currentSceneTransitionData,
                 backTargetSceneTransitionData,
                 TransitionDirectionType.Back,
                 transitionType,
@@ -110,7 +110,6 @@ namespace Lighthouse.Scene
         }
 
         async UniTask TransitionSceneCore(
-            TransitionDataBase currentTransitionData,
             TransitionDataBase nextTransitionData,
             TransitionDirectionType transitionDirectionType,
             TransitionType transitionType,
@@ -122,6 +121,7 @@ namespace Lighthouse.Scene
                 return;
             }
 
+            var currentSceneGroup = currentTransitionData != null ? sceneGroupProvider.GetSceneGroup(currentTransitionData.MainSceneId) : null;
             var nextSceneGroup = sceneGroupProvider.GetSceneGroup(nextTransitionData.MainSceneId);
             var sceneTransitionDiff = new SceneTransitionDiff(currentSceneGroup, currentTransitionData?.MainSceneId, nextSceneGroup, nextTransitionData.MainSceneId);
 
@@ -160,7 +160,7 @@ namespace Lighthouse.Scene
                 return;
             }
 
-            currentSceneGroup = nextSceneGroup;
+            currentTransitionData = nextTransitionData;
 
             transitionDataStack.Push(nextTransitionData);
 
@@ -194,7 +194,7 @@ namespace Lighthouse.Scene
             await moduleSceneManager.PreReboot();
 
             transitionDataStack.Clear();
-            currentSceneGroup = null;
+            currentTransitionData = null;
         }
     }
 }
