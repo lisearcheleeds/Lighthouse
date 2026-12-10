@@ -59,11 +59,28 @@ Client/Assets/
 
 ```csharp
 bool IsTransition { get; }
+MainSceneId CurrentMainSceneId { get; }   // main scene of the last completed transition; null before the first one and after PreReboot
 UniTask TransitionScene(TransitionDataBase nextTransitionData,
     TransitionType transitionType = TransitionType.Auto,
     MainSceneId backMainSceneId = null);
 UniTask BackScene(TransitionType transitionType = TransitionType.Auto);
 UniTask PreReboot();
+```
+
+### ISceneHistory
+**File:** `Lighthouse/Runtime/Scripts/Scene/ISceneHistory.cs`  
+**Namespace:** `Lighthouse.Scene`  
+**DI registration:** implemented by `SceneManager` (resolved through `AsImplementedInterfaces()`)  
+`SceneManager` is the only owner of the back history. Each entry (one visit) has a `SceneHistoryEntryId`; the transition context carries `CurrentHistoryEntryId` (entry being left, null on the first transition) and `NextHistoryEntryId` (new id on Forward, the target visit's id on Back).
+
+```csharp
+void AddObserver(ISceneHistoryObserver observer);      // throws when already registered
+void RemoveObserver(ISceneHistoryObserver observer);   // throws when not registered
+
+// ISceneHistoryObserver
+void OnHistoryEntriesRemoved(IReadOnlyList<SceneHistoryEntryId> removedEntryIds);
+// Called once per removed entry: after a transition completes (Back-left, skipped, intercepted Back target, backMainSceneId-trimmed)
+// and by PreReboot (every remaining entry, including those of a transition that ended with an exception).
 ```
 
 ### IApplicationLauncher
@@ -126,6 +143,22 @@ UniTask Close();
 UniTask Close(IScreenStackData screenStackData);
 UniTask ClearAll();
 UniTask ClearCurrentAll();
+```
+
+### IAssetScope
+**File:** `LighthouseExtends/Addressable/Runtime/Scripts/IAssetScope.cs`
+**Namespace:** `LighthouseExtends.Addressable`
+**DI registration:** `builder.Register<AssetManager>(Lifetime.Singleton).As<IAssetManager>()`, then `assetManager.CreateScope()`
+
+```csharp
+UniTask<IAssetHandle<T>> LoadAsync<T>(string address, CancellationToken ct = default);
+UniTask<bool> ExistsAsync<T>(string address, CancellationToken ct = default);                  // registered? (does not load)
+UniTask<IAssetHandle<T>> LoadIfExistsAsync<T>(string address, CancellationToken ct = default); // null when not registered, no error log
+// ExistsAsync / LoadIfExistsAsync: only for assets whose absence is valid by design. Required assets use LoadAsync and fail loudly.
+UniTask<IReadOnlyList<IAssetHandle<T>>> LoadAsync<T>(IReadOnlyList<string> addresses, CancellationToken ct = default);
+UniTask<IReadOnlyList<T>> LoadByLabelAsync<T>(string label, CancellationToken ct = default);
+UniTask<ParallelLoadResult> TryLoadAsync(ParallelLoadData data, CancellationToken ct = default);
+void Dispose();   // releases every handle acquired through the scope
 ```
 
 ### ILanguageService
@@ -247,6 +280,8 @@ public class HomeScene : CanvasMainSceneBase<HomeScene.HomeTransitionData>
 | `Exclusive` | Out animation → In animation swap |
 | `Cross` | Crossfade |
 
+A transition (forward or interception redirect) to the current `MainSceneId` throws `InvalidOperationException` before it starts. `BackScene` never picks the current scene; when no valid target exists it does nothing and leaves the stack unchanged.
+
 ---
 
 ## LHLogger
@@ -335,6 +370,16 @@ Runs automatically on `EditorBuildSettings.sceneListChanged`. Can also be trigge
 | `{{SCENE_ID_CLASS}}` | Generated SceneId class name (e.g. `SampleProductMainSceneId`) |
 | `{{GENERATED_SCENE_ID_NAMESPACE}}` | Namespace of the generated SceneId class |
 
+### ScreenStackEntityFactoryGenerator
+**File:** `LighthouseExtends/ScreenStack/Editor/Scripts/ScriptGenerator/ScreenStackEntityFactoryGenerator.cs`
+Runs after every script reload when `ScreenStackGenerateSettings` has an output folder. Writes `{ClassName}.g.cs` with one switch arm per `IScreenStackData` implementation that has a matching `IScreenStackSetup<TData>` class.
+
+- **Menu:** `Lighthouse > Generate > Auto > Generate "ScreenStackEntityFactory" manually`
+- **Menu:** `Lighthouse > Generate > Auto > Reset "ScreenStackEntityFactory" to empty`
+- **Deleted / renamed / moved types:** if the generated file fails to compile, the generator rewrites it as an empty factory (same class and constructor) and regenerates it after the next successful compile. No manual step is needed in the Editor; use the Reset menu if the project was opened already broken.
+- **Type names:** written as `global::` fully qualified names (no generated usings), so nested types and same-named types in different namespaces compile. Generic types and types nested in non-public types are skipped with a warning. The template has no `{{EXTRA_USINGS}}` placeholder; a template that still contains it is rejected with an error.
+- **Loop guard:** the hash of content that failed to compile is kept in `SessionState`. If regeneration produces the same content, it is not written and an error is logged. The Generate and Reset menus clear the guard.
+
 ### GenerateSettings
 **File:** `Lighthouse/Editor/Scripts/ScriptableObject/GenerateSettings.cs`  
 **Creation menu:** `Lighthouse > Settings > GenerateSettings`  
@@ -396,7 +441,7 @@ builder.Register<FontService>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<TextTableService>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<ScreenStackModuleProxy>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<ExclusiveInputService>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.RegisterExclusiveInput(); // the only way to register ExclusiveInputService (internal type); created at scope build so LHButton's guard is active
 ```
 
 ---
