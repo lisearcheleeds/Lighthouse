@@ -11,6 +11,7 @@
   - [过渡阶段管线](#过渡阶段管线)
   - [场景拦截](#场景拦截)
   - [返回导航](#返回导航)
+  - [当前主场景](#当前主场景)
   - [启动与重启](#启动与重启)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode 起始场景（仅限编辑器）](#play-mode-起始场景仅限编辑器)
@@ -141,7 +142,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 | `OnSceneTransitionFinished(diff)` | 过渡完全完成后 | |
 | `ResetInAnimation(context)` | 重置为 InAnimation 的初始状态 | Cross 过渡时使用 |
 
-从 `context`（`ISceneTransitionContext`）可以访问 `TransitionData`、`SceneTransitionDiff`、`TransitionDirectionType`、`TransitionType` 等。
+从 `context`（`ISceneTransitionContext`）可以访问 `TransitionData`、`SceneTransitionDiff`、`TransitionDirectionType`、`TransitionType`、`CurrentHistoryEntryId`、`NextHistoryEntryId` 等。
 
 ---
 
@@ -229,6 +230,27 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 另外，通过为 `TransitionScene` 指定 `backMainSceneId` 参数，可以在过渡后将栈截断到指定场景（适用于跳转到特定场景的快捷导航）。
+
+#### 历史条目与 ISceneHistory
+
+返回历史的所有者只有 `SceneManager`。历史中的每个条目（一次访问）都有一个 `SceneHistoryEntryId`。即使是同一个 `MainSceneId`，每次访问的 ID 也不同。
+
+- 过渡的 `context` 中包含离开的条目 `CurrentHistoryEntryId`（首次过渡时为 `null`）和进入的条目 `NextHistoryEntryId`。Forward 时是新的 ID，Back 时是返回目标那次访问的 ID
+- 需要跟随历史的扩展通过 `ISceneHistory.AddObserver` 注册 `ISceneHistoryObserver`。从历史中移除的条目 ID 会按条目各通知一次。重复注册同一个 observer，或注销未注册的 observer，都会抛出异常
+- 通知的对象是：Back 离开的条目、查找返回目标时跳过的条目、被拦截的 Back 的目标、通过 `backMainSceneId` 截断的条目。在过渡完成时一并通知
+- `PreReboot()` 会通知所有剩余条目。以异常结束的过渡所涉及的条目，也在此时通知
+
+如果自行实现了 `ISceneTransitionContextFactory` 或 `ISceneTransitionController`，请添加 `currentHistoryEntryId` 和 `nextHistoryEntryId` 参数。
+
+---
+
+### 当前主场景
+
+通过 `ISceneManager.CurrentMainSceneId` 可以获取当前主场景的 ID。
+
+- 在过渡完成时更新。过渡期间仍为过渡前场景的 ID
+- 通过拦截重定向时，为重定向目标的 ID
+- 在首次过渡之前以及 `PreReboot()` 之后为 `null`
 
 ---
 
@@ -365,6 +387,10 @@ public class SampleDialogData : IScreenStackData
 
 这样可以实现「打开对话框后跳转到其他场景，返回时对话框恢复显示」的效果。
 
+每个场景历史条目（`SceneHistoryEntryId`）保存一份栈。即使两次访问同一场景，各次访问的保存也分别保留，返回时恢复所返回那次访问的保存。当 `ISceneHistory` 通知该条目已从历史中移除时，保存会被丢弃，因此保存不会比历史存在得更久。历史的规则（压入、返回、截断）只由 `SceneManager` 持有。
+
+保存可能比条目更早消失。例如，中间经过不包含 ScreenStack 模块的场景时，`ScreenStackManager` 的作用域会连同保存一起被销毁。返回到这样的访问时，会输出 Warning 且不恢复栈。
+
 ---
 
 ### ScreenStackModuleProxy
@@ -419,6 +445,13 @@ IReadOnlyList<IAssetHandle<Sprite>> handles =
 // 加载匹配标签的所有资源
 IReadOnlyList<AudioClip> clips = await scope.LoadByLabelAsync<AudioClip>("bgm", ct);
 
+// 已注册则加载，否则返回 null（不输出错误日志）
+IAssetHandle<Sprite> overrideIcon =
+    await scope.LoadIfExistsAsync<Sprite>("ui/icon_home_override", ct);
+
+// 仅检查是否已注册（不加载）
+bool hasOverride = await scope.ExistsAsync<Sprite>("ui/icon_home_override", ct);
+
 // 释放此作用域持有的所有句柄
 scope.Dispose();
 ```
@@ -428,8 +461,12 @@ scope.Dispose();
 | `LoadAsync<T>(string address, ct)` | 按地址加载单个资源，返回 `IAssetHandle<T>` |
 | `LoadAsync<T>(IReadOnlyList<string> addresses, ct)` | 顺序加载多个资源，返回 `IReadOnlyList<IAssetHandle<T>>` |
 | `LoadByLabelAsync<T>(string label, ct)` | 加载匹配标签的所有资源，返回 `IReadOnlyList<T>` |
+| `ExistsAsync<T>(string address, ct)` | 返回地址上是否注册了类型为 `T` 的资源，不加载资源 |
+| `LoadIfExistsAsync<T>(string address, ct)` | 已注册则加载并返回 `IAssetHandle<T>`，否则返回 `null`。对未注册的地址调用 `LoadAsync` 时 Addressables 会输出错误日志，因此可选资源请使用此方法 |
 | `TryLoadAsync(ParallelLoadData data, ct)` | 并行加载多种类型资源，允许部分失败，返回 `ParallelLoadResult` |
 | `Dispose()` | 释放此作用域获取的所有句柄 |
+
+`ExistsAsync` / `LoadIfExistsAsync` 只用于**按设计允许不存在的资源**（例如按 ID 可选放置的替换资源）。必须存在的资源请用 `LoadAsync` 加载，缺失时以错误停止。若将它们用于必须存在的资源，地址拼写错误或遗漏分组不会报错，而是静默地以默认值继续运行。
 
 ### IAssetHandle\<T\>
 
@@ -743,6 +780,12 @@ public class HomeInputLayer : IInputLayer
 ### ExclusiveInputService
 
 独占管理指针 ID 的服务。由 `LHButton` 自动使用，通常无需直接操作。
+
+通过 `RegisterExclusiveInput()` 注册。这是唯一的注册方式（`ExclusiveInputService` 类型为 internal）。它在作用域构建时被创建，因此即使没有任何地方 Resolve，`LHButton` 的独占控制也会生效。在按钮以外使用时，请 Resolve `IExclusiveInputService`。
+
+```csharp
+builder.RegisterExclusiveInput();
+```
 
 ### LHRaycastTargetObject
 

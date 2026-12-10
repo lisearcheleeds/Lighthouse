@@ -5,6 +5,7 @@
         "LighthouseExtends.ScreenStack.Runtime",
         "Lighthouse.Runtime",
         "UniTask",
+        "VContainer",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

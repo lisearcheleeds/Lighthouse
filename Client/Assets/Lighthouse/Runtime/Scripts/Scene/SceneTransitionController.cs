@@ -45,6 +45,8 @@ namespace Lighthouse.Scene
         async UniTask ISceneTransitionController.StartTransitionSequence(
             TransitionDataBase transitionData,
             SceneTransitionDiff sceneTransitionDiff,
+            SceneHistoryEntryId currentHistoryEntryId,
+            SceneHistoryEntryId nextHistoryEntryId,
             TransitionDirectionType transitionDirectionType,
             TransitionType transitionType,
             CancellationToken cancelToken)
@@ -77,7 +79,7 @@ namespace Lighthouse.Scene
                 _ => sceneTransitionSequenceProvider.ExclusiveSequence,
             };
 
-            var context = contextFactory.Create(transitionData, transitionDirectionType, transitionType, sceneTransitionDiff, mainSceneManager, moduleSceneManager, sceneCameraManager);
+            var context = contextFactory.Create(transitionData, transitionDirectionType, transitionType, sceneTransitionDiff, currentHistoryEntryId, nextHistoryEntryId, mainSceneManager, moduleSceneManager, sceneCameraManager);
 
             inputBlocker.Block<SceneTransitionController>();
 

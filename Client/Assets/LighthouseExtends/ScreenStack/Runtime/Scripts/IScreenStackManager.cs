@@ -17,7 +17,10 @@ namespace LighthouseExtends.ScreenStack
         UniTask ClearAll();
         UniTask ClearCurrentAll();
 
-        UniTask ResumeFromSceneId(MainSceneId mainSceneId, bool isPlayInAnimation);
-        UniTask SuspendFromSceneId(MainSceneId mainSceneId);
+        // Saves the open stack under the scene history entry being left, and closes it.
+        UniTask Suspend(SceneHistoryEntryId historyEntryId);
+
+        // Reopens the stack saved under the scene history entry being entered. Does nothing when no save exists.
+        UniTask Resume(SceneHistoryEntryId historyEntryId, bool isPlayInAnimation);
     }
 }

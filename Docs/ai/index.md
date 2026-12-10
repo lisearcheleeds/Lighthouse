@@ -59,11 +59,28 @@ Client/Assets/
 
 ```csharp
 bool IsTransition { get; }
+MainSceneId CurrentMainSceneId { get; }   // main scene of the last completed transition; null before the first one and after PreReboot
 UniTask TransitionScene(TransitionDataBase nextTransitionData,
     TransitionType transitionType = TransitionType.Auto,
     MainSceneId backMainSceneId = null);
 UniTask BackScene(TransitionType transitionType = TransitionType.Auto);
 UniTask PreReboot();
+```
+
+### ISceneHistory
+**File:** `Lighthouse/Runtime/Scripts/Scene/ISceneHistory.cs`  
+**Namespace:** `Lighthouse.Scene`  
+**DI registration:** implemented by `SceneManager` (resolved through `AsImplementedInterfaces()`)  
+`SceneManager` is the only owner of the back history. Each entry (one visit) has a `SceneHistoryEntryId`; the transition context carries `CurrentHistoryEntryId` (entry being left, null on the first transition) and `NextHistoryEntryId` (new id on Forward, the target visit's id on Back).
+
+```csharp
+void AddObserver(ISceneHistoryObserver observer);      // throws when already registered
+void RemoveObserver(ISceneHistoryObserver observer);   // throws when not registered
+
+// ISceneHistoryObserver
+void OnHistoryEntriesRemoved(IReadOnlyList<SceneHistoryEntryId> removedEntryIds);
+// Called once per removed entry: after a transition completes (Back-left, skipped, intercepted Back target, backMainSceneId-trimmed)
+// and by PreReboot (every remaining entry, including those of a transition that ended with an exception).
 ```
 
 ### IApplicationLauncher
@@ -126,6 +143,22 @@ UniTask Close();
 UniTask Close(IScreenStackData screenStackData);
 UniTask ClearAll();
 UniTask ClearCurrentAll();
+```
+
+### IAssetScope
+**File:** `LighthouseExtends/Addressable/Runtime/Scripts/IAssetScope.cs`
+**Namespace:** `LighthouseExtends.Addressable`
+**DI registration:** `builder.Register<AssetManager>(Lifetime.Singleton).As<IAssetManager>()`, then `assetManager.CreateScope()`
+
+```csharp
+UniTask<IAssetHandle<T>> LoadAsync<T>(string address, CancellationToken ct = default);
+UniTask<bool> ExistsAsync<T>(string address, CancellationToken ct = default);                  // registered? (does not load)
+UniTask<IAssetHandle<T>> LoadIfExistsAsync<T>(string address, CancellationToken ct = default); // null when not registered, no error log
+// ExistsAsync / LoadIfExistsAsync: only for assets whose absence is valid by design. Required assets use LoadAsync and fail loudly.
+UniTask<IReadOnlyList<IAssetHandle<T>>> LoadAsync<T>(IReadOnlyList<string> addresses, CancellationToken ct = default);
+UniTask<IReadOnlyList<T>> LoadByLabelAsync<T>(string label, CancellationToken ct = default);
+UniTask<ParallelLoadResult> TryLoadAsync(ParallelLoadData data, CancellationToken ct = default);
+void Dispose();   // releases every handle acquired through the scope
 ```
 
 ### ILanguageService
@@ -398,7 +431,7 @@ builder.Register<FontService>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<TextTableService>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<ScreenStackModuleProxy>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<ExclusiveInputService>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.RegisterExclusiveInput(); // the only way to register ExclusiveInputService (internal type); created at scope build so LHButton's guard is active
 ```
 
 ---

@@ -1,11 +1,14 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lighthouse.Scene;
 using Lighthouse.Scene.SceneCamera;
 using NUnit.Framework;
+using UnityEngine;
 using UnityEngine.TestTools;
 
 namespace Lighthouse.Tests.EditMode
@@ -115,6 +118,86 @@ namespace Lighthouse.Tests.EditMode
             Assert.AreEqual(0, controller.CallCount);
         });
 
+        [Test]
+        public void CurrentMainSceneId_BeforeFirstTransition_IsNull()
+        {
+            var manager = CreateManager(new StubSceneTransitionController());
+
+            Assert.IsNull(manager.CurrentMainSceneId);
+        }
+
+        [UnityTest]
+        public IEnumerator CurrentMainSceneId_FollowsForwardAndBackTransitions() => UniTask.ToCoroutine(async () =>
+        {
+            var manager = CreateManager(new StubSceneTransitionController());
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            Assert.AreEqual(IdB, manager.CurrentMainSceneId);
+
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator CurrentMainSceneId_DuringTransition_IsPreviousScene() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new HoldingStubController();
+            var manager = CreateManager(controller);
+
+            var transition = manager.TransitionScene(new TestTransitionData(IdA));
+            Assert.IsNull(manager.CurrentMainSceneId);
+
+            controller.Complete();
+            await transition;
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator CurrentMainSceneId_AfterInterceptRedirect_IsRedirectTarget() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new ThrowOnceStubController(new LHSceneInterceptException(new TestTransitionData(IdC)));
+            var manager = CreateManager(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+
+            Assert.AreEqual(IdC, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator BackScene_InterceptedAndRedirected_DiffStartsFromSceneOnScreen() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new RecordingStubController();
+            var manager = CreateManager(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.TransitionScene(new TestTransitionData(IdC));
+
+            // Back from C to B is intercepted and redirected to A.
+            // BackScene has already popped C and B, so the stack top is A, but C is still on screen.
+            controller.ThrowOnNextCall(new LHSceneInterceptException(new TestTransitionData(IdA)));
+            await manager.BackScene(TransitionType.Auto);
+
+            var redirectDiff = controller.Diffs[^1];
+            Assert.AreEqual(IdC, redirectDiff.CurrentMainSceneId);
+            Assert.AreEqual(IdA, redirectDiff.NextMainSceneId);
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator CurrentMainSceneId_AfterPreReboot_IsNull() => UniTask.ToCoroutine(async () =>
+        {
+            var manager = CreateManager(new StubSceneTransitionController());
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.PreReboot();
+
+            Assert.IsNull(manager.CurrentMainSceneId);
+        });
+
         [UnityTest]
         public IEnumerator PreReboot_DuringTransition_Throws() => UniTask.ToCoroutine(async () =>
         {
@@ -181,47 +264,144 @@ namespace Lighthouse.Tests.EditMode
             Assert.AreEqual(IdC, controller.LastNextTransitionData.MainSceneId);
         });
 
+        // ---- history entries ----
+
         [UnityTest]
-        public IEnumerator TransitionScene_ToCurrentMainScene_ThrowsWithoutTransition() => UniTask.ToCoroutine(async () =>
+        public IEnumerator TransitionScene_EachVisitGetsNewEntryId_EvenForSameScene() => UniTask.ToCoroutine(async () =>
         {
-            var controller = new StubSceneTransitionController();
+            var controller = new RecordingStubController();
             var manager = CreateManager(controller);
 
             await manager.TransitionScene(new TestTransitionData(IdA));
-            controller.Reset();
-
-            var thrown = false;
-            try
-            {
-                await manager.TransitionScene(new TestTransitionData(IdA));
-            }
-            catch (InvalidOperationException)
-            {
-                thrown = true;
-            }
-
-            Assert.IsTrue(thrown);
-            Assert.AreEqual(0, controller.CallCount);
-            Assert.IsFalse(manager.IsTransition);
-
-            // The stack is unchanged: Back from A still does nothing, and a new transition still works.
             await manager.TransitionScene(new TestTransitionData(IdB));
-            await manager.BackScene(TransitionType.Auto);
-            Assert.AreEqual(IdA, controller.LastNextTransitionData.MainSceneId);
+            await manager.TransitionScene(new TestTransitionData(IdA));
+
+            Assert.IsNull(controller.CurrentEntryIds[0]);
+            Assert.AreEqual(3, controller.NextEntryIds.Distinct().Count());
+            Assert.AreEqual(controller.NextEntryIds[0], controller.CurrentEntryIds[1]);
+            Assert.AreEqual(controller.NextEntryIds[1], controller.CurrentEntryIds[2]);
         });
 
         [UnityTest]
-        public IEnumerator BackScene_ResolvedTargetIsCurrentMainScene_Throws() => UniTask.ToCoroutine(async () =>
+        public IEnumerator BackScene_EntersTargetVisitEntryId() => UniTask.ToCoroutine(async () =>
         {
-            var controller = new StubSceneTransitionController();
+            var controller = new RecordingStubController();
             var manager = CreateManager(controller);
 
-            // Stack A, B (not backable), A: the only Back candidate left is A, the current scene.
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.TransitionScene(new TestTransitionData(IdC));
+            var visitB = controller.NextEntryIds[1];
+            var visitC = controller.NextEntryIds[2];
+
+            await manager.BackScene(TransitionType.Auto);
+
+            Assert.AreEqual(visitC, controller.CurrentEntryIds[^1]);
+            Assert.AreEqual(visitB, controller.NextEntryIds[^1]);
+        });
+
+        [UnityTest]
+        public IEnumerator BackScene_NotifiesLeftEntryOnce_ForwardNotifiesNothing() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new RecordingStubController();
+            var manager = CreateManager(controller);
+            var observer = new RecordingHistoryObserver();
+            ((ISceneHistory)manager).AddObserver(observer);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            Assert.AreEqual(0, observer.Notifications.Count);
+
+            await manager.BackScene(TransitionType.Auto);
+
+            Assert.AreEqual(1, observer.Notifications.Count);
+            CollectionAssert.AreEquivalent(new[] { controller.NextEntryIds[1] }, observer.Notifications[0]);
+        });
+
+        [UnityTest]
+        public IEnumerator BackScene_SkippedTargets_AreNotified() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new RecordingStubController();
+            var manager = CreateManager(controller);
+            var observer = new RecordingHistoryObserver();
+            ((ISceneHistory)manager).AddObserver(observer);
+
             await manager.TransitionScene(new TestTransitionData(IdA));
             await manager.TransitionScene(new TestTransitionData(IdB, canBackTransition: false));
-            await manager.TransitionScene(new TestTransitionData(IdA));
-            controller.Reset();
+            await manager.TransitionScene(new TestTransitionData(IdC));
 
+            await manager.BackScene(TransitionType.Auto);
+
+            CollectionAssert.AreEquivalent(
+                new[] { controller.NextEntryIds[1], controller.NextEntryIds[2] },
+                observer.Notifications.Single());
+        });
+
+        [UnityTest]
+        public IEnumerator BackScene_InterceptedAndRedirected_NotifiesLeftEntryAndTargetAfterRedirect() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new RecordingStubController();
+            var manager = CreateManager(controller);
+            var observer = new RecordingHistoryObserver();
+            ((ISceneHistory)manager).AddObserver(observer);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.TransitionScene(new TestTransitionData(IdC));
+
+            controller.ThrowOnNextCall(new LHSceneInterceptException(new TestTransitionData(IdA)));
+            await manager.BackScene(TransitionType.Auto);
+
+            CollectionAssert.AreEquivalent(
+                new[] { controller.NextEntryIds[1], controller.NextEntryIds[2] },
+                observer.Notifications.Single());
+        });
+
+        [UnityTest]
+        public IEnumerator TransitionScene_BackMainSceneId_NotifiesTrimmedEntries() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new RecordingStubController();
+            var manager = CreateManager(controller);
+            var observer = new RecordingHistoryObserver();
+            ((ISceneHistory)manager).AddObserver(observer);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.TransitionScene(new TestTransitionData(IdC), TransitionType.Auto, IdA);
+
+            var removed = observer.Notifications.Single();
+            CollectionAssert.Contains(removed, controller.NextEntryIds[1]);
+            CollectionAssert.DoesNotContain(removed, controller.NextEntryIds[0]);
+        });
+
+        [UnityTest]
+        public IEnumerator PreReboot_NotifiesEveryRemainingEntry() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new RecordingStubController();
+            var manager = CreateManager(controller);
+            var observer = new RecordingHistoryObserver();
+            ((ISceneHistory)manager).AddObserver(observer);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.PreReboot();
+
+            CollectionAssert.AreEquivalent(controller.NextEntryIds, observer.Notifications.Single());
+        });
+
+        [UnityTest]
+        public IEnumerator BackScene_FailsWithException_NotifiesNothingUntilPreReboot() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new RecordingStubController();
+            var manager = CreateManager(controller);
+            var observer = new RecordingHistoryObserver();
+            ((ISceneHistory)manager).AddObserver(observer);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+
+            controller.ThrowOnNextCall(new InvalidOperationException("test failure"));
+            LogAssert.Expect(LogType.Error, new Regex("Exception during scene transition"));
             var thrown = false;
             try
             {
@@ -233,30 +413,43 @@ namespace Lighthouse.Tests.EditMode
             }
 
             Assert.IsTrue(thrown);
-            Assert.AreEqual(0, controller.CallCount);
+            Assert.AreEqual(0, observer.Notifications.Count);
+
+            await manager.PreReboot();
+
+            CollectionAssert.AreEquivalent(controller.NextEntryIds.Take(2), observer.Notifications.Single());
         });
 
-        [UnityTest]
-        public IEnumerator TransitionScene_InterceptRedirectToCurrentMainScene_Throws() => UniTask.ToCoroutine(async () =>
+        [Test]
+        public void AddObserver_Twice_Throws()
         {
-            var controller = new InterceptOnStubController(IdB, new LHSceneInterceptException(new TestTransitionData(IdA)));
-            var manager = CreateManager(controller);
+            var history = (ISceneHistory)CreateManager(new StubSceneTransitionController());
+            var observer = new RecordingHistoryObserver();
+            history.AddObserver(observer);
+
+            Assert.Throws<InvalidOperationException>(() => history.AddObserver(observer));
+        }
+
+        [Test]
+        public void RemoveObserver_NotRegistered_Throws()
+        {
+            var history = (ISceneHistory)CreateManager(new StubSceneTransitionController());
+
+            Assert.Throws<InvalidOperationException>(() => history.RemoveObserver(new RecordingHistoryObserver()));
+        }
+
+        [UnityTest]
+        public IEnumerator RemovedObserver_IsNotNotified() => UniTask.ToCoroutine(async () =>
+        {
+            var manager = CreateManager(new StubSceneTransitionController());
+            var observer = new RecordingHistoryObserver();
+            ((ISceneHistory)manager).AddObserver(observer);
+            ((ISceneHistory)manager).RemoveObserver(observer);
+
             await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.PreReboot();
 
-            var thrown = false;
-            try
-            {
-                // B is intercepted and redirected to A, which is the current scene.
-                await manager.TransitionScene(new TestTransitionData(IdB));
-            }
-            catch (InvalidOperationException)
-            {
-                thrown = true;
-            }
-
-            Assert.IsTrue(thrown);
-            Assert.AreEqual(2, controller.CallCount);
-            Assert.IsFalse(manager.IsTransition);
+            Assert.AreEqual(0, observer.Notifications.Count);
         });
 
         // ---- stubs ----
@@ -275,6 +468,8 @@ namespace Lighthouse.Tests.EditMode
             public UniTask StartTransitionSequence(
                 TransitionDataBase transitionData,
                 SceneTransitionDiff sceneTransitionDiff,
+                SceneHistoryEntryId currentHistoryEntryId,
+                SceneHistoryEntryId nextHistoryEntryId,
                 TransitionDirectionType transitionDirectionType,
                 TransitionType transitionType,
                 CancellationToken cancelToken)
@@ -353,6 +548,8 @@ namespace Lighthouse.Tests.EditMode
             public async UniTask StartTransitionSequence(
                 TransitionDataBase transitionData,
                 SceneTransitionDiff sceneTransitionDiff,
+                SceneHistoryEntryId currentHistoryEntryId,
+                SceneHistoryEntryId nextHistoryEntryId,
                 TransitionDirectionType transitionDirectionType,
                 TransitionType transitionType,
                 CancellationToken cancelToken)
@@ -362,32 +559,50 @@ namespace Lighthouse.Tests.EditMode
             }
         }
 
-        class InterceptOnStubController : ISceneTransitionController
+        class RecordingStubController : ISceneTransitionController
         {
-            readonly MainSceneId interceptOn;
-            readonly LHSceneInterceptException toThrow;
-            public int CallCount { get; private set; }
+            Exception toThrow;
 
-            public InterceptOnStubController(MainSceneId interceptOn, LHSceneInterceptException toThrow)
+            public List<SceneTransitionDiff> Diffs { get; } = new();
+            public List<SceneHistoryEntryId> CurrentEntryIds { get; } = new();
+            public List<SceneHistoryEntryId> NextEntryIds { get; } = new();
+
+            public void ThrowOnNextCall(Exception exception)
             {
-                this.interceptOn = interceptOn;
-                this.toThrow = toThrow;
+                toThrow = exception;
             }
 
             public UniTask StartTransitionSequence(
                 TransitionDataBase transitionData,
                 SceneTransitionDiff sceneTransitionDiff,
+                SceneHistoryEntryId currentHistoryEntryId,
+                SceneHistoryEntryId nextHistoryEntryId,
                 TransitionDirectionType transitionDirectionType,
                 TransitionType transitionType,
                 CancellationToken cancelToken)
             {
-                CallCount++;
-                if (transitionData.MainSceneId == interceptOn)
+                Diffs.Add(sceneTransitionDiff);
+                CurrentEntryIds.Add(currentHistoryEntryId);
+                NextEntryIds.Add(nextHistoryEntryId);
+
+                if (toThrow != null)
                 {
-                    throw toThrow;
+                    var exception = toThrow;
+                    toThrow = null;
+                    throw exception;
                 }
 
                 return UniTask.CompletedTask;
+            }
+        }
+
+        class RecordingHistoryObserver : ISceneHistoryObserver
+        {
+            public List<SceneHistoryEntryId[]> Notifications { get; } = new();
+
+            public void OnHistoryEntriesRemoved(IReadOnlyList<SceneHistoryEntryId> removedEntryIds)
+            {
+                Notifications.Add(removedEntryIds.ToArray());
             }
         }
 
@@ -405,6 +620,8 @@ namespace Lighthouse.Tests.EditMode
             public UniTask StartTransitionSequence(
                 TransitionDataBase transitionData,
                 SceneTransitionDiff sceneTransitionDiff,
+                SceneHistoryEntryId currentHistoryEntryId,
+                SceneHistoryEntryId nextHistoryEntryId,
                 TransitionDirectionType transitionDirectionType,
                 TransitionType transitionType,
                 CancellationToken cancelToken)

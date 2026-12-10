@@ -1,14 +1,27 @@
 using System;
+using VContainer;
+using VContainer.Unity;
 
 namespace LighthouseExtends.UIComponent.ExclusiveInput
 {
-    public sealed class ExclusiveInputService : IExclusiveInputService, IDisposable
+    /// <summary>
+    /// Allows only one pointer at a time across LHButtons.
+    /// LHButton is a MonoBehaviour that is not always injected (prefabs, scene objects), so it reads the static Instance.
+    /// Register it only with IContainerBuilder.RegisterExclusiveInput: the type is internal so that no other registration
+    /// (for example one that is never resolved and so never sets Instance) can be written.
+    /// </summary>
+    sealed class ExclusiveInputService : IExclusiveInputService, IInitializable, IDisposable
     {
         public static IExclusiveInputService Instance { get; private set; }
 
         int? activePointerId;
 
+        [Inject]
         public ExclusiveInputService()
+        {
+        }
+
+        void IInitializable.Initialize()
         {
             Instance = this;
         }
@@ -32,9 +45,13 @@ namespace LighthouseExtends.UIComponent.ExclusiveInput
             }
         }
 
-        public void Dispose()
+        void IDisposable.Dispose()
         {
-            Instance = null;
+            // Disposing an older scope must not clear the Instance set by a newer one.
+            if (Instance == this)
+            {
+                Instance = null;
+            }
         }
     }
 }
