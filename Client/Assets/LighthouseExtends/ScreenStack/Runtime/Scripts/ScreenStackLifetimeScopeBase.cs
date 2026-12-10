@@ -19,7 +19,8 @@ namespace LighthouseExtends.ScreenStack
             builder.RegisterComponent(ScreenStackCanvasController).AsImplementedInterfaces();
 
             builder.Register<ScreenStackModule>(Lifetime.Singleton).AsImplementedInterfaces();
-            builder.Register<ScreenStackManager>(Lifetime.Singleton).AsImplementedInterfaces();
+            // An entry point: ScreenStackManager follows ISceneHistory from Initialize to Dispose.
+            builder.RegisterEntryPoint<ScreenStackManager>();
         }
     }
 }

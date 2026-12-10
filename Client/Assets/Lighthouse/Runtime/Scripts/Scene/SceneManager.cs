@@ -11,9 +11,22 @@ namespace Lighthouse.Scene
     /// <summary>
     /// Implements ISceneManager, maintaining a transition history stack and delegating execution to ISceneTransitionController.
     /// Guards against concurrent transitions and resolves the Back target by walking the stack for a valid returnable scene.
+    /// Owns the history: each entry has a SceneHistoryEntryId, and ISceneHistory observers are told which entries left it.
     /// </summary>
-    public sealed class SceneManager : ISceneManager
+    public sealed class SceneManager : ISceneManager, ISceneHistory
     {
+        sealed class HistoryEntry
+        {
+            public SceneHistoryEntryId Id { get; }
+            public TransitionDataBase TransitionData { get; }
+
+            public HistoryEntry(SceneHistoryEntryId id, TransitionDataBase transitionData)
+            {
+                Id = id;
+                TransitionData = transitionData;
+            }
+        }
+
         readonly ISceneTransitionController sceneTransitionController;
         readonly IMainSceneManager mainSceneManager;
         readonly IModuleSceneManager moduleSceneManager;
@@ -21,9 +34,21 @@ namespace Lighthouse.Scene
 
         public bool IsTransition { get; private set; }
 
-        readonly Stack<TransitionDataBase> transitionDataStack = new();
+        public MainSceneId CurrentMainSceneId => currentEntry?.TransitionData.MainSceneId;
 
-        SceneGroup currentSceneGroup;
+        readonly Stack<HistoryEntry> historyStack = new();
+
+        // Entries that have left historyStack but have not been reported to the observers yet.
+        // Reported when the next transition completes, or by PreReboot.
+        readonly List<SceneHistoryEntryId> removedEntryIds = new();
+
+        readonly List<ISceneHistoryObserver> historyObservers = new();
+
+        // The scene on screen. Written only when a transition completes (and cleared by PreReboot).
+        // Not the same as historyStack.Peek(): BackScene pops the stack before the transition starts.
+        HistoryEntry currentEntry;
+
+        long lastIssuedEntryIdValue;
 
         [Inject]
         public SceneManager(
@@ -38,6 +63,24 @@ namespace Lighthouse.Scene
             this.sceneGroupProvider = sceneGroupProvider;
         }
 
+        void ISceneHistory.AddObserver(ISceneHistoryObserver observer)
+        {
+            if (historyObservers.Contains(observer))
+            {
+                throw new InvalidOperationException($"[SceneManager] The scene history observer '{observer}' is already registered.");
+            }
+
+            historyObservers.Add(observer);
+        }
+
+        void ISceneHistory.RemoveObserver(ISceneHistoryObserver observer)
+        {
+            if (!historyObservers.Remove(observer))
+            {
+                throw new InvalidOperationException($"[SceneManager] The scene history observer '{observer}' is not registered.");
+            }
+        }
+
         async UniTask ISceneManager.TransitionScene(
             TransitionDataBase nextTransitionData,
             TransitionType transitionType,
@@ -45,15 +88,11 @@ namespace Lighthouse.Scene
         {
             if (IsTransition)
             {
-                throw new InvalidOperationException(
-                    $"[SceneManager] TransitionScene to '{nextTransitionData.MainSceneId}' was called during a scene transition.");
+                return;
             }
 
-            var currentSceneTransitionData = transitionDataStack.Count != 0 ? transitionDataStack.Peek() : null;
-
             await TransitionSceneCore(
-                currentSceneTransitionData,
-                nextTransitionData,
+                new HistoryEntry(IssueEntryId(), nextTransitionData),
                 TransitionDirectionType.Forward,
                 transitionType,
                 backMainSceneId,
@@ -64,68 +103,73 @@ namespace Lighthouse.Scene
         {
             if (IsTransition)
             {
-                throw new InvalidOperationException("[SceneManager] BackScene was called during a scene transition.");
+                return;
             }
 
-            if (transitionDataStack.Count < 2)
+            if (historyStack.Count < 2)
             {
                 return;
             }
 
-            var currentSceneTransitionData = transitionDataStack.Pop();
-            var backTargetSceneTransitionData = transitionDataStack.Pop();
-
-            while (true)
+            // Find the target before touching the stack. The current scene is never a target: a transition to it
+            // would leave the scene deactivated. When no entry can be returned to, Back does nothing,
+            // just like with a single entry. The stack is only changed once a target is found.
+            var leavingEntry = historyStack.Peek();
+            var backTargetEntry = historyStack.Skip(1).FirstOrDefault(e => CanBeBackTarget(e, leavingEntry));
+            if (backTargetEntry == null)
             {
-                if (!transitionDataStack.Any())
-                {
-                    break;
-                }
-
-                if (backTargetSceneTransitionData.CanTransition
-                    && backTargetSceneTransitionData.CanBackTransition
-                    && currentSceneTransitionData.MainSceneId != backTargetSceneTransitionData.MainSceneId)
-                {
-                    break;
-                }
-
-                backTargetSceneTransitionData = transitionDataStack.Pop();
+                return;
             }
 
-            if (!backTargetSceneTransitionData.CanTransition || !backTargetSceneTransitionData.CanBackTransition)
+            // Pop the leaving entry and the skipped ones; they leave the history. The target is pushed again on completion.
+            while (historyStack.Peek() != backTargetEntry)
             {
-                // If this exception occurs at runtime, call IApplicationLauncher.Reboot after performing the necessary processing.
-                throw new InvalidOperationException(
-                    $"Back transition target '{backTargetSceneTransitionData.MainSceneId}' " +
-                    "has CanTransition=false or CanBackTransition=false. " +
-                    "This indicates an invalid state in the transition stack.");
+                removedEntryIds.Add(historyStack.Pop().Id);
             }
+
+            historyStack.Pop();
 
             await TransitionSceneCore(
-                currentSceneTransitionData,
-                backTargetSceneTransitionData,
+                backTargetEntry,
                 TransitionDirectionType.Back,
                 transitionType,
                 null,
                 CancellationToken.None);
         }
 
+        static bool CanBeBackTarget(HistoryEntry entry, HistoryEntry leavingEntry)
+        {
+            return entry.TransitionData.CanTransition
+                && entry.TransitionData.CanBackTransition
+                && entry.TransitionData.MainSceneId != leavingEntry.TransitionData.MainSceneId;
+        }
+
         async UniTask TransitionSceneCore(
-            TransitionDataBase currentTransitionData,
-            TransitionDataBase nextTransitionData,
+            HistoryEntry nextEntry,
             TransitionDirectionType transitionDirectionType,
             TransitionType transitionType,
             MainSceneId backMainSceneId,
             CancellationToken cancelToken)
         {
+            var nextTransitionData = nextEntry.TransitionData;
+
             if (!nextTransitionData.CanTransition)
             {
-                throw new InvalidOperationException(
-                    $"[SceneManager] Transition data for '{nextTransitionData.MainSceneId}' has CanTransition = false.");
+                return;
             }
 
+            var currentTransitionData = currentEntry?.TransitionData;
+            var currentSceneGroup = currentTransitionData != null ? sceneGroupProvider.GetSceneGroup(currentTransitionData.MainSceneId) : null;
             var nextSceneGroup = sceneGroupProvider.GetSceneGroup(nextTransitionData.MainSceneId);
             var sceneTransitionDiff = new SceneTransitionDiff(currentSceneGroup, currentTransitionData?.MainSceneId, nextSceneGroup, nextTransitionData.MainSceneId);
+
+            // A transition to the current main scene would leave the scene deactivated without loading it again.
+            // Covers forward transitions and interception redirects. BackScene never picks the current scene as a target.
+            if (currentTransitionData != null && currentTransitionData.MainSceneId == nextTransitionData.MainSceneId)
+            {
+                throw new InvalidOperationException(
+                    $"[SceneManager] Cannot transition to the current main scene '{nextTransitionData.MainSceneId}'.");
+            }
 
             TransitionDataBase interceptRedirect = null;
 
@@ -136,6 +180,8 @@ namespace Lighthouse.Scene
                 await sceneTransitionController.StartTransitionSequence(
                     nextTransitionData,
                     sceneTransitionDiff,
+                    currentEntry?.Id,
+                    nextEntry.Id,
                     transitionDirectionType,
                     transitionType,
                     cancelToken);
@@ -149,6 +195,13 @@ namespace Lighthouse.Scene
                 // Intentionally no recovery attempt. Scene and data consistency cannot be guaranteed after an exception.
                 // Callers should handle this exception and restart the application with IApplicationLauncher.Reboot.
                 LHLogger.LogError($"[SceneManager] Exception during scene transition to '{nextTransitionData.MainSceneId}'.\n{e}");
+
+                if (transitionDirectionType == TransitionDirectionType.Back)
+                {
+                    // BackScene already popped the target and it is not entered. Reported by PreReboot.
+                    removedEntryIds.Add(nextEntry.Id);
+                }
+
                 throw;
             }
             finally
@@ -158,29 +211,37 @@ namespace Lighthouse.Scene
 
             if (interceptRedirect != null)
             {
+                if (transitionDirectionType == TransitionDirectionType.Back)
+                {
+                    // BackScene already popped the target. It is not entered, so it leaves the history.
+                    removedEntryIds.Add(nextEntry.Id);
+                }
+
                 await ((ISceneManager)this).TransitionScene(interceptRedirect);
                 return;
             }
 
-            currentSceneGroup = nextSceneGroup;
+            currentEntry = nextEntry;
 
-            transitionDataStack.Push(nextTransitionData);
+            historyStack.Push(nextEntry);
 
             if (backMainSceneId != null)
             {
-                var found = transitionDataStack.Any(d => d.MainSceneId == backMainSceneId);
+                var found = historyStack.Any(e => e.TransitionData.MainSceneId == backMainSceneId);
                 if (!found)
                 {
                     LHLogger.LogWarning($"[SceneManager] backMainSceneId '{backMainSceneId}' not found in stack. Stack will not be trimmed.");
                 }
                 else
                 {
-                    while (0 < transitionDataStack.Count && transitionDataStack.Peek().MainSceneId != backMainSceneId)
+                    while (0 < historyStack.Count && historyStack.Peek().TransitionData.MainSceneId != backMainSceneId)
                     {
-                        transitionDataStack.Pop();
+                        removedEntryIds.Add(historyStack.Pop().Id);
                     }
                 }
             }
+
+            NotifyRemovedEntries();
         }
 
         async UniTask ISceneManager.PreReboot()
@@ -195,8 +256,34 @@ namespace Lighthouse.Scene
             await mainSceneManager.PreReboot();
             await moduleSceneManager.PreReboot();
 
-            transitionDataStack.Clear();
-            currentSceneGroup = null;
+            removedEntryIds.AddRange(historyStack.Select(e => e.Id));
+            historyStack.Clear();
+            currentEntry = null;
+
+            NotifyRemovedEntries();
+        }
+
+        SceneHistoryEntryId IssueEntryId()
+        {
+            lastIssuedEntryIdValue++;
+            return new SceneHistoryEntryId(lastIssuedEntryIdValue);
+        }
+
+        void NotifyRemovedEntries()
+        {
+            if (removedEntryIds.Count == 0)
+            {
+                return;
+            }
+
+            var removed = removedEntryIds.ToArray();
+            removedEntryIds.Clear();
+
+            // Copy the list: an observer may remove itself while being notified.
+            foreach (var observer in historyObservers.ToArray())
+            {
+                observer.OnHistoryEntriesRemoved(removed);
+            }
         }
     }
 }

@@ -160,7 +160,7 @@ public class ProductLifetimeScope : LifetimeScope
         });
 
         // LighthouseExtends — UIComponent / InputLayer
-        builder.Register<ExclusiveInputService>(Lifetime.Singleton).AsImplementedInterfaces();
+        builder.RegisterExclusiveInput();
         builder.RegisterComponentInNewPrefab(canvasSceneObjectPrefab, Lifetime.Singleton)
             .DontDestroyOnLoad().AsImplementedInterfaces();
         builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton)

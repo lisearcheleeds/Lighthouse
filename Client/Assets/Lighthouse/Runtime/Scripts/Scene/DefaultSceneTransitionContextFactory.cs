@@ -13,6 +13,8 @@ namespace Lighthouse.Scene
             TransitionDirectionType transitionDirectionType,
             TransitionType transitionType,
             SceneTransitionDiff sceneTransitionDiff,
+            SceneHistoryEntryId currentHistoryEntryId,
+            SceneHistoryEntryId nextHistoryEntryId,
             IMainSceneManager mainSceneManager,
             IModuleSceneManager moduleSceneManager,
             ISceneCameraManager sceneCameraManager)
@@ -22,6 +24,8 @@ namespace Lighthouse.Scene
                 transitionDirectionType,
                 transitionType,
                 sceneTransitionDiff,
+                currentHistoryEntryId,
+                nextHistoryEntryId,
                 mainSceneManager,
                 moduleSceneManager,
                 sceneCameraManager);

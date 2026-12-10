@@ -37,6 +37,34 @@ namespace LighthouseExtends.Addressable
             return handle;
         }
 
+        public async UniTask<bool> ExistsAsync<T>(string address, CancellationToken ct = default) where T : UnityEngine.Object
+        {
+            if (disposed)
+            {
+                throw new ObjectDisposedException(nameof(AssetScope));
+            }
+
+            var exists = await manager.ExistsInternalAsync<T>(address, ct);
+
+            if (disposed)
+            {
+                throw new ObjectDisposedException(nameof(AssetScope));
+            }
+
+            return exists;
+        }
+
+        public async UniTask<IAssetHandle<T>> LoadIfExistsAsync<T>(string address, CancellationToken ct = default) where T : UnityEngine.Object
+        {
+            // Check first: loading an unregistered address makes Addressables log an error.
+            if (!await ExistsAsync<T>(address, ct))
+            {
+                return null;
+            }
+
+            return await LoadAsync<T>(address, ct);
+        }
+
         public async UniTask<IReadOnlyList<IAssetHandle<T>>> LoadAsync<T>(IReadOnlyList<string> addresses, CancellationToken ct = default) where T : UnityEngine.Object
         {
             if (disposed)

@@ -11,6 +11,7 @@
   - [Transition Phase Pipeline](#transition-phase-pipeline)
   - [Scene Interception](#scene-interception)
   - [Back Navigation](#back-navigation)
+  - [Current Main Scene](#current-main-scene)
   - [Launch and Reboot](#launch-and-reboot)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode Start Scene (Editor only)](#play-mode-start-scene-editor-only)
@@ -66,7 +67,7 @@ public class HomeTransitionData : TransitionDataBase
 {
     public override MainSceneId MainSceneId => SceneIds.Home;
 
-    // A transition to data with CanTransition = false throws InvalidOperationException (Back skips it as a candidate)
+    // Set CanTransition = false to skip the transition entirely
     // Set CanBackTransition = false to exclude from the back navigation stack
 
     // Override if async processing is needed before the transition
@@ -84,7 +85,7 @@ public class HomeTransitionData : TransitionDataBase
 | Property / Method | Description |
 |---|---|
 | `MainSceneId` | The ID of the destination main scene |
-| `CanTransition` | When `false`, `TransitionScene` to this data throws `InvalidOperationException`; `BackScene` excludes it as a return destination |
+| `CanTransition` | Set to `false` to skip transitions to this data |
 | `CanBackTransition` | Set to `false` to exclude from BackScene candidates |
 | `LoadSceneState(direction, ct)` | Async processing just before the transition. Also used for interception |
 
@@ -141,7 +142,7 @@ Lifecycle hooks available in all scene base classes.
 | `OnSceneTransitionFinished(diff)` | After the transition fully completes | |
 | `ResetInAnimation(context)` | Reset to the initial state of InAnimation | Used during Cross transitions |
 
-From `context` (`ISceneTransitionContext`) you can access `TransitionData`, `SceneTransitionDiff`, `TransitionDirectionType`, `TransitionType`, and more.
+From `context` (`ISceneTransitionContext`) you can access `TransitionData`, `SceneTransitionDiff`, `TransitionDirectionType`, `TransitionType`, `CurrentHistoryEntryId`, `NextHistoryEntryId`, and more.
 
 ---
 
@@ -154,6 +155,8 @@ Specified via the `transitionType` argument of `ISceneManager.TransitionScene`.
 | `Auto` (default) | Automatically selects `Cross` within the same SceneGroup, or `Exclusive` when crossing groups |
 | `Exclusive` | Sequentially: OutAnimation → old scene leave → load/unload → new scene enter → InAnimation |
 | `Cross` | Swaps old and new scenes in parallel. Use when you want a crossfade animation |
+
+A transition to the same `MainSceneId` as the current main scene throws `InvalidOperationException` and does not start. It would be treated as a transition within the same group, so the scene would not be loaded again and would be left deactivated. The same applies when an interception redirect target is the current scene. `BackScene` never picks the current scene as its target.
 
 ---
 
@@ -215,9 +218,8 @@ Interception is only valid during `LoadNextSceneStatePhase`. Throwing in any oth
 Calling `ISceneManager.BackScene()` walks back through the transition history stack to resolve the return destination.
 
 - Entries with `CanTransition = false` or `CanBackTransition = false` are skipped
-- If no valid return destination exists in the stack, the operation is ignored
-- An invalid state where no valid destination can be found throws `InvalidOperationException`
-- Calling `TransitionScene` / `BackScene` during a transition (`IsTransition` is `true`) throws `InvalidOperationException` instead of silently dropping the request
+- Entries with the same `MainSceneId` as the current scene are not used as the destination either
+- If no destination is found, it does nothing and the stack is unchanged (for example, Back after A → B (`CanBackTransition = false`) → A)
 
 ```csharp
 // Go back to the previous scene
@@ -228,6 +230,27 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the stack down to a specified scene after transitioning (useful for shortcut navigation to a specific scene).
+
+#### History entries and ISceneHistory
+
+`SceneManager` is the only owner of the back history. Each history entry (one visit) has a `SceneHistoryEntryId`. Two visits to the same `MainSceneId` get different ids.
+
+- The transition `context` carries `CurrentHistoryEntryId`, the entry being left (`null` on the first transition), and `NextHistoryEntryId`, the entry being entered: a new id on Forward, the target visit's id on Back
+- An extension that follows the history registers an `ISceneHistoryObserver` with `ISceneHistory.AddObserver`. It is told the id of each entry that left the history, once per entry. Registering the same observer twice, or removing an unregistered one, throws
+- Reported entries: the entry left by Back, entries skipped while looking for the Back target, the target of an intercepted Back, and entries trimmed by `backMainSceneId`. They are reported together when the transition completes
+- `PreReboot()` reports every remaining entry. Entries of a transition that ended with an exception are reported then
+
+If you implement `ISceneTransitionContextFactory` or `ISceneTransitionController` yourself, add the `currentHistoryEntryId` and `nextHistoryEntryId` parameters.
+
+---
+
+### Current Main Scene
+
+`ISceneManager.CurrentMainSceneId` returns the ID of the current main scene.
+
+- It is updated when a transition completes. During a transition it still holds the ID of the previous scene
+- When a transition is redirected by interception, it holds the redirect target's ID
+- It is `null` before the first transition and after `PreReboot()`
 
 ---
 
@@ -364,6 +387,10 @@ Scenes inheriting from `ScreenStackModuleSceneBase` preserve the stack state acr
 
 This enables a workflow where a dialog remains open when navigating to another scene, and is restored upon returning.
 
+A stack is saved per scene history entry (`SceneHistoryEntryId`). Two visits to the same scene keep separate saves, and going back restores the save of the visit you return to. A save is discarded when `ISceneHistory` reports its entry as removed, so saves never outlive the history. The history rules (push, back, trim) live in `SceneManager` only.
+
+A save can disappear earlier than its entry. For example, a scene without the ScreenStack module in between destroys the `ScreenStackManager` scope together with its saves. Going back to such a visit logs a warning and restores no stack.
+
 ---
 
 ### ScreenStackModuleProxy
@@ -381,6 +408,18 @@ Boilerplate code for dialogs can be automatically generated from the editor menu
 
 - **ScreenStackDialogScriptGeneratorWindow**: Generates View / Data classes for dialogs from templates
 - **ScreenStackEntityFactoryGenerator**: Automatically generates switch branches for `IScreenStackEntityFactory`
+
+#### Deleting, renaming or moving types
+
+If you delete or rename an `IScreenStackData` implementation or a dialog class, or move it to another namespace, the generated factory (`ScreenStackEntityFactory.g.cs`) still refers to the old type and fails to compile.
+
+When you are working in the Editor, no manual steps are needed. The generator detects this error and rewrites the generated file as an empty factory (same class name and constructor). After the project compiles, it regenerates the factory from the current types. If you delete every dialog, the empty factory stays.
+
+If it does not recover on its own (for example, the project already had the error when the Editor was opened), run **Lighthouse > Generate > Auto > Reset "ScreenStackEntityFactory" to empty**. If the menu is not available, delete the lines in the generated file that refer to missing types (the switch arm); the factory is regenerated after the next compile.
+
+The generated code writes type names fully qualified from `global::`, so nested types and types with the same simple name in different namespaces compile. Generic types and types declared inside a non-public type cannot be referenced, so they are skipped with a warning.
+
+If the content regenerated after a reset is the same as the content that failed to compile last time, the generator does not write it again and stops with an error, so it does not loop between resetting and regenerating. Fix the types named in the compile errors before that error; the factory is regenerated as soon as the generated content changes.
 
 ---
 
@@ -418,6 +457,13 @@ IReadOnlyList<IAssetHandle<Sprite>> handles =
 // Load all assets matching a label
 IReadOnlyList<AudioClip> clips = await scope.LoadByLabelAsync<AudioClip>("bgm", ct);
 
+// Load it if registered; otherwise null (no error log)
+IAssetHandle<Sprite> overrideIcon =
+    await scope.LoadIfExistsAsync<Sprite>("ui/icon_home_override", ct);
+
+// Only check whether it is registered (does not load)
+bool hasOverride = await scope.ExistsAsync<Sprite>("ui/icon_home_override", ct);
+
 // Release all handles acquired by this scope
 scope.Dispose();
 ```
@@ -427,8 +473,12 @@ scope.Dispose();
 | `LoadAsync<T>(string address, ct)` | Loads a single asset by address. Returns `IAssetHandle<T>`. |
 | `LoadAsync<T>(IReadOnlyList<string> addresses, ct)` | Loads multiple assets sequentially. Returns `IReadOnlyList<IAssetHandle<T>>`. |
 | `LoadByLabelAsync<T>(string label, ct)` | Loads all assets matching a label. Returns `IReadOnlyList<T>`. |
+| `ExistsAsync<T>(string address, ct)` | Returns whether an asset of type `T` is registered at the address. Does not load the asset. |
+| `LoadIfExistsAsync<T>(string address, ct)` | Loads the asset and returns `IAssetHandle<T>` if it is registered; otherwise returns `null`. Use it for optional assets: `LoadAsync` on an unregistered address makes Addressables log an error. |
 | `TryLoadAsync(ParallelLoadData data, ct)` | Loads multiple heterogeneous assets in parallel. Partial failures are tolerated. Returns `ParallelLoadResult`. |
 | `Dispose()` | Releases all handles acquired through this scope. |
+
+Use `ExistsAsync` / `LoadIfExistsAsync` only for **assets whose absence is valid by design** (for example, an optional per-ID override). Load an asset that must exist with `LoadAsync`, so that a missing asset stops with an error. Using them for a required asset turns a misspelled address or a forgotten group into a silent fallback.
 
 ### IAssetHandle\<T\>
 
@@ -742,6 +792,12 @@ A button component inheriting from `UnityEngine.UI.Button`. Works with `Exclusiv
 ### ExclusiveInputService
 
 A service that exclusively manages pointer IDs. Used automatically by `LHButton`; direct access is rarely needed.
+
+Register it with `RegisterExclusiveInput()`. This is the only way to register it (the `ExclusiveInputService` type is internal). It is created when the scope is built, so the `LHButton` guard works even if nothing resolves it. To use it outside buttons, resolve `IExclusiveInputService`.
+
+```csharp
+builder.RegisterExclusiveInput();
+```
 
 ### LHRaycastTargetObject
 

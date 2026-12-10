@@ -24,8 +24,9 @@ General-purpose UI components for Lighthouse-based projects. Includes an exclusi
 Extends `UnityEngine.UI.Button`. Integrates with `ExclusiveInputService` to accept only the first simultaneous tap in multi-touch environments.
 
 ```csharp
-// Register ExclusiveInputService with VContainer to enable exclusive-tap behaviour
-builder.Register<ExclusiveInputService>(Lifetime.Singleton);
+// Register ExclusiveInputService to enable exclusive-tap behaviour.
+// This is the only way to register it; it is created when the scope is built.
+builder.RegisterExclusiveInput();
 ```
 
 Without `ExclusiveInputService`, `LHButton` behaves identically to a standard `Button`.

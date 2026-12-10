@@ -3,8 +3,10 @@
     "rootNamespace": "",
     "references": [
         "LighthouseExtends.ScreenStack.Runtime",
+        "LighthouseExtends.ScreenStack.Editor",
         "Lighthouse.Runtime",
         "UniTask",
+        "VContainer",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

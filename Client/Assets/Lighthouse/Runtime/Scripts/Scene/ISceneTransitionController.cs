@@ -12,6 +12,8 @@ namespace Lighthouse.Scene
         UniTask StartTransitionSequence(
             TransitionDataBase transitionData,
             SceneTransitionDiff sceneTransitionDiff,
+            SceneHistoryEntryId currentHistoryEntryId,
+            SceneHistoryEntryId nextHistoryEntryId,
             TransitionDirectionType transitionDirectionType,
             TransitionType transitionType,
             CancellationToken cancelToken);
