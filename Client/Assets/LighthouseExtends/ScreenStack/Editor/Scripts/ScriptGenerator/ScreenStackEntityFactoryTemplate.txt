@@ -7,7 +7,7 @@ using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using LighthouseExtends.ScreenStack;
-using VContainer;{{EXTRA_USINGS}}
+using VContainer;
 
 namespace {{NAMESPACE}}
 {

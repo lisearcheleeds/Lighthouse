@@ -7,13 +7,21 @@ using System.Text;
 using LighthouseExtends.ScreenStack.Editor.ScriptableObject;
 using UnityEditor;
 using UnityEditor.Callbacks;
+using UnityEditor.Compilation;
 using UnityEngine;
 
 namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
 {
+    /// <summary>
+    /// Generates the IScreenStackEntityFactory switch from IScreenStackData / IScreenStackSetup implementations after each script reload.
+    /// If the generated file fails to compile (a referenced type was deleted, renamed or moved), it is reset to an empty factory
+    /// so the project compiles again, and the next script reload regenerates it from the current types.
+    /// </summary>
     public static class ScreenStackEntityFactoryGenerator
     {
         const string SettingsDefaultAssetPath = "Assets/Settings/ScreenStackGenerateSettings.asset";
+        const string FailedContentHashKey = "LighthouseExtends.ScreenStack.ScreenStackEntityFactoryGenerator.FailedContentHash";
+        const string RemovedPlaceholder = "{{EXTRA_USINGS}}";
 
         [DidReloadScripts]
         static void OnScriptsReloaded()
@@ -21,10 +29,104 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
             Generate();
         }
 
+        // This editor assembly does not depend on the generated file, so it stays loaded while the product assembly fails to compile.
+        [InitializeOnLoadMethod]
+        static void RegisterCompilationHook()
+        {
+            CompilationPipeline.assemblyCompilationFinished -= OnAssemblyCompilationFinished;
+            CompilationPipeline.assemblyCompilationFinished += OnAssemblyCompilationFinished;
+        }
+
         [MenuItem("Lighthouse/Generate/Auto/Generate \"ScreenStackEntityFactory\" manually")]
         static void GenerateFromMenu()
         {
+            SessionState.EraseString(FailedContentHashKey);
             Generate();
+        }
+
+        [MenuItem("Lighthouse/Generate/Auto/Reset \"ScreenStackEntityFactory\" to empty")]
+        static void ResetFromMenu()
+        {
+            SessionState.EraseString(FailedContentHashKey);
+            if (!ResetToEmpty())
+            {
+                Debug.LogWarning("[ScreenStackEntityFactoryGenerator] ScreenStackGenerateSettings is not configured. Nothing to reset.");
+            }
+        }
+
+        static void OnAssemblyCompilationFinished(string assemblyPath, CompilerMessage[] messages)
+        {
+            var settings = LoadSettings();
+            if (settings == null || string.IsNullOrEmpty(settings.ScreenStackEntityFactoryFilePath) || settings.ScreenStackEntityFactoryTemplate == null)
+            {
+                return;
+            }
+
+            var errorFiles = messages.Where(m => m.type == CompilerMessageType.Error).Select(m => m.file);
+            if (!HasErrorInFile(errorFiles, settings.ScreenStackEntityFactoryFilePath))
+            {
+                return;
+            }
+
+            var failedContent = File.ReadAllText(settings.ScreenStackEntityFactoryFilePath, Encoding.UTF8);
+            if (failedContent == BuildEmptyContent(settings))
+            {
+                Debug.LogError(
+                    "[ScreenStackEntityFactoryGenerator] The empty factory does not compile. " +
+                    "Check ScreenStackEntityFactoryTemplate in ScreenStackGenerateSettings.");
+                return;
+            }
+
+            // Remember what failed, so that Generate does not write the same content again and loop
+            // reset -> regenerate -> fail when the content itself cannot compile (not only when a type is gone).
+            SessionState.SetString(FailedContentHashKey, ComputeHash(failedContent));
+
+            Debug.LogWarning(
+                "[ScreenStackEntityFactoryGenerator] The generated factory failed to compile (a referenced type may have been deleted, renamed or moved). " +
+                "It was reset to an empty factory and will be regenerated after the next successful compile.");
+            ResetToEmpty();
+        }
+
+        internal static string ComputeHash(string content)
+        {
+            return Hash128.Compute(content).ToString();
+        }
+
+        static string BuildEmptyContent(ScreenStackGenerateSettings settings)
+        {
+            return BuildContent(settings.ScreenStackEntityFactoryTemplate.text,
+                settings.ScreenStackEntityFactoryClassName, settings.ScreenStackEntityFactoryNamespace,
+                new List<(Type Data, Type ScreenStack)>());
+        }
+
+        // Writes the factory with no cases. It references only ScreenStack types, so it compiles regardless of product types.
+        static bool ResetToEmpty()
+        {
+            var settings = LoadSettings();
+            if (settings == null || string.IsNullOrEmpty(settings.ScreenStackEntityFactoryFilePath) || settings.ScreenStackEntityFactoryTemplate == null)
+            {
+                return false;
+            }
+
+            if (!WriteFile(BuildEmptyContent(settings), settings.ScreenStackEntityFactoryFilePath))
+            {
+                return true;
+            }
+
+            // Importing from inside a compilation callback is not allowed; refresh after it returns.
+            EditorApplication.delayCall += AssetDatabase.Refresh;
+            return true;
+        }
+
+        internal static bool HasErrorInFile(IEnumerable<string> errorFiles, string filePath)
+        {
+            var target = NormalizePath(filePath);
+            return errorFiles.Any(f => !string.IsNullOrEmpty(f) && NormalizePath(f) == target);
+        }
+
+        static string NormalizePath(string path)
+        {
+            return Path.GetFullPath(path).Replace('\\', '/').ToLowerInvariant();
         }
 
         [MenuItem("Lighthouse/Settings/ScreenStackGenerateSettings")]
@@ -52,6 +154,14 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 return;
             }
 
+            if (settings.ScreenStackEntityFactoryTemplate.text.Contains(RemovedPlaceholder))
+            {
+                Debug.LogError(
+                    $"[ScreenStackEntityFactoryGenerator] The template still contains {RemovedPlaceholder}. " +
+                    "Generated code now writes fully qualified type names, so remove the placeholder from the template.");
+                return;
+            }
+
             var screenStackDataInterface = typeof(IScreenStackData);
             var screenStackSetupOpenType = typeof(IScreenStackSetup<>);
 
@@ -63,15 +173,18 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 .Where(t => t.IsClass && !t.IsAbstract && (t.IsPublic || t.IsNestedPublic) && screenStackDataInterface.IsAssignableFrom(t))
                 .ToArray();
 
-            if (dataTypes.Length == 0)
-            {
-                return;
-            }
-
             var mappings = new List<(Type Data, Type ScreenStack)>();
 
             foreach (var dataType in dataTypes)
             {
+                if (!CanBeReferenced(dataType))
+                {
+                    Debug.LogWarning(
+                        $"[ScreenStackEntityFactoryGenerator] {dataType.FullName} cannot be referenced from the generated factory " +
+                        "(it is generic or declared inside a non-public type). Skipped.");
+                    continue;
+                }
+
                 var screenStackType = allTypes.FirstOrDefault(t =>
                     t.IsClass && !t.IsAbstract &&
                     t.GetInterfaces().Any(i =>
@@ -82,49 +195,88 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 if (screenStackType == null)
                 {
                     Debug.LogWarning(
-                        $"[ScreenStackEntityFactoryGenerator] No IScreenStackSetup implementation found for {dataType.Name}. Skipped.");
+                        $"[ScreenStackEntityFactoryGenerator] No IScreenStackSetup implementation found for {dataType.FullName}. Skipped.");
+                    continue;
+                }
+
+                if (!CanBeReferenced(screenStackType))
+                {
+                    Debug.LogWarning(
+                        $"[ScreenStackEntityFactoryGenerator] {screenStackType.FullName} cannot be referenced from the generated factory " +
+                        "(it is not public, is generic or is declared inside a non-public type). Skipped.");
                     continue;
                 }
 
                 mappings.Add((dataType, screenStackType));
             }
 
-            if (mappings.Count == 0)
+            // With no mappings, still rewrite an existing file so cases for deleted types are removed.
+            if (mappings.Count == 0 && !File.Exists(settings.ScreenStackEntityFactoryFilePath))
             {
                 return;
             }
 
             var content = BuildContent(settings.ScreenStackEntityFactoryTemplate.text,
                 settings.ScreenStackEntityFactoryClassName, settings.ScreenStackEntityFactoryNamespace, mappings);
+
+            var failedContentHash = SessionState.GetString(FailedContentHashKey, string.Empty);
+            if (failedContentHash == ComputeHash(content))
+            {
+                Debug.LogError(
+                    "[ScreenStackEntityFactoryGenerator] The factory generated from the current types failed to compile last time, " +
+                    "so it was not written again. Fix the types listed in the earlier compile errors; " +
+                    "the factory is regenerated once the generated content changes.");
+                return;
+            }
+
+            SessionState.EraseString(FailedContentHashKey);
             WriteContent(content, settings.ScreenStackEntityFactoryFilePath);
         }
 
-        static string BuildContent(string template, string className, string namespaceName,
+        // A type can be named from the generated file when it and every declaring type are public, and it is not generic.
+        internal static bool CanBeReferenced(Type type)
+        {
+            return type.IsVisible && !type.ContainsGenericParameters;
+        }
+
+        // global:: plus the full name, so nested types, types with the same simple name and moved namespaces all resolve without usings.
+        internal static string ToSourceName(Type type)
+        {
+            return "global::" + type.FullName.Replace('+', '.');
+        }
+
+        internal static string BuildContent(string template, string className, string namespaceName,
             List<(Type Data, Type ScreenStack)> mappings)
         {
-            var extraNamespaces = mappings
-                .SelectMany(m => new[] { m.Data.Namespace, m.ScreenStack.Namespace })
-                .Where(ns => !string.IsNullOrEmpty(ns) && ns != namespaceName)
-                .Distinct()
-                .OrderBy(ns => ns)
-                .ToArray();
-
-            var extraUsings = extraNamespaces.Length > 0
-                ? "\n" + string.Join("\n", extraNamespaces.Select(ns => $"using {ns};"))
-                : string.Empty;
-
             var switchCases = string.Join("\n", mappings.Select(m =>
-                $"                {m.Data.Name} d => CreateScreenStackEntityAsync<{m.ScreenStack.Name}, {m.Data.Name}>(\"{m.ScreenStack.Name}\", d, ct),"));
+            {
+                var dataName = ToSourceName(m.Data);
+                var screenStackName = ToSourceName(m.ScreenStack);
+                return $"                {dataName} d => CreateScreenStackEntityAsync<{screenStackName}, {dataName}>(\"{m.ScreenStack.Name}\", d, ct),";
+            }));
 
             return template
                 .Replace("{{NAMESPACE}}", namespaceName)
                 .Replace("{{CLASS_NAME}}", className)
-                .Replace("{{EXTRA_USINGS}}", extraUsings)
                 .Replace("{{SWITCH_CASES}}", switchCases)
                 .Replace("\r\n", "\n");
         }
 
         static void WriteContent(string content, string filePath)
+        {
+            if (!WriteFile(content, filePath))
+            {
+                return;
+            }
+
+            var assetPath = "Assets" + filePath.Substring(Application.dataPath.Length).Replace('\\', '/');
+            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
+            AssetDatabase.Refresh();
+            Debug.Log("[ScreenStackEntityFactoryGenerator] Generated.");
+        }
+
+        // Returns false when the file already has the same content.
+        static bool WriteFile(string content, string filePath)
         {
             var directoryPath = Path.GetDirectoryName(filePath);
             if (!Directory.Exists(directoryPath))
@@ -137,19 +289,15 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 var existing = File.ReadAllText(filePath, Encoding.UTF8);
                 if (existing == content)
                 {
-                    return;
+                    return false;
                 }
             }
 
             File.WriteAllText(filePath, content, new UTF8Encoding(false));
-
-            var assetPath = "Assets" + filePath.Substring(Application.dataPath.Length).Replace('\\', '/');
-            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
-            AssetDatabase.Refresh();
-            Debug.Log("[ScreenStackEntityFactoryGenerator] Generated.");
+            return true;
         }
 
-        static IEnumerable<Type> SafeGetTypes(Assembly assembly)
+        static IEnumerable<Type> SafeGetTypes(System.Reflection.Assembly assembly)
         {
             try
             {
