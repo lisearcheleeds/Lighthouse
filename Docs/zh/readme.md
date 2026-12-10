@@ -67,7 +67,7 @@ public class HomeTransitionData : TransitionDataBase
 {
     public override MainSceneId MainSceneId => SceneIds.Home;
 
-    // 将 CanTransition 设为 false 可跳过该过渡
+    // 将 CanTransition 设为 false 后，过渡和返回都不会前往此数据（会被跳过，不会抛出异常）
     // 将 CanBackTransition 设为 false 可将其从返回导航栈中排除
 
     // 若过渡前需要异步处理，可重写此方法
@@ -85,7 +85,7 @@ public class HomeTransitionData : TransitionDataBase
 | 属性 / 方法 | 说明 |
 |---|---|
 | `MainSceneId` | 过渡目标的主场景 ID |
-| `CanTransition` | 设为 `false` 时跳过到此数据的过渡 |
+| `CanTransition` | 设为 `false` 时不会前往此数据。`TransitionScene` 不做任何操作直接返回（不抛出异常），`BackScene` 会将其排除在返回候选之外 |
 | `CanBackTransition` | 设为 `false` 时从 BackScene 的候选中排除 |
 | `LoadSceneState(direction, ct)` | 过渡前的异步处理。拦截也在此处执行 |
 
@@ -220,6 +220,7 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 - `CanTransition = false` 或 `CanBackTransition = false` 的条目会被跳过
 - 与当前场景 `MainSceneId` 相同的条目也不会作为返回目标
 - 找不到返回目标时不做任何操作，栈也不变（例如 A → B（`CanBackTransition = false`）→ A 之后的 Back）
+- 在过渡中（`IsTransition` 为 `true`）调用 `TransitionScene` / `BackScene` 时，不会静默丢弃请求，而是抛出 `InvalidOperationException`。调用前请检查 `IsTransition`
 
 ```csharp
 // 返回上一个场景

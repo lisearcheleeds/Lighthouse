@@ -67,7 +67,7 @@ public class HomeTransitionData : TransitionDataBase
 {
     public override MainSceneId MainSceneId => SceneIds.Home;
 
-    // CanTransition = false 로 하면 전환 자체를 건너뜀
+    // CanTransition = false 로 하면 이 데이터로의 전환도 돌아가기도 하지 않음(예외 없이 건너뜀)
     // CanBackTransition = false 로 하면 뒤로 가기 스택 대상에서 제외됨
 
     // 전환 전에 비동기 처리가 필요한 경우 오버라이드
@@ -85,7 +85,7 @@ public class HomeTransitionData : TransitionDataBase
 | 프로퍼티 / 메서드 | 설명 |
 |---|---|
 | `MainSceneId` | 전환 대상 메인 씬 ID |
-| `CanTransition` | `false`로 하면 이 데이터로의 전환을 건너뜀 |
+| `CanTransition` | `false`로 하면 이 데이터로는 가지 않음. `TransitionScene`은 아무것도 하지 않고 반환하며(예외 없음), `BackScene`에서는 돌아갈 대상 후보에서 제외 |
 | `CanBackTransition` | `false`로 하면 BackScene의 후보에서 제외 |
 | `LoadSceneState(direction, ct)` | 전환 직전의 비동기 처리. 인터셉트도 여기서 수행 |
 
@@ -220,6 +220,7 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 - `CanTransition = false` 또는 `CanBackTransition = false`인 항목은 건너뜁니다
 - 현재 씬과 같은 `MainSceneId`인 항목도 돌아갈 대상으로 삼지 않습니다
 - 돌아갈 대상을 찾지 못하면 아무것도 하지 않으며 스택도 바뀌지 않습니다(예: A → B(`CanBackTransition = false`) → A로 진행한 뒤의 Back)
+- 전환 중(`IsTransition`이 `true`)에 `TransitionScene` / `BackScene`을 호출하면 요청을 조용히 버리지 않고 `InvalidOperationException`을 던집니다. 호출하기 전에 `IsTransition`을 확인하세요
 
 ```csharp
 // 이전 씬으로 돌아가기

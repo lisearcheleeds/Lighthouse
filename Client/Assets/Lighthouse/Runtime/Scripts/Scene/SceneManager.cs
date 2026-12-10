@@ -88,7 +88,9 @@ namespace Lighthouse.Scene
         {
             if (IsTransition)
             {
-                return;
+                throw new InvalidOperationException(
+                    $"[SceneManager] TransitionScene to '{nextTransitionData.MainSceneId}' was called during a scene transition. " +
+                    "Check IsTransition before calling.");
             }
 
             // Checked before the transition starts: once the scene has changed, a missing target could only be logged
@@ -112,7 +114,8 @@ namespace Lighthouse.Scene
         {
             if (IsTransition)
             {
-                return;
+                throw new InvalidOperationException(
+                    "[SceneManager] BackScene was called during a scene transition. Check IsTransition before calling.");
             }
 
             if (historyStack.Count < 2)
@@ -162,6 +165,7 @@ namespace Lighthouse.Scene
         {
             var nextTransitionData = nextEntry.TransitionData;
 
+            // Not a dropped request: the data itself decides that it is not a destination now, so it is skipped by design.
             if (!nextTransitionData.CanTransition)
             {
                 return;

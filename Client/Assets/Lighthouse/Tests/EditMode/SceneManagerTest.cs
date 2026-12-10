@@ -343,31 +343,72 @@ namespace Lighthouse.Tests.EditMode
         });
 
         [UnityTest]
-        public IEnumerator TransitionScene_WhileAlreadyTransitioning_IsIgnored() => UniTask.ToCoroutine(async () =>
+        public IEnumerator TransitionScene_WhileAlreadyTransitioning_Throws() => UniTask.ToCoroutine(async () =>
         {
             var controller = new HoldingStubController();
             var manager = CreateManager(controller);
 
             var firstTransition = manager.TransitionScene(new TestTransitionData(IdA));
 
-            // IsTransition = true here; second call should return immediately
-            await manager.TransitionScene(new TestTransitionData(IdB));
+            // IsTransition = true here; the second request must not be dropped silently.
+            var thrown = false;
+            try
+            {
+                await manager.TransitionScene(new TestTransitionData(IdB));
+            }
+            catch (InvalidOperationException)
+            {
+                thrown = true;
+            }
 
             controller.Complete();
             await firstTransition;
 
+            Assert.IsTrue(thrown);
+            Assert.AreEqual(1, controller.CallCount);
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator BackScene_WhileAlreadyTransitioning_Throws() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new HoldingStubController();
+            var manager = CreateManager(controller);
+
+            var firstTransition = manager.TransitionScene(new TestTransitionData(IdA));
+
+            var thrown = false;
+            try
+            {
+                await manager.BackScene(TransitionType.Auto);
+            }
+            catch (InvalidOperationException)
+            {
+                thrown = true;
+            }
+
+            controller.Complete();
+            await firstTransition;
+
+            Assert.IsTrue(thrown);
             Assert.AreEqual(1, controller.CallCount);
         });
 
         [UnityTest]
-        public IEnumerator TransitionScene_CanTransitionFalse_DoesNotCallController() => UniTask.ToCoroutine(async () =>
+        public IEnumerator TransitionScene_CanTransitionFalse_SkipsWithoutException() => UniTask.ToCoroutine(async () =>
         {
             var controller = new StubSceneTransitionController();
             var manager = CreateManager(controller);
 
-            await manager.TransitionScene(new TestTransitionData(IdA, canTransition: false));
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            controller.Reset();
+
+            // The data decides not to be a destination: skipped by design, not an error.
+            await manager.TransitionScene(new TestTransitionData(IdB, canTransition: false));
 
             Assert.AreEqual(0, controller.CallCount);
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+            Assert.IsFalse(manager.IsTransition);
         });
 
         [UnityTest]
