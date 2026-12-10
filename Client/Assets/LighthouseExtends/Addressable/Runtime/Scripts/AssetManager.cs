@@ -82,7 +82,7 @@ namespace LighthouseExtends.Addressable
                         ?? new InvalidOperationException($"Addressables location lookup failed for '{address}'.");
                 }
 
-                return handle.Result != null && handle.Result.Count > 0;
+                return handle.Result != null && 0 < handle.Result.Count;
             }
             finally
             {

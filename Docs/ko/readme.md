@@ -418,11 +418,11 @@ IReadOnlyList<IAssetHandle<Sprite>> handles =
 IReadOnlyList<AudioClip> clips = await scope.LoadByLabelAsync<AudioClip>("bgm", ct);
 
 // 등록되어 있으면 로드하고, 없으면 null (에러 로그를 출력하지 않음)
-IAssetHandle<FacilitySettings> settings =
-    await scope.LoadIfExistsAsync<FacilitySettings>("settings/facility", ct);
+IAssetHandle<Sprite> overrideIcon =
+    await scope.LoadIfExistsAsync<Sprite>("ui/icon_home_override", ct);
 
 // 등록 여부만 확인 (로드하지 않음)
-bool exists = await scope.ExistsAsync<FacilitySettings>("settings/facility", ct);
+bool hasOverride = await scope.ExistsAsync<Sprite>("ui/icon_home_override", ct);
 
 // 스코프가 보유한 모든 핸들 해제
 scope.Dispose();
@@ -437,6 +437,8 @@ scope.Dispose();
 | `LoadIfExistsAsync<T>(string address, ct)` | 등록되어 있으면 로드하여 `IAssetHandle<T>` 반환. 없으면 `null` 반환. 등록되지 않은 주소를 `LoadAsync`하면 Addressables가 에러 로그를 출력하므로, 선택적인 에셋에는 이 메서드를 사용 |
 | `TryLoadAsync(ParallelLoadData data, ct)` | 다양한 타입의 에셋을 병렬 로드. 부분 실패 허용. `ParallelLoadResult` 반환 |
 | `Dispose()` | 스코프가 취득한 모든 핸들 해제 |
+
+`ExistsAsync` / `LoadIfExistsAsync`는 **없는 것이 사양상 올바른 에셋**(예: ID별로 선택적으로 두는 대체 에셋)에만 사용하세요. 반드시 있어야 하는 에셋은 `LoadAsync`로 로드하여, 없으면 에러로 멈추게 합니다. 반드시 있어야 하는 에셋에 사용하면 주소의 오타나 그룹 누락이 에러가 되지 않고 조용히 기본값으로 계속 동작합니다.
 
 ### IAssetHandle\<T\>
 

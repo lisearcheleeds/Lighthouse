@@ -418,11 +418,11 @@ IReadOnlyList<IAssetHandle<Sprite>> handles =
 IReadOnlyList<AudioClip> clips = await scope.LoadByLabelAsync<AudioClip>("bgm", ct);
 
 // 登録されていれば読み込み、無ければ null（エラーログを出さない）
-IAssetHandle<FacilitySettings> settings =
-    await scope.LoadIfExistsAsync<FacilitySettings>("settings/facility", ct);
+IAssetHandle<Sprite> overrideIcon =
+    await scope.LoadIfExistsAsync<Sprite>("ui/icon_home_override", ct);
 
 // 登録されているかだけを調べる（読み込まない）
-bool exists = await scope.ExistsAsync<FacilitySettings>("settings/facility", ct);
+bool hasOverride = await scope.ExistsAsync<Sprite>("ui/icon_home_override", ct);
 
 // スコープが保持する全ハンドルを解放
 scope.Dispose();
@@ -437,6 +437,8 @@ scope.Dispose();
 | `LoadIfExistsAsync<T>(string address, ct)` | 登録されていれば読み込んで `IAssetHandle<T>` を返す。無ければ `null` を返す。未登録のアドレスを `LoadAsync` すると Addressables がエラーログを出すため、任意のアセットにはこちらを使う |
 | `TryLoadAsync(ParallelLoadData data, ct)` | 異なる型のアセットを並列ロード。一部失敗を許容。`ParallelLoadResult` を返す |
 | `Dispose()` | スコープが取得した全ハンドルを解放 |
+
+`ExistsAsync` / `LoadIfExistsAsync` は、**無いことが仕様として正しいアセット**（例: ID ごとに任意で置く差し替え）にだけ使ってください。必ずあるはずのアセットは `LoadAsync` で読み、無ければエラーで止めます。必ずあるはずのアセットに使うと、アドレスの綴り間違いやグループの入れ忘れがエラーにならず、黙って既定値で動き続けます。
 
 ### IAssetHandle\<T\>
 

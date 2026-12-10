@@ -13,6 +13,7 @@ namespace LighthouseExtends.Addressable
         UniTask<bool> ExistsAsync<T>(string address, CancellationToken ct = default) where T : UnityEngine.Object;
 
         // Loads the asset when an asset of type T is registered at the address; otherwise returns null without an error log.
+        // Only for assets whose absence is valid by design. Load a required asset with LoadAsync so that a missing one fails loudly.
         UniTask<IAssetHandle<T>> LoadIfExistsAsync<T>(string address, CancellationToken ct = default) where T : UnityEngine.Object;
 
         UniTask<IReadOnlyList<IAssetHandle<T>>> LoadAsync<T>(IReadOnlyList<string> addresses, CancellationToken ct = default) where T : UnityEngine.Object;

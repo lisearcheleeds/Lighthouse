@@ -32,9 +32,10 @@ IAssetScope scope = assetManager.CreateScope();
 IAssetHandle<Sprite> handle = await scope.LoadAsync<Sprite>("ui/icon_home", ct);
 icon.sprite = handle.Asset;
 
-// Optional asset: loads it if registered, otherwise returns null (no Addressables error log)
-IAssetHandle<FacilitySettings> settings = await scope.LoadIfExistsAsync<FacilitySettings>("settings/facility", ct);
-bool exists = await scope.ExistsAsync<FacilitySettings>("settings/facility", ct);
+// Optional asset: loads it if registered, otherwise returns null (no Addressables error log).
+// Only for assets whose absence is valid by design. Load a required asset with LoadAsync so that a missing one fails loudly.
+IAssetHandle<Sprite> overrideIcon = await scope.LoadIfExistsAsync<Sprite>("ui/icon_home_override", ct);
+bool hasOverride = await scope.ExistsAsync<Sprite>("ui/icon_home_override", ct);
 
 // Multiple assets by label
 IReadOnlyList<AudioClip> clips = await scope.LoadByLabelAsync<AudioClip>("bgm", ct);

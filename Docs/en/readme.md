@@ -418,11 +418,11 @@ IReadOnlyList<IAssetHandle<Sprite>> handles =
 IReadOnlyList<AudioClip> clips = await scope.LoadByLabelAsync<AudioClip>("bgm", ct);
 
 // Load it if registered; otherwise null (no error log)
-IAssetHandle<FacilitySettings> settings =
-    await scope.LoadIfExistsAsync<FacilitySettings>("settings/facility", ct);
+IAssetHandle<Sprite> overrideIcon =
+    await scope.LoadIfExistsAsync<Sprite>("ui/icon_home_override", ct);
 
 // Only check whether it is registered (does not load)
-bool exists = await scope.ExistsAsync<FacilitySettings>("settings/facility", ct);
+bool hasOverride = await scope.ExistsAsync<Sprite>("ui/icon_home_override", ct);
 
 // Release all handles acquired by this scope
 scope.Dispose();
@@ -437,6 +437,8 @@ scope.Dispose();
 | `LoadIfExistsAsync<T>(string address, ct)` | Loads the asset and returns `IAssetHandle<T>` if it is registered; otherwise returns `null`. Use it for optional assets: `LoadAsync` on an unregistered address makes Addressables log an error. |
 | `TryLoadAsync(ParallelLoadData data, ct)` | Loads multiple heterogeneous assets in parallel. Partial failures are tolerated. Returns `ParallelLoadResult`. |
 | `Dispose()` | Releases all handles acquired through this scope. |
+
+Use `ExistsAsync` / `LoadIfExistsAsync` only for **assets whose absence is valid by design** (for example, an optional per-ID override). Load an asset that must exist with `LoadAsync`, so that a missing asset stops with an error. Using them for a required asset turns a misspelled address or a forgotten group into a silent fallback.
 
 ### IAssetHandle\<T\>
 
