@@ -156,7 +156,7 @@ Specified via the `transitionType` argument of `ISceneManager.TransitionScene`.
 | `Exclusive` | Sequentially: OutAnimation → old scene leave → load/unload → new scene enter → InAnimation |
 | `Cross` | Swaps old and new scenes in parallel. Use when you want a crossfade animation |
 
-A transition to the same `MainSceneId` as the current main scene throws `InvalidOperationException` and does not start. It would be treated as a transition within the same group, so the scene would not be loaded again and would be left deactivated. The same applies when the Back target resolved by `BackScene` or an interception redirect target is the current scene.
+A transition to the same `MainSceneId` as the current main scene throws `InvalidOperationException` and does not start. It would be treated as a transition within the same group, so the scene would not be loaded again and would be left deactivated. The same applies when an interception redirect target is the current scene. `BackScene` never picks the current scene as its target.
 
 ---
 
@@ -218,8 +218,8 @@ Interception is only valid during `LoadNextSceneStatePhase`. Throwing in any oth
 Calling `ISceneManager.BackScene()` walks back through the transition history stack to resolve the return destination.
 
 - Entries with `CanTransition = false` or `CanBackTransition = false` are skipped
-- If no valid return destination exists in the stack, the operation is ignored
-- An invalid state where no valid destination can be found throws `InvalidOperationException`
+- Entries with the same `MainSceneId` as the current scene are not used as the destination either
+- If no destination is found, it does nothing and the stack is unchanged (for example, Back after A → B (`CanBackTransition = false`) → A)
 
 ```csharp
 // Go back to the previous scene

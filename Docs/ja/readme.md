@@ -156,7 +156,7 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 | `Exclusive` | OutAnimation → 旧シーン離脱 → シーンのロード/アンロード → 新シーン入場 → InAnimation の順番で実行 |
 | `Cross` | 旧シーンと新シーンを並行して入れ替え。アニメーションをクロスフェードさせる場合に使う |
 
-現在のメインシーンと同じ `MainSceneId` への遷移は `InvalidOperationException` になり、遷移は始まりません。同じグループ内の遷移として扱われてシーンが作り直されず、シーンが無効になったまま終わるためです。`BackScene` で解決した戻り先や、インターセプトのリダイレクト先が現在のシーンの場合も同じです。
+現在のメインシーンと同じ `MainSceneId` への遷移は `InvalidOperationException` になり、遷移は始まりません。同じグループ内の遷移として扱われてシーンが作り直されず、シーンが無効になったまま終わるためです。インターセプトのリダイレクト先が現在のシーンの場合も同じです。`BackScene` は現在のシーンを戻り先に選びません。
 
 ---
 
@@ -218,8 +218,8 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 `ISceneManager.BackScene()` を呼ぶと、遷移履歴スタックを遡って戻り先を解決します。
 
 - `CanTransition = false` または `CanBackTransition = false` のエントリはスキップされます
-- スタックに戻り先が存在しない場合は操作を無視します
-- 戻り先が見つからない不正な状態では `InvalidOperationException` をスローします
+- 現在のシーンと同じ `MainSceneId` のエントリも戻り先にしません
+- 戻り先が見つからない場合は何もしません。スタックも変わりません（例: A → B（`CanBackTransition = false`）→ A と進んだ後の Back）
 
 ```csharp
 // 前のシーンに戻る
