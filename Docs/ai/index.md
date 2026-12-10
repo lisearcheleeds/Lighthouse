@@ -396,7 +396,7 @@ builder.Register<FontService>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<TextTableService>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<ScreenStackModuleProxy>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<ExclusiveInputService>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.RegisterExclusiveInput(); // the only way to register ExclusiveInputService (internal type); created at scope build so LHButton's guard is active
 ```
 
 ---
