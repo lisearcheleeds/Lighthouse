@@ -11,6 +11,7 @@
   - [过渡阶段管线](#过渡阶段管线)
   - [场景拦截](#场景拦截)
   - [返回导航](#返回导航)
+  - [当前主场景](#当前主场景)
   - [启动与重启](#启动与重启)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode 起始场景（仅限编辑器）](#play-mode-起始场景仅限编辑器)
@@ -227,6 +228,16 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 另外，通过为 `TransitionScene` 指定 `backMainSceneId` 参数，可以在过渡后将栈截断到指定场景（适用于跳转到特定场景的快捷导航）。
+
+---
+
+### 当前主场景
+
+通过 `ISceneManager.CurrentMainSceneId` 可以获取当前主场景的 ID。
+
+- 在过渡完成时更新。过渡期间仍为过渡前场景的 ID
+- 通过拦截重定向时，为重定向目标的 ID
+- 在首次过渡之前以及 `PreReboot()` 之后为 `null`
 
 ---
 

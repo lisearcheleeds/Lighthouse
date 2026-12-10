@@ -59,6 +59,7 @@ Client/Assets/
 
 ```csharp
 bool IsTransition { get; }
+MainSceneId CurrentMainSceneId { get; }   // main scene of the last completed transition; null before the first one and after PreReboot
 UniTask TransitionScene(TransitionDataBase nextTransitionData,
     TransitionType transitionType = TransitionType.Auto,
     MainSceneId backMainSceneId = null);

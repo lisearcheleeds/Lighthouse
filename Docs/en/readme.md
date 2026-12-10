@@ -11,6 +11,7 @@
   - [Transition Phase Pipeline](#transition-phase-pipeline)
   - [Scene Interception](#scene-interception)
   - [Back Navigation](#back-navigation)
+  - [Current Main Scene](#current-main-scene)
   - [Launch and Reboot](#launch-and-reboot)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode Start Scene (Editor only)](#play-mode-start-scene-editor-only)
@@ -227,6 +228,16 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the stack down to a specified scene after transitioning (useful for shortcut navigation to a specific scene).
+
+---
+
+### Current Main Scene
+
+`ISceneManager.CurrentMainSceneId` returns the ID of the current main scene.
+
+- It is updated when a transition completes. During a transition it still holds the ID of the previous scene
+- When a transition is redirected by interception, it holds the redirect target's ID
+- It is `null` before the first transition and after `PreReboot()`
 
 ---
 

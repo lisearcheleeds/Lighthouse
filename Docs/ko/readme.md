@@ -11,6 +11,7 @@
   - [전환 페이즈 파이프라인](#전환-페이즈-파이프라인)
   - [씬 인터셉트](#씬-인터셉트)
   - [뒤로 가기 내비게이션](#뒤로-가기-내비게이션)
+  - [현재 메인 씬](#현재-메인-씬)
   - [실행과 재시작](#실행과-재시작)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode 시작 씬 (에디터 전용)](#play-mode-시작-씬-에디터-전용)
@@ -227,6 +228,16 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 또한 `TransitionScene`의 `backMainSceneId` 인수를 지정하면 전환 후 스택을 지정된 씬까지 잘라낼 수 있습니다(특정 씬으로의 단축 전환에 유용).
+
+---
+
+### 현재 메인 씬
+
+`ISceneManager.CurrentMainSceneId`로 현재 메인 씬의 ID를 가져올 수 있습니다.
+
+- 전환이 완료될 때 갱신됩니다. 전환 중에는 전환 전 씬의 ID가 유지됩니다
+- 인터셉트로 리다이렉트된 경우 리다이렉트 대상의 ID가 됩니다
+- 첫 전환 전과 `PreReboot()` 이후에는 `null`입니다
 
 ---
 
