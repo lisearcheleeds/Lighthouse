@@ -142,7 +142,7 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 | `OnSceneTransitionFinished(diff)` | 遷移が完全に完了した後 | |
 | `ResetInAnimation(context)` | InAnimation の初期状態にリセット | Cross 遷移時に使用 |
 
-`context` (`ISceneTransitionContext`) からは `TransitionData`・`SceneTransitionDiff`・`TransitionDirectionType`・`TransitionType` などが参照できます。
+`context` (`ISceneTransitionContext`) からは `TransitionData`・`SceneTransitionDiff`・`TransitionDirectionType`・`TransitionType`・`CurrentHistoryEntryId`・`NextHistoryEntryId` などが参照できます。
 
 ---
 
@@ -228,6 +228,17 @@ await sceneManager.BackScene(TransitionType.Cross);
 ```
 
 また `TransitionScene` の `backMainSceneId` 引数を指定すると、遷移後にスタックを指定シーンまで切り詰めることができます（特定シーンへのショートカット遷移に便利）。
+
+#### 履歴エントリと ISceneHistory
+
+戻る履歴の持ち主は `SceneManager` だけです。履歴の各エントリ（1回の訪問）には `SceneHistoryEntryId` が付きます。同じ `MainSceneId` でも、訪問ごとに別の ID です。
+
+- 遷移の `context` には、離れるエントリの `CurrentHistoryEntryId`（最初の遷移では `null`）と、入るエントリの `NextHistoryEntryId` が入ります。Forward では新しい ID、Back では戻り先の訪問の ID です
+- 履歴を追いたい拡張は、`ISceneHistory.AddObserver` で `ISceneHistoryObserver` を登録します。履歴から消えたエントリの ID が、エントリごとに1回だけ通知されます。同じ observer の二重登録と、未登録の observer の解除は例外になります
+- 通知されるのは、Back で離れたエントリ・戻り先を探す途中で飛ばしたエントリ・インターセプトされた Back の戻り先・`backMainSceneId` で切り詰めたエントリです。遷移が完了した時にまとめて通知します
+- `PreReboot()` は、残っている全エントリを通知します。例外で終わった遷移の分は、この時に通知されます
+
+`ISceneTransitionContextFactory` と `ISceneTransitionController` を独自に実装している場合は、`currentHistoryEntryId` と `nextHistoryEntryId` の引数を追加してください。
 
 ---
 
@@ -374,7 +385,9 @@ public class SampleDialogData : IScreenStackData
 
 これにより「ダイアログを開いたまま別シーンへ遷移し、戻ってきたらダイアログが復元されている」という動作を実現できます。
 
-保存するスタックは `MainSceneId` ごとに最新の1つだけです。同じシーンをもう一度 `Suspend` すると、そのシーンの古い保存は捨てられます（A → B → A → B … と前進を繰り返しても保存は溜まりません）。そのため、最新の訪問より前の同じシーンまで戻った場合、スタックは復元されません。
+保存は、シーンの履歴エントリ（`SceneHistoryEntryId`）ごとに1つです。同じシーンを2回訪れても、それぞれの訪問の保存は別に残り、戻った訪問の保存が復元されます。保存は、そのエントリが履歴から消えたと `ISceneHistory` が通知した時に捨てられます。そのため、保存が履歴より長く残ることはありません。履歴のルール（積む・戻る・切り詰める）は `SceneManager` だけが持ちます。
+
+保存は履歴より早く消えることがあります。例えば、ScreenStack モジュールを含まないシーンを挟むと、`ScreenStackManager` のスコープごと保存が捨てられます。その訪問に戻った時は、Warning を出してスタックを復元しません。
 
 ---
 

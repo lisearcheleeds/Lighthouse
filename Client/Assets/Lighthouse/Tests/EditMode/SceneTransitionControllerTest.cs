@@ -59,7 +59,7 @@ namespace Lighthouse.Tests.EditMode
             var diff = new SceneTransitionDiff(GroupContainingBoth, IdA, GroupContainingBoth, IdB);
 
             await controller.StartTransitionSequence(
-                new TestTransitionData(IdB), diff,
+                new TestTransitionData(IdB), diff, null, new SceneHistoryEntryId(1),
                 TransitionDirectionType.Forward, TransitionType.Auto, CancellationToken.None);
 
             Assert.AreEqual(TransitionType.Cross, contextFactory.CapturedType);
@@ -71,7 +71,7 @@ namespace Lighthouse.Tests.EditMode
             var diff = new SceneTransitionDiff(GroupA, IdA, GroupB, IdB);
 
             await controller.StartTransitionSequence(
-                new TestTransitionData(IdB), diff,
+                new TestTransitionData(IdB), diff, null, new SceneHistoryEntryId(1),
                 TransitionDirectionType.Forward, TransitionType.Auto, CancellationToken.None);
 
             Assert.AreEqual(TransitionType.Exclusive, contextFactory.CapturedType);
@@ -83,7 +83,7 @@ namespace Lighthouse.Tests.EditMode
             var diff = new SceneTransitionDiff(null, null, GroupB, IdB);
 
             await controller.StartTransitionSequence(
-                new TestTransitionData(IdB), diff,
+                new TestTransitionData(IdB), diff, null, new SceneHistoryEntryId(1),
                 TransitionDirectionType.Forward, TransitionType.Auto, CancellationToken.None);
 
             Assert.AreEqual(TransitionType.Exclusive, contextFactory.CapturedType);
@@ -95,7 +95,7 @@ namespace Lighthouse.Tests.EditMode
             var diff = new SceneTransitionDiff(GroupA, IdA, GroupB, IdB);
 
             await controller.StartTransitionSequence(
-                new TestTransitionData(IdB), diff,
+                new TestTransitionData(IdB), diff, null, new SceneHistoryEntryId(1),
                 TransitionDirectionType.Forward, TransitionType.Cross, CancellationToken.None);
 
             Assert.AreEqual(TransitionType.Cross, contextFactory.CapturedType);
@@ -107,7 +107,7 @@ namespace Lighthouse.Tests.EditMode
             var diff = new SceneTransitionDiff(GroupContainingBoth, IdA, GroupContainingBoth, IdB);
 
             await controller.StartTransitionSequence(
-                new TestTransitionData(IdB), diff,
+                new TestTransitionData(IdB), diff, null, new SceneHistoryEntryId(1),
                 TransitionDirectionType.Forward, TransitionType.Exclusive, CancellationToken.None);
 
             Assert.AreEqual(TransitionType.Exclusive, contextFactory.CapturedType);
@@ -119,7 +119,7 @@ namespace Lighthouse.Tests.EditMode
             var diff = new SceneTransitionDiff(null, null, GroupB, IdB);
 
             await controller.StartTransitionSequence(
-                new TestTransitionData(IdB), diff,
+                new TestTransitionData(IdB), diff, null, new SceneHistoryEntryId(1),
                 TransitionDirectionType.Forward, TransitionType.Exclusive, CancellationToken.None);
 
             Assert.IsTrue(inputBlocker.WasBlocked, "Block should have been called");
@@ -138,6 +138,8 @@ namespace Lighthouse.Tests.EditMode
                 TransitionDirectionType transitionDirectionType,
                 TransitionType transitionType,
                 SceneTransitionDiff sceneTransitionDiff,
+                SceneHistoryEntryId currentHistoryEntryId,
+                SceneHistoryEntryId nextHistoryEntryId,
                 IMainSceneManager mainSceneManager,
                 IModuleSceneManager moduleSceneManager,
                 ISceneCameraManager sceneCameraManager)
@@ -145,7 +147,7 @@ namespace Lighthouse.Tests.EditMode
                 CapturedType = transitionType;
                 return new SceneTransitionContext(
                     transitionData, transitionDirectionType, transitionType,
-                    sceneTransitionDiff, mainSceneManager, moduleSceneManager, sceneCameraManager);
+                    sceneTransitionDiff, currentHistoryEntryId, nextHistoryEntryId, mainSceneManager, moduleSceneManager, sceneCameraManager);
             }
         }
 

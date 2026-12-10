@@ -67,6 +67,22 @@ UniTask BackScene(TransitionType transitionType = TransitionType.Auto);
 UniTask PreReboot();
 ```
 
+### ISceneHistory
+**File:** `Lighthouse/Runtime/Scripts/Scene/ISceneHistory.cs`  
+**Namespace:** `Lighthouse.Scene`  
+**DI registration:** implemented by `SceneManager` (resolved through `AsImplementedInterfaces()`)  
+`SceneManager` is the only owner of the back history. Each entry (one visit) has a `SceneHistoryEntryId`; the transition context carries `CurrentHistoryEntryId` (entry being left, null on the first transition) and `NextHistoryEntryId` (new id on Forward, the target visit's id on Back).
+
+```csharp
+void AddObserver(ISceneHistoryObserver observer);      // throws when already registered
+void RemoveObserver(ISceneHistoryObserver observer);   // throws when not registered
+
+// ISceneHistoryObserver
+void OnHistoryEntriesRemoved(IReadOnlyList<SceneHistoryEntryId> removedEntryIds);
+// Called once per removed entry: after a transition completes (Back-left, skipped, intercepted Back target, backMainSceneId-trimmed)
+// and by PreReboot (every remaining entry, including those of a transition that ended with an exception).
+```
+
 ### IApplicationLauncher
 **File:** `Lighthouse/Runtime/Scripts/Scene/IApplicationLauncher.cs`  
 **Namespace:** `Lighthouse.Scene`  

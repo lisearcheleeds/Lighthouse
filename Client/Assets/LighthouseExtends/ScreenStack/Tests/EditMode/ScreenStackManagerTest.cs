@@ -8,13 +8,13 @@ using Lighthouse.Scene;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using VContainer.Unity;
 
 namespace LighthouseExtends.ScreenStack.Tests.EditMode
 {
     public class ScreenStackManagerTest
     {
-        static readonly MainSceneId SceneA = new MainSceneId(1, "A");
-        static readonly MainSceneId SceneB = new MainSceneId(2, "B");
+        static readonly SceneHistoryEntryId VisitA = new SceneHistoryEntryId(1);
 
         IScreenStackManager CreateManager(out StubScreenStackEntityFactory factory)
         {
@@ -24,7 +24,8 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
                 new StubScreenStackCanvasController(),
                 factory,
                 new StubScreenStackBackgroundInputBlocker(),
-                new StubInputBlocker());
+                new StubInputBlocker(),
+                new StubSceneHistory());
             return screenStackManager;
         }
 
@@ -120,10 +121,10 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
             var data = new TestScreenStackData();
 
             await manager.Enqueue(data);
-            await manager.SuspendFromSceneId(SceneA);
+            await manager.Suspend(VisitA);
             Assert.AreEqual(0, factory.Created.Count);
 
-            await manager.ResumeFromSceneId(SceneA, false);
+            await manager.Resume(VisitA, false);
             Assert.AreEqual(1, factory.Created.Count);
         });
 
@@ -133,79 +134,113 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
             var manager = CreateManager(out var factory);
 
             await manager.Enqueue(new TestScreenStackData());
-            await manager.SuspendFromSceneId(SceneA);
+            await manager.Suspend(VisitA);
             await manager.ClearAll();
-            await manager.ResumeFromSceneId(SceneA, false);
+            await manager.Resume(VisitA, false);
 
             Assert.AreEqual(0, factory.Created.Count);
         });
 
         [UnityTest]
-        public IEnumerator Suspend_SameSceneAgain_KeepsOnlyNewestEntry() => UniTask.ToCoroutine(async () =>
+        public IEnumerator Resume_SameSceneVisitedTwice_RestoresEachVisit() => UniTask.ToCoroutine(async () =>
         {
-            var manager = CreateInspectableManager(out var factory, out var inspectable);
-            var oldData = new TestScreenStackData();
-            var newData = new TestScreenStackData();
+            var manager = CreateInspectableManager(out var factory, out _, out _);
+            var firstVisitA = new SceneHistoryEntryId(1);
+            var firstVisitB = new SceneHistoryEntryId(2);
+            var secondVisitA = new SceneHistoryEntryId(3);
+            var secondVisitB = new SceneHistoryEntryId(4);
+            var firstA = new TestScreenStackData();
+            var firstB = new TestScreenStackData();
+            var secondA = new TestScreenStackData();
+            var secondB = new TestScreenStackData();
 
-            await manager.Enqueue(oldData);
-            await manager.SuspendFromSceneId(SceneA);
-            await manager.SuspendFromSceneId(SceneB);
-            await manager.Enqueue(newData);
-            await manager.SuspendFromSceneId(SceneA);
+            // A -> B -> A -> B -> (next scene)
+            await manager.Enqueue(firstA);
+            await manager.Suspend(firstVisitA);
+            await manager.Enqueue(firstB);
+            await manager.Suspend(firstVisitB);
+            await manager.Enqueue(secondA);
+            await manager.Suspend(secondVisitA);
+            await manager.Enqueue(secondB);
+            await manager.Suspend(secondVisitB);
 
-            Assert.AreEqual(2, inspectable.SuspendedCount);
+            // Back four times: every visit gets its own stack back, including the older visits of the same scene.
+            await manager.Resume(secondVisitB, false);
+            Assert.AreSame(secondB, factory.Created[^1].Data);
 
-            await manager.ResumeFromSceneId(SceneA, false);
+            await manager.ClearCurrentAll();
+            await manager.Resume(secondVisitA, false);
+            Assert.AreSame(secondA, factory.Created[^1].Data);
 
-            Assert.AreEqual(1, factory.Created.Count);
-            Assert.AreSame(newData, factory.Created[0].Data);
+            await manager.ClearCurrentAll();
+            await manager.Resume(firstVisitB, false);
+            Assert.AreSame(firstB, factory.Created[^1].Data);
+
+            await manager.ClearCurrentAll();
+            await manager.Resume(firstVisitA, false);
+            Assert.AreSame(firstA, factory.Created[^1].Data);
         });
 
         [UnityTest]
-        public IEnumerator Suspend_ForwardCycle_DoesNotAccumulate() => UniTask.ToCoroutine(async () =>
+        public IEnumerator HistoryEntriesRemoved_DiscardsTheirSaves() => UniTask.ToCoroutine(async () =>
         {
-            var manager = CreateInspectableManager(out _, out var inspectable);
+            var manager = CreateInspectableManager(out var factory, out var inspectable, out _);
+            var removedVisit = new SceneHistoryEntryId(1);
+            var keptVisit = new SceneHistoryEntryId(2);
+            var keptData = new TestScreenStackData();
+
+            await manager.Enqueue(new TestScreenStackData());
+            await manager.Suspend(removedVisit);
+            await manager.Enqueue(keptData);
+            await manager.Suspend(keptVisit);
+
+            ((ISceneHistoryObserver)inspectable).OnHistoryEntriesRemoved(new[] { removedVisit });
+
+            Assert.AreEqual(1, inspectable.SuspendedCount);
+
+            await manager.Resume(removedVisit, false);
+            Assert.AreEqual(0, factory.Created.Count);
+
+            await manager.Resume(keptVisit, false);
+            Assert.AreSame(keptData, factory.Created[^1].Data);
+        });
+
+        [UnityTest]
+        public IEnumerator ForwardCycle_SavesDoNotOutliveTheHistory() => UniTask.ToCoroutine(async () =>
+        {
+            var manager = CreateInspectableManager(out _, out var inspectable, out _);
+            var visits = new List<SceneHistoryEntryId>();
 
             for (var i = 0; i < 10; i++)
             {
+                var visit = new SceneHistoryEntryId(i + 1);
+                visits.Add(visit);
                 await manager.Enqueue(new TestScreenStackData());
-                await manager.SuspendFromSceneId(SceneA);
-                await manager.Enqueue(new TestScreenStackData());
-                await manager.SuspendFromSceneId(SceneB);
+                await manager.Suspend(visit);
             }
 
-            Assert.AreEqual(2, inspectable.SuspendedCount);
+            // The history owner trims everything but the newest visit.
+            ((ISceneHistoryObserver)inspectable).OnHistoryEntriesRemoved(visits.GetRange(0, 9));
+
+            Assert.AreEqual(1, inspectable.SuspendedCount);
         });
 
-        [UnityTest]
-        public IEnumerator Resume_AfterForwardCycle_RestoresNewestVisitsInBackOrder() => UniTask.ToCoroutine(async () =>
+        [Test]
+        public void Initialize_RegistersAsHistoryObserver_DisposeUnregisters()
         {
-            var manager = CreateInspectableManager(out var factory, out var inspectable);
-            var lastA = new TestScreenStackData();
-            var lastB = new TestScreenStackData();
+            CreateInspectableManager(out _, out var inspectable, out var sceneHistory);
 
-            // A -> B -> A -> B -> (next scene)
-            await manager.Enqueue(new TestScreenStackData());
-            await manager.SuspendFromSceneId(SceneA);
-            await manager.Enqueue(new TestScreenStackData());
-            await manager.SuspendFromSceneId(SceneB);
-            await manager.Enqueue(lastA);
-            await manager.SuspendFromSceneId(SceneA);
-            await manager.Enqueue(lastB);
-            await manager.SuspendFromSceneId(SceneB);
+            ((IInitializable)inspectable).Initialize();
+            CollectionAssert.Contains(sceneHistory.Observers, inspectable);
 
-            // Back to B, then back to A.
-            await manager.ResumeFromSceneId(SceneB, false);
-            Assert.AreSame(lastB, factory.Created[^1].Data);
+            ((IDisposable)inspectable).Dispose();
+            CollectionAssert.IsEmpty(sceneHistory.Observers);
+        }
 
-            await manager.ClearCurrentAll();
-            await manager.ResumeFromSceneId(SceneA, false);
-            Assert.AreSame(lastA, factory.Created[^1].Data);
-
-            Assert.AreEqual(0, inspectable.SuspendedCount);
-        });
-
-        IScreenStackManager CreateInspectableManager(out StubScreenStackEntityFactory factory, out InspectableScreenStackManager inspectable)
+        IScreenStackManager CreateInspectableManager(
+            out StubScreenStackEntityFactory factory,
+            out InspectableScreenStackManager inspectable,
+            out StubSceneHistory sceneHistory)
         {
             factory = new StubScreenStackEntityFactory();
             var screenStackManager = new InspectableScreenStackManager();
@@ -214,7 +249,8 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
                 new StubScreenStackCanvasController(),
                 factory,
                 new StubScreenStackBackgroundInputBlocker(),
-                new StubInputBlocker());
+                new StubInputBlocker(),
+                sceneHistory = new StubSceneHistory());
             return screenStackManager;
         }
 
@@ -222,7 +258,15 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
 
         class InspectableScreenStackManager : ScreenStackManager
         {
-            public int SuspendedCount => ScreenStackDataSceneList.Count;
+            public int SuspendedCount => SuspendedScreenStackDataMap.Count;
+        }
+
+        class StubSceneHistory : ISceneHistory
+        {
+            public List<ISceneHistoryObserver> Observers { get; } = new();
+
+            public void AddObserver(ISceneHistoryObserver observer) => Observers.Add(observer);
+            public void RemoveObserver(ISceneHistoryObserver observer) => Observers.Remove(observer);
         }
 
         class TestScreenStackData : IScreenStackData
