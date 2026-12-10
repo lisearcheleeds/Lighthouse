@@ -743,12 +743,6 @@ UI に関する汎用コンポーネント群です。
 ポインター ID を排他管理するサービスです。`LHButton` が自動で利用するため、通常は直接操作不要です。
 ボタン以外にも入力の排他制御を行いたい場合はこちらを利用します。
 
-`AsImplementedInterfaces()`（または `RegisterEntryPoint`）で登録すると、`IInitializable` としてスコープの構築時に生成されるため、どこからも Resolve されていなくても `LHButton` の排他が有効になります。`.As<IExclusiveInputService>()` だけで登録した場合は、誰かが Resolve するまで排他が効きません。
-
-```csharp
-builder.Register<ExclusiveInputService>(Lifetime.Singleton).AsImplementedInterfaces();
-```
-
 ### LHRaycastTargetObject
 
 描画を行わずレイキャストのみを受け付ける透明な `Graphic` コンポーネントです。ボタンなどのヒット領域を画像なしで定義したい場合に使います。

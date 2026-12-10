@@ -742,12 +742,6 @@ UI에 관한 범용 컴포넌트 군입니다.
 
 포인터 ID를 배타적으로 관리하는 서비스입니다. `LHButton`이 자동으로 사용하므로 직접 조작은 거의 필요 없습니다.
 
-`AsImplementedInterfaces()`(또는 `RegisterEntryPoint`)로 등록하면 `IInitializable`로서 스코프 빌드 시에 생성되므로, 어디에서도 Resolve하지 않아도 `LHButton`의 배타 처리가 동작합니다. `.As<IExclusiveInputService>()`만으로 등록한 경우에는 누군가 Resolve할 때까지 배타 처리가 동작하지 않습니다.
-
-```csharp
-builder.Register<ExclusiveInputService>(Lifetime.Singleton).AsImplementedInterfaces();
-```
-
 ### LHRaycastTargetObject
 
 렌더링 없이 레이캐스트만 받는 투명한 `Graphic` 컴포넌트입니다. 이미지 없이 버튼 등의 히트 영역을 정의할 때 사용합니다.
