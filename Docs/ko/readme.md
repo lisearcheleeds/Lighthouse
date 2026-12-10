@@ -156,6 +156,8 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 | `Exclusive` | OutAnimation → 이전 씬 이탈 → 씬 로드/언로드 → 새 씬 진입 → InAnimation 순서로 실행 |
 | `Cross` | 이전 씬과 새 씬을 병렬로 교체. 크로스페이드 애니메이션을 사용할 때 활용 |
 
+현재 메인 씬과 같은 `MainSceneId`로의 전환은 `InvalidOperationException`이 발생하며 전환이 시작되지 않습니다. 같은 그룹 내 전환으로 처리되어 씬이 다시 만들어지지 않고 비활성화된 채로 끝나기 때문입니다. 인터셉트의 리다이렉트 대상이 현재 씬인 경우도 마찬가지입니다. `BackScene`은 현재 씬을 돌아갈 대상으로 고르지 않습니다.
+
 ---
 
 ### 전환 페이즈 파이프라인
@@ -216,8 +218,8 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 `ISceneManager.BackScene()`을 호출하면 전환 이력 스택을 거슬러 올라가 돌아갈 대상을 결정합니다.
 
 - `CanTransition = false` 또는 `CanBackTransition = false`인 항목은 건너뜁니다
-- 스택에 돌아갈 대상이 없으면 동작을 무시합니다
-- 유효한 대상을 찾을 수 없는 비정상 상태에서는 `InvalidOperationException`을 throw합니다
+- 현재 씬과 같은 `MainSceneId`인 항목도 돌아갈 대상으로 삼지 않습니다
+- 돌아갈 대상을 찾지 못하면 아무것도 하지 않으며 스택도 바뀌지 않습니다(예: A → B(`CanBackTransition = false`) → A로 진행한 뒤의 Back)
 
 ```csharp
 // 이전 씬으로 돌아가기

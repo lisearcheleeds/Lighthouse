@@ -111,36 +111,23 @@ namespace Lighthouse.Scene
                 return;
             }
 
-            var leavingEntry = historyStack.Pop();
-            var backTargetEntry = historyStack.Pop();
-            removedEntryIds.Add(leavingEntry.Id);
-
-            while (true)
+            // Find the target before touching the stack. The current scene is never a target: a transition to it
+            // would leave the scene deactivated. When no entry can be returned to, Back does nothing,
+            // just like with a single entry. The stack is only changed once a target is found.
+            var leavingEntry = historyStack.Peek();
+            var backTargetEntry = historyStack.Skip(1).FirstOrDefault(e => CanBeBackTarget(e, leavingEntry));
+            if (backTargetEntry == null)
             {
-                if (!historyStack.Any())
-                {
-                    break;
-                }
-
-                if (backTargetEntry.TransitionData.CanTransition
-                    && backTargetEntry.TransitionData.CanBackTransition
-                    && leavingEntry.TransitionData.MainSceneId != backTargetEntry.TransitionData.MainSceneId)
-                {
-                    break;
-                }
-
-                removedEntryIds.Add(backTargetEntry.Id);
-                backTargetEntry = historyStack.Pop();
+                return;
             }
 
-            if (!backTargetEntry.TransitionData.CanTransition || !backTargetEntry.TransitionData.CanBackTransition)
+            // Pop the leaving entry and the skipped ones; they leave the history. The target is pushed again on completion.
+            while (historyStack.Peek() != backTargetEntry)
             {
-                // If this exception occurs at runtime, call IApplicationLauncher.Reboot after performing the necessary processing.
-                throw new InvalidOperationException(
-                    $"Back transition target '{backTargetEntry.TransitionData.MainSceneId}' " +
-                    "has CanTransition=false or CanBackTransition=false. " +
-                    "This indicates an invalid state in the transition stack.");
+                removedEntryIds.Add(historyStack.Pop().Id);
             }
+
+            historyStack.Pop();
 
             await TransitionSceneCore(
                 backTargetEntry,
@@ -148,6 +135,13 @@ namespace Lighthouse.Scene
                 transitionType,
                 null,
                 CancellationToken.None);
+        }
+
+        static bool CanBeBackTarget(HistoryEntry entry, HistoryEntry leavingEntry)
+        {
+            return entry.TransitionData.CanTransition
+                && entry.TransitionData.CanBackTransition
+                && entry.TransitionData.MainSceneId != leavingEntry.TransitionData.MainSceneId;
         }
 
         async UniTask TransitionSceneCore(
@@ -168,6 +162,14 @@ namespace Lighthouse.Scene
             var currentSceneGroup = currentTransitionData != null ? sceneGroupProvider.GetSceneGroup(currentTransitionData.MainSceneId) : null;
             var nextSceneGroup = sceneGroupProvider.GetSceneGroup(nextTransitionData.MainSceneId);
             var sceneTransitionDiff = new SceneTransitionDiff(currentSceneGroup, currentTransitionData?.MainSceneId, nextSceneGroup, nextTransitionData.MainSceneId);
+
+            // A transition to the current main scene would leave the scene deactivated without loading it again.
+            // Covers forward transitions and interception redirects. BackScene never picks the current scene as a target.
+            if (currentTransitionData != null && currentTransitionData.MainSceneId == nextTransitionData.MainSceneId)
+            {
+                throw new InvalidOperationException(
+                    $"[SceneManager] Cannot transition to the current main scene '{nextTransitionData.MainSceneId}'.");
+            }
 
             TransitionDataBase interceptRedirect = null;
 

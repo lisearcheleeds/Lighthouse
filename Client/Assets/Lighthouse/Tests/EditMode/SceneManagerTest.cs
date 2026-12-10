@@ -178,6 +178,7 @@ namespace Lighthouse.Tests.EditMode
 
             // Back from C to B is intercepted and redirected to A.
             // BackScene has already popped C and B, so the stack top is A, but C is still on screen.
+            // C -> A is a valid transition: the same-scene check must compare with C, not with the stack top.
             controller.ThrowOnNextCall(new LHSceneInterceptException(new TestTransitionData(IdA)));
             await manager.BackScene(TransitionType.Auto);
 
@@ -262,6 +263,109 @@ namespace Lighthouse.Tests.EditMode
             // First call threw; second call is the redirect to IdC
             Assert.AreEqual(2, controller.CallCount);
             Assert.AreEqual(IdC, controller.LastNextTransitionData.MainSceneId);
+        });
+
+        // ---- transition to the current main scene ----
+
+        [UnityTest]
+        public IEnumerator TransitionScene_ToCurrentMainScene_ThrowsWithoutTransition() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManager(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            controller.Reset();
+
+            var thrown = false;
+            try
+            {
+                await manager.TransitionScene(new TestTransitionData(IdA));
+            }
+            catch (InvalidOperationException)
+            {
+                thrown = true;
+            }
+
+            Assert.IsTrue(thrown);
+
+            Assert.AreEqual(0, controller.CallCount);
+            Assert.IsFalse(manager.IsTransition);
+
+            // The stack is unchanged: a new transition and Back still work.
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdA, controller.LastNextTransitionData.MainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator BackScene_OnlyCurrentMainSceneLeftAsTarget_DoesNothing() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManager(controller);
+            var observer = new RecordingHistoryObserver();
+            ((ISceneHistory)manager).AddObserver(observer);
+
+            // Stack A, B (not backable), A: reachable by forward transitions alone.
+            // The only candidate left is A, the current scene, so there is nowhere to go back to.
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB, canBackTransition: false));
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            controller.Reset();
+
+            await manager.BackScene(TransitionType.Auto);
+            await manager.BackScene(TransitionType.Auto);
+
+            Assert.AreEqual(0, controller.CallCount);
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+            Assert.AreEqual(0, observer.Notifications.Count);
+
+            // Nothing was popped: a forward transition and Back return to this A.
+            await manager.TransitionScene(new TestTransitionData(IdC));
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+            Assert.AreEqual(1, observer.Notifications.Count);
+        });
+
+        [UnityTest]
+        public IEnumerator BackScene_OnlyNonBackableEntriesBelow_DoesNothing() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new StubSceneTransitionController();
+            var manager = CreateManager(controller);
+
+            await manager.TransitionScene(new TestTransitionData(IdA, canBackTransition: false));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            controller.Reset();
+
+            await manager.BackScene(TransitionType.Auto);
+
+            Assert.AreEqual(0, controller.CallCount);
+            Assert.AreEqual(IdB, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator TransitionScene_InterceptRedirectToCurrentMainScene_Throws() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new RecordingStubController();
+            var manager = CreateManager(controller);
+            await manager.TransitionScene(new TestTransitionData(IdA));
+
+            // B is intercepted and redirected to A, which is the scene on screen.
+            controller.ThrowOnNextCall(new LHSceneInterceptException(new TestTransitionData(IdA)));
+            var thrown = false;
+            try
+            {
+                await manager.TransitionScene(new TestTransitionData(IdB));
+            }
+            catch (InvalidOperationException)
+            {
+                thrown = true;
+            }
+
+            Assert.IsTrue(thrown);
+
+            Assert.AreEqual(2, controller.Diffs.Count);
+            Assert.IsFalse(manager.IsTransition);
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
         });
 
         // ---- history entries ----

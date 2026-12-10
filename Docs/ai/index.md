@@ -280,6 +280,8 @@ public class HomeScene : CanvasMainSceneBase<HomeScene.HomeTransitionData>
 | `Exclusive` | Out animation → In animation swap |
 | `Cross` | Crossfade |
 
+A transition (forward or interception redirect) to the current `MainSceneId` throws `InvalidOperationException` before it starts. `BackScene` never picks the current scene; when no valid target exists it does nothing and leaves the stack unchanged.
+
 ---
 
 ## LHLogger
