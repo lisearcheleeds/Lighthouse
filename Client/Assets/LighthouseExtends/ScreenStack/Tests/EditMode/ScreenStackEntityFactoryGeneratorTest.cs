@@ -8,7 +8,7 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
 {
     public class ScreenStackEntityFactoryGeneratorTest
     {
-        const string Template = "namespace {{NAMESPACE}} { class {{CLASS_NAME}} {{{EXTRA_USINGS}}\n{{SWITCH_CASES}}\n} }";
+        const string Template = "namespace {{NAMESPACE}} { class {{CLASS_NAME}} {\n{{SWITCH_CASES}}\n} }";
 
         [Test]
         public void BuildContent_NoMappings_ReferencesNoProductTypes()
@@ -20,13 +20,74 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
         }
 
         [Test]
-        public void BuildContent_WithMapping_WritesCaseAndUsing()
+        public void BuildContent_WithMapping_WritesFullyQualifiedNamesWithoutUsings()
         {
             var content = ScreenStackEntityFactoryGenerator.BuildContent(
                 Template, "Factory", "Product", new List<(Type Data, Type ScreenStack)> { (typeof(Uri), typeof(Version)) });
 
-            StringAssert.Contains("using System;", content);
-            StringAssert.Contains("Uri d => CreateScreenStackEntityAsync<Version, Uri>(\"Version\", d, ct),", content);
+            StringAssert.DoesNotContain("using", content);
+            StringAssert.Contains(
+                "global::System.Uri d => CreateScreenStackEntityAsync<global::System.Version, global::System.Uri>(\"Version\", d, ct),",
+                content);
+        }
+
+        [Test]
+        public void BuildContent_NestedTypes_WritesDeclaringTypeInName()
+        {
+            var content = ScreenStackEntityFactoryGenerator.BuildContent(
+                Template, "Factory", "Product",
+                new List<(Type Data, Type ScreenStack)> { (typeof(NestedOwner.Data), typeof(NestedOwner.Dialog)) });
+
+            StringAssert.Contains(
+                "global::LighthouseExtends.ScreenStack.Tests.EditMode.ScreenStackEntityFactoryGeneratorTest.NestedOwner.Data d => " +
+                "CreateScreenStackEntityAsync<global::LighthouseExtends.ScreenStack.Tests.EditMode.ScreenStackEntityFactoryGeneratorTest.NestedOwner.Dialog, " +
+                "global::LighthouseExtends.ScreenStack.Tests.EditMode.ScreenStackEntityFactoryGeneratorTest.NestedOwner.Data>(\"Dialog\", d, ct),",
+                content);
+        }
+
+        [Test]
+        public void BuildContent_SameSimpleNameInTwoNamespaces_WritesDistinctNames()
+        {
+            var content = ScreenStackEntityFactoryGenerator.BuildContent(
+                Template, "Factory", "Product", new List<(Type Data, Type ScreenStack)>
+                {
+                    (typeof(GeneratorTestFirst.SameNameData), typeof(GeneratorTestFirst.SameNameDialog)),
+                    (typeof(GeneratorTestSecond.SameNameData), typeof(GeneratorTestSecond.SameNameDialog)),
+                });
+
+            StringAssert.Contains("global::LighthouseExtends.ScreenStack.Tests.EditMode.GeneratorTestFirst.SameNameData d =>", content);
+            StringAssert.Contains("global::LighthouseExtends.ScreenStack.Tests.EditMode.GeneratorTestSecond.SameNameData d =>", content);
+        }
+
+        [Test]
+        public void CanBeReferenced_PublicTypes_ReturnsTrue()
+        {
+            Assert.IsTrue(ScreenStackEntityFactoryGenerator.CanBeReferenced(typeof(Uri)));
+            Assert.IsTrue(ScreenStackEntityFactoryGenerator.CanBeReferenced(typeof(NestedOwner.Data)));
+        }
+
+        [Test]
+        public void CanBeReferenced_NestedInNonPublicType_ReturnsFalse()
+        {
+            Assert.IsFalse(ScreenStackEntityFactoryGenerator.CanBeReferenced(typeof(InternalOwner.Data)));
+        }
+
+        [Test]
+        public void CanBeReferenced_GenericTypes_ReturnsFalse()
+        {
+            Assert.IsFalse(ScreenStackEntityFactoryGenerator.CanBeReferenced(typeof(GenericData<>)));
+            Assert.IsFalse(ScreenStackEntityFactoryGenerator.CanBeReferenced(typeof(GenericOwner<>.Data)));
+        }
+
+        [Test]
+        public void ComputeHash_SameContent_ReturnsSameHash()
+        {
+            Assert.AreEqual(
+                ScreenStackEntityFactoryGenerator.ComputeHash("factory content"),
+                ScreenStackEntityFactoryGenerator.ComputeHash("factory content"));
+            Assert.AreNotEqual(
+                ScreenStackEntityFactoryGenerator.ComputeHash("factory content"),
+                ScreenStackEntityFactoryGenerator.ComputeHash("factory content 2"));
         }
 
         [Test]
@@ -46,5 +107,57 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
             Assert.IsFalse(ScreenStackEntityFactoryGenerator.HasErrorInFile(
                 new[] { "Assets/Other.cs", null, string.Empty }, generated));
         }
+
+        // These types do not implement IScreenStackData / IScreenStackSetup, so the real generator never collects them.
+        public class NestedOwner
+        {
+            public class Data
+            {
+            }
+
+            public class Dialog
+            {
+            }
+        }
+
+        internal class InternalOwner
+        {
+            public class Data
+            {
+            }
+        }
+
+        public class GenericData<T>
+        {
+        }
+
+        public class GenericOwner<T>
+        {
+            public class Data
+            {
+            }
+        }
+    }
+}
+
+namespace LighthouseExtends.ScreenStack.Tests.EditMode.GeneratorTestFirst
+{
+    public class SameNameData
+    {
+    }
+
+    public class SameNameDialog
+    {
+    }
+}
+
+namespace LighthouseExtends.ScreenStack.Tests.EditMode.GeneratorTestSecond
+{
+    public class SameNameData
+    {
+    }
+
+    public class SameNameDialog
+    {
     }
 }

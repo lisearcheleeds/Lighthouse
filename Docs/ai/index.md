@@ -342,6 +342,8 @@ Runs after every script reload when `ScreenStackGenerateSettings` has an output 
 - **Menu:** `Lighthouse > Generate > Auto > Generate "ScreenStackEntityFactory" manually`
 - **Menu:** `Lighthouse > Generate > Auto > Reset "ScreenStackEntityFactory" to empty`
 - **Deleted / renamed / moved types:** if the generated file fails to compile, the generator rewrites it as an empty factory (same class and constructor) and regenerates it after the next successful compile. No manual step is needed in the Editor; use the Reset menu if the project was opened already broken.
+- **Type names:** written as `global::` fully qualified names (no generated usings), so nested types and same-named types in different namespaces compile. Generic types and types nested in non-public types are skipped with a warning. The template has no `{{EXTRA_USINGS}}` placeholder; a template that still contains it is rejected with an error.
+- **Loop guard:** the hash of content that failed to compile is kept in `SessionState`. If regeneration produces the same content, it is not written and an error is logged. The Generate and Reset menus clear the guard.
 
 ### GenerateSettings
 **File:** `Lighthouse/Editor/Scripts/ScriptableObject/GenerateSettings.cs`  
