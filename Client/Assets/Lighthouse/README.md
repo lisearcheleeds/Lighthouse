@@ -2,7 +2,7 @@
 
 A Unity scene management framework providing a structured scene transition pipeline, camera stack management, and back navigation — built on [VContainer](https://github.com/hadashiA/VContainer) and [UniTask](https://github.com/Cysharp/UniTask).
 
-**Version:** 1.0.0 · **Unity:** 6000.0+
+**Version:** 1.1.0 · **Unity:** 6000.0+
 
 ---
 

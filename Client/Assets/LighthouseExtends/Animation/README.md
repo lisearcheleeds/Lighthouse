@@ -2,7 +2,7 @@
 
 In/Out `AnimationClip` playback via `PlayableGraph` for Lighthouse scene transitions and dialogs. Supports per-direction start delay and mutual exclusion between In and Out.
 
-**Version:** 1.0.0 · **Unity:** 6000.0+
+**Version:** 1.1.0 · **Unity:** 6000.0+
 
 ---
 

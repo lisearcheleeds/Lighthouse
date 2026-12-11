@@ -2,7 +2,7 @@
 
 General-purpose UI components for Lighthouse-based projects. Includes an exclusive-tap button, input blocker, transparent raycast target, and canvas scene object binding.
 
-**Version:** 1.0.0 · **Unity:** 6000.0+
+**Version:** 1.1.0 · **Unity:** 6000.0+
 
 ---
 
@@ -10,7 +10,7 @@ General-purpose UI components for Lighthouse-based projects. Includes an exclusi
 
 | Package | Version |
 |---|---|
-| lighthouse | >= 1.0.0 |
+| lighthouse | >= 1.1.0 |
 | VContainer | >= 1.17.0 |
 
 > Can be used standalone without the Lighthouse core package by omitting `ExclusiveInputService`.

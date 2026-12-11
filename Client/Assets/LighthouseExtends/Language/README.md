@@ -2,7 +2,7 @@
 
 Reactive language switching service for Lighthouse. Registered handlers run in parallel before `CurrentLanguage` updates, ensuring fonts and text are loaded before the UI reflects the change.
 
-**Version:** 1.0.0 · **Unity:** 6000.0+
+**Version:** 1.1.0 · **Unity:** 6000.0+
 
 ---
 
