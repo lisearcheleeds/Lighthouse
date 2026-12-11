@@ -68,7 +68,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
 
 > **注意:** Git URL 方式では依存ライブラリ（UniTask・VContainer・R3 など）は自動解決されません。手動で追加するか [OpenUPM](https://openupm.com) を利用してください。
 
-### 方法 2: OpenUPM _(近日対応予定)_
+### 方法 2: OpenUPM
 
 ```json
 {

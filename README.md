@@ -67,7 +67,7 @@ Open `Packages/manifest.json` and add the packages you need:
 
 > **Note:** Dependencies (UniTask, VContainer, R3, etc.) are not resolved automatically with Git URL. Add them to your project manually or via [OpenUPM](https://openupm.com).
 
-### Option 2: OpenUPM _(coming soon)_
+### Option 2: OpenUPM
 
 ```json
 {
