@@ -2,7 +2,7 @@
 
 Extends `TextMeshProUGUI` to automatically reflect language and font changes via `TextTableService` and `FontService`. Assign a Text Key in the Inspector, or set `ITextData` from code.
 
-**Version:** 1.0.0 · **Unity:** 6000.0+
+**Version:** 1.1.0 · **Unity:** 6000.0+
 
 ---
 
@@ -10,8 +10,8 @@ Extends `TextMeshProUGUI` to automatically reflect language and font changes via
 
 | Package | Version |
 |---|---|
-| lighthouse-extends.font | >= 1.0.0 |
-| lighthouse-extends.texttable | >= 1.0.0 |
+| lighthouse-extends.font | >= 1.1.0 |
+| lighthouse-extends.texttable | >= 1.1.0 |
 | R3 | >= 1.3.0 |
 
 ---

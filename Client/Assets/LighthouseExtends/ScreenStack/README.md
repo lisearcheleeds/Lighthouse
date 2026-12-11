@@ -2,7 +2,7 @@
 
 Dialog and overlay stack management with system/default layers, input blocking, and scene suspend/resume. Open/Close operations are queued and executed sequentially.
 
-**Version:** 1.0.0 · **Unity:** 6000.0+
+**Version:** 1.1.0 · **Unity:** 6000.0+
 
 ---
 
@@ -10,8 +10,8 @@ Dialog and overlay stack management with system/default layers, input blocking, 
 
 | Package | Version |
 |---|---|
-| lighthouse | >= 1.0.0 |
-| lighthouse-extends.uicomponent | >= 1.0.0 |
+| lighthouse | >= 1.1.0 |
+| lighthouse-extends.uicomponent | >= 1.1.0 |
 | UniTask | >= 2.5.10 |
 | VContainer | >= 1.17.0 |
 

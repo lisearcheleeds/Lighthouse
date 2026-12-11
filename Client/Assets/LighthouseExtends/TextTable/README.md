@@ -2,7 +2,7 @@
 
 Localization service that loads per-language TSV files via `ITextTableLoader` and resolves `{param}` placeholders at runtime. Includes an editor window for managing keys and translations across all scenes and prefabs.
 
-**Version:** 1.0.0 · **Unity:** 6000.0+
+**Version:** 1.1.0 · **Unity:** 6000.0+
 
 ---
 
@@ -10,7 +10,7 @@ Localization service that loads per-language TSV files via `ITextTableLoader` an
 
 | Package | Version |
 |---|---|
-| lighthouse-extends.language | >= 1.0.0 |
+| lighthouse-extends.language | >= 1.1.0 |
 | R3 | >= 1.3.0 |
 | UniTask | >= 2.5.10 |
 | VContainer | >= 1.17.0 |

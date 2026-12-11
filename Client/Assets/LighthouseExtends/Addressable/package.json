@@ -1,6 +1,6 @@
 {
   "name": "com.lisearcheleeds.lighthouse-extends.addressable",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "displayName": "Lighthouse Extends - Addressable",
   "description": "Ref-counted Addressables wrapper with scoped asset management and parallel loading support.",
   "unity": "6000.0",
