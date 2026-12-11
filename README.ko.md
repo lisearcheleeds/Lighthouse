@@ -101,7 +101,8 @@ https://lisearcheleeds.github.io/LighthouseSample/
 - **전환 타입** — `Exclusive`(아웃/인 애니메이션 전환)와 `Cross`(크로스페이드)가 내장되어 있습니다. `Auto`는 씬 그룹에 따라 적절한 타입을 자동 선택합니다.
 - **씬 기반 클래스** — `MainSceneBase<TTransitionData>`와 `ModuleSceneBase`가 활성화, 애니메이션 훅, Canvas 주입을 처리합니다. Canvas 변형(`CanvasMainSceneBase`, `CanvasModuleSceneBase`)은 CanvasGroup 알파 제어를 추가합니다.
 - **카메라 스택 관리** — `SceneCameraManager`가 각 전환 시 URP 카메라 스택을 재구성하여 Base/Overlay 역할과 깊이 순서를 자동으로 지정합니다.
-- **뒤로 가기 내비게이션** — `SceneManager`가 전환 이력 스택을 유지하고 `CanBackTransition = false` 항목을 건너뛰며 올바른 뒤로 가기 대상을 결정합니다.
+- **뒤로 가기 내비게이션** — `SceneManager`가 전환 이력 스택을 유지하고 `CanTransition = false` / `CanBackTransition = false` 항목을 건너뛰며 올바른 뒤로 가기 대상을 결정합니다. 돌아갈 대상이 없는 Back은 아무것도 하지 않으며, `backMainSceneId`로 이력을 잘라 지정한 씬으로 돌아가게 할 수도 있습니다. 전환 중의 요청은 조용히 버리지 않고 예외를 던집니다.
+- **씬 이력** — 이력의 각 항목은 `SceneHistoryEntryId`를 가집니다. `ISceneHistory`로 다른 모듈이 어떤 항목이 이력에서 빠졌는지 받을 수 있으므로(`ISceneHistoryObserver`), 항목별로 가진 상태를 올바른 시점에 해제할 수 있습니다.
 - **실행과 재시작** — `ApplicationLauncher`가 실행·재시작 절차(Launcher 씬 재로드, `PreReboot`, 첫 씬으로의 전환, Launcher 씬 언로드)를 담당합니다. 프로덕트는 `IApplicationLaunchProcess`의 각 처리만 구현하면 됩니다.
 
 ### 스크린 스택 (`LighthouseExtends.ScreenStack`)
@@ -109,21 +110,22 @@ https://lisearcheleeds.github.io/LighthouseSample/
 - **다이얼로그 / 오버레이 관리** — `ScreenStackBase`를 구현한 스크린이 스택에 푸시됩니다. Open / Close / ClearAll 작업은 큐에 들어가 순서대로 실행됩니다.
 - **System / Default 레이어** — 각 스크린 또는 오버레이는 `IScreenStackData.IsSystem`에 따라 시스템 Canvas 레이어 또는 기본 레이어에 배치됩니다.
 - **입력 차단** — `ScreenStackBackgroundInputBlocker`가 최상단 스크린 뒤에 전체 화면 레이캐스트 타겟을 배치하여 터치 관통을 방지합니다.
-- **씬 일시 정지 & 재개** — `ScreenStackModuleSceneBase`가 씬 전환 이벤트에 훅하여 전진 이탈 시 스택을 일시 정지하고 뒤로 가기 진입 시 재개하여 씬 전환 간 상태를 보존합니다.
+- **씬 일시 정지 & 재개** — `ScreenStackModuleSceneBase`가 씬 전환 이벤트에 훅하여 전진 이탈 시 스택을 일시 정지하고 뒤로 가기 진입 시 재개하여 씬 전환 간 상태를 보존합니다. 일시 정지한 스택은 씬 이력 항목별로 저장하고, 그 항목이 이력에서 빠질 때 폐기합니다.
 - **프록시 패턴** — `ScreenStackModuleProxy`(씬 스코프)가 `ScreenStackModule`(모듈 스코프)에 연결하여 모든 DI 스코프에서 스택 API에 접근할 수 있습니다.
-- **코드 생성** — `ScreenStackDialogScriptGeneratorWindow`와 `ScreenStackEntityFactoryGenerator`가 템플릿으로부터 다이얼로그 스크립트 보일러플레이트와 `ScreenStackEntityFactory` 스위치 테이블을 생성합니다.
+- **코드 생성** — `ScreenStackDialogScriptGeneratorWindow`와 `ScreenStackEntityFactoryGenerator`가 템플릿으로부터 다이얼로그 스크립트 보일러플레이트와 `ScreenStackEntityFactory` 스위치 테이블을 생성합니다. 팩토리는 타입 이름을 완전한 이름으로 쓰며, 다이얼로그 타입을 삭제·이름 변경·이동해도 자동으로 복구됩니다.
 
 ### 확장 모듈 (`LighthouseExtends`)
 
 | 모듈 | 설명 |
 |---|---|
-| **Addressable** | `AssetManager` — 참조 카운트 방식의 Addressables 래퍼. 스코프 단위의 에셋 수명 관리와 병렬 로드를 지원합니다. |
+| **Addressable** | `AssetManager` — 참조 카운트 방식의 Addressables 래퍼. 스코프 단위의 에셋 수명 관리와 병렬 로드를 지원합니다. 없는 것이 사양상 올바른 에셋에는 `ExistsAsync` / `LoadIfExistsAsync`를 사용할 수 있습니다. |
 | **Animation** | `LHTransitionAnimator` / `LHSceneTransitionAnimator` — `PlayableGraph`를 통한 In/Out 클립 재생. 방향별 시작 딜레이와 상호 배타 지원. |
 | **Language** | `LanguageService` — 반응형 언어 전환. `CurrentLanguage` 업데이트 전에 등록된 핸들러가 병렬로 호출됩니다. |
 | **Font** | `FontService` — `ILanguageService`를 구독하여 언어 변경 시마다 `LanguageFontSettings`에서 `CurrentFont`(TMP_FontAsset)를 업데이트합니다. |
 | **TextTable** | `TextTableService` — `ITextTableLoader`를 통해 언어별 TSV 파일을 로드하고 런타임에 `{param}` 플레이스홀더를 해석합니다. 씬과 Prefab에 걸쳐 키와 번역을 편집할 수 있는 에디터 창을 포함합니다. |
 | **TextMeshPro** | `LHTextMeshPro` — `TextMeshProUGUI`를 확장하여 `TextTableService`와 `FontService`를 통해 언어 및 폰트 변경을 자동 반영합니다. |
 | **InputLayer** | `InputLayerController` — `InputActionAsset` 위의 스택 기반 입력 디스패치. 레이어는 이벤트를 소비하거나 `BlocksAllInput`으로 하위 레이어를 모두 차단할 수 있습니다. |
+| **UIComponent** | 동시 탭을 하나만 받는 `LHButton`(`builder.RegisterExclusiveInput()`), `LHInputBlocker`, `LHRaycastTargetObject`, Canvas 씬 오브젝트 연동. |
 
 ---
 
@@ -147,7 +149,8 @@ LighthouseArchitecture/
     ├── Language/
     ├── ScreenStack/
     ├── TextMeshPro/
-    └── TextTable/
+    ├── TextTable/
+    └── UIComponent/
 ```
 
 **의존 방향**

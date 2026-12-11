@@ -102,7 +102,8 @@ https://lisearcheleeds.github.io/LighthouseSample/
 - **遷移タイプ** — `Exclusive`（アウト/インアニメーション付き切り替え）と `Cross`（クロスフェード）が組み込まれています。`Auto` はシーングループに基づいて適切なタイプを自動選択します
 - **シーン基底クラス** — `MainSceneBase<TTransitionData>` と `ModuleSceneBase` がアクティブ化・アニメーションフック・Canvas インジェクションを処理します。Canvas バリアント（`CanvasMainSceneBase`、`CanvasModuleSceneBase`）は CanvasGroup のアルファ制御を追加します
 - **カメラスタック管理** — `SceneCameraManager` が各遷移時に URP カメラスタックを再構築し、Base/Overlay ロールと深度順を自動で割り当てます
-- **戻るナビゲーション** — `SceneManager` が遷移履歴スタックを保持し、`CanBackTransition = false` のエントリをスキップしながら正しい戻り先を解決します
+- **戻るナビゲーション** — `SceneManager` が遷移履歴スタックを保持し、`CanTransition = false` / `CanBackTransition = false` のエントリをスキップしながら正しい戻り先を解決します。戻り先が無い Back は何もせず、`backMainSceneId` で履歴を切り詰めて指定シーンへ戻るようにもできます。遷移中の要求は黙って捨てずに例外にします
+- **シーン履歴** — 履歴の各エントリは `SceneHistoryEntryId` を持ちます。`ISceneHistory` で、どのエントリが履歴から外れたかを他のモジュールが受け取れる（`ISceneHistoryObserver`）ので、エントリごとに持つ状態を正しいタイミングで解放できます
 - **起動と再起動** — `ApplicationLauncher` が起動・再起動の手順（Launcher シーンの再ロード、`PreReboot`、最初のシーンへの遷移、Launcher シーンのアンロード）を持ちます。プロダクトは `IApplicationLaunchProcess` の各処理を実装するだけです
 
 ### スクリーンスタック (`LighthouseExtends.ScreenStack`)
@@ -110,21 +111,22 @@ https://lisearcheleeds.github.io/LighthouseSample/
 - **ダイアログ / オーバーレイ管理** — `ScreenStackBase` を実装したスクリーンがスタックにプッシュされます。Open / Close / ClearAll 操作はキューに入り順番に実行されます。
 - **System / Default レイヤー** — 各スクリーンやオーバーレイは `IScreenStackData.IsSystem` によってシステム Canvas レイヤーまたはデフォルトレイヤーに配置されます。
 - **入力ブロック** — `ScreenStackBackgroundInputBlocker` が最前面のスクリーンの背後にフルスクリーンのレイキャストターゲットを配置し、タッチスルーを防止します。
-- **シーンのサスペンド & リジューム** — `ScreenStackModuleSceneBase` がシーン遷移イベントにフックし、前進離脱時にスタックをサスペンド、戻る入場時にリジュームしてシーン遷移をまたいだ状態を保持します。
+- **シーンのサスペンド & リジューム** — `ScreenStackModuleSceneBase` がシーン遷移イベントにフックし、前進離脱時にスタックをサスペンド、戻る入場時にリジュームしてシーン遷移をまたいだ状態を保持します。サスペンドしたスタックはシーン履歴のエントリごとに保存し、そのエントリが履歴から外れた時に破棄します。
 - **プロキシパターン** — `ScreenStackModuleProxy`（シーンスコープ）が `ScreenStackModule`（モジュールスコープ）へ橋渡しし、任意の DI スコープからスタック API にアクセスできます。
-- **コード生成** — `ScreenStackDialogScriptGeneratorWindow` と `ScreenStackEntityFactoryGenerator` がテンプレートからダイアログスクリプトのボイラープレートと `ScreenStackEntityFactory` スイッチテーブルを生成します。
+- **コード生成** — `ScreenStackDialogScriptGeneratorWindow` と `ScreenStackEntityFactoryGenerator` がテンプレートからダイアログスクリプトのボイラープレートと `ScreenStackEntityFactory` スイッチテーブルを生成します。ファクトリは型名を完全修飾で書き、ダイアログの型を削除・改名・移動しても自動で復旧します。
 
 ### 拡張モジュール (`LighthouseExtends`)
 
 | モジュール | 説明 |
 |---|---|
-| **Addressable** | `AssetManager` — 参照カウント方式の Addressables ラッパー。スコープ単位のアセットライフタイム管理と並列ロードをサポートします。 |
+| **Addressable** | `AssetManager` — 参照カウント方式の Addressables ラッパー。スコープ単位のアセットライフタイム管理と並列ロードをサポートします。無いことが仕様として正しいアセットには `ExistsAsync` / `LoadIfExistsAsync` を使えます。 |
 | **Animation** | `LHTransitionAnimator` / `LHSceneTransitionAnimator` — `PlayableGraph` 経由の In/Out クリップ再生。方向ごとの開始ディレイと排他制御をサポート。 |
 | **Language** | `LanguageService` — リアクティブな言語切り替え。`CurrentLanguage` 更新前に登録済みハンドラーが並列で呼び出されます。 |
 | **Font** | `FontService` — `ILanguageService` を購読し、言語変更のたびに `LanguageFontSettings` から `CurrentFont`（TMP_FontAsset）を更新します。 |
 | **TextTable** | `TextTableService` — `ITextTableLoader` 経由で言語ごとの TSV ファイルをロードし、実行時に `{param}` プレースホルダーを解決します。シーンや Prefab をまたいでキーと翻訳を編集できるエディターウィンドウを付属します。 |
 | **TextMeshPro** | `LHTextMeshPro` — `TextMeshProUGUI` を拡張し、`TextTableService` と `FontService` を通じて言語・フォントの変更を自動反映します。 |
 | **InputLayer** | `InputLayerController` — `InputActionAsset` 上のスタックベースの入力ディスパッチ。レイヤーはイベントを消費したり `BlocksAllInput` で下位レイヤーをすべてブロックできます。 |
+| **UIComponent** | 同時タップを1つだけ受け付ける `LHButton`（`builder.RegisterExclusiveInput()`）、`LHInputBlocker`、`LHRaycastTargetObject`、Canvas のシーンオブジェクト連携。 |
 
 ---
 
@@ -148,7 +150,8 @@ LighthouseArchitecture/
     ├── Language/
     ├── ScreenStack/
     ├── TextMeshPro/
-    └── TextTable/
+    ├── TextTable/
+    └── UIComponent/
 ```
 
 **依存関係・方向**

@@ -101,7 +101,8 @@ https://lisearcheleeds.github.io/LighthouseSample/
 - **切换类型** — 内置 `Exclusive`（带出/入动画的切换）和 `Cross`（淡入淡出）。`Auto` 根据场景组自动选择合适的类型。
 - **场景基类** — `MainSceneBase<TTransitionData>` 和 `ModuleSceneBase` 处理激活、动画钩子和 Canvas 注入。Canvas 变体（`CanvasMainSceneBase`、`CanvasModuleSceneBase`）添加 CanvasGroup 透明度控制。
 - **摄像机栈管理** — `SceneCameraManager` 在每次切换时重建 URP 摄像机栈，自动分配 Base/Overlay 角色和深度顺序。
-- **返回导航** — `SceneManager` 维护切换历史栈，跳过 `CanBackTransition = false` 的条目，解析正确的返回目标。
+- **返回导航** — `SceneManager` 维护切换历史栈，跳过 `CanTransition = false` / `CanBackTransition = false` 的条目，解析正确的返回目标。没有有效返回目标时 Back 不做任何操作；也可以用 `backMainSceneId` 截断历史，使 Back 返回指定场景。过渡中的请求不会被静默丢弃，而是抛出异常。
+- **场景历史** — 历史中的每个条目都有 `SceneHistoryEntryId`。通过 `ISceneHistory`，其他模块可以得知哪些条目离开了历史（`ISceneHistoryObserver`），从而在正确的时机释放按条目保存的状态。
 - **启动与重启** — `ApplicationLauncher` 负责启动与重启流程（重新加载 Launcher 场景、`PreReboot`、切换到首个场景、卸载 Launcher 场景）。产品侧只需实现 `IApplicationLaunchProcess` 的各个钩子。
 
 ### 屏幕栈 (`LighthouseExtends.ScreenStack`)
@@ -109,21 +110,22 @@ https://lisearcheleeds.github.io/LighthouseSample/
 - **对话框 / 覆盖层管理** — 实现 `ScreenStackBase` 的屏幕被推入栈中。Open / Close / ClearAll 操作进入队列并按顺序执行。
 - **System / Default 层** — 每个屏幕或覆盖层通过 `IScreenStackData.IsSystem` 放置在系统 Canvas 层或默认层。
 - **输入阻断** — `ScreenStackBackgroundInputBlocker` 在最顶层屏幕后方放置全屏射线检测目标，防止点击穿透。
-- **场景暂停 & 恢复** — `ScreenStackModuleSceneBase` 钩入场景切换事件，在前进离开时暂停栈，在返回进入时恢复，跨场景切换保留状态。
+- **场景暂停 & 恢复** — `ScreenStackModuleSceneBase` 钩入场景切换事件，在前进离开时暂停栈，在返回进入时恢复，跨场景切换保留状态。暂停的栈按场景历史条目保存，并在该条目离开历史时丢弃。
 - **代理模式** — `ScreenStackModuleProxy`（场景作用域）桥接到 `ScreenStackModule`（模块作用域），使栈 API 可从任意 DI 作用域访问。
-- **代码生成** — `ScreenStackDialogScriptGeneratorWindow` 和 `ScreenStackEntityFactoryGenerator` 从模板生成对话框脚本样板和 `ScreenStackEntityFactory` 分支表。
+- **代码生成** — `ScreenStackDialogScriptGeneratorWindow` 和 `ScreenStackEntityFactoryGenerator` 从模板生成对话框脚本样板和 `ScreenStackEntityFactory` 分支表。工厂使用完全限定的类型名，删除、重命名或移动对话框类型后也会自动恢复。
 
 ### 扩展模块 (`LighthouseExtends`)
 
 | 模块 | 说明 |
 |---|---|
-| **Addressable** | `AssetManager` — 引用计数式 Addressables 封装，支持基于作用域的资源生命周期管理和并行加载。 |
+| **Addressable** | `AssetManager` — 引用计数式 Addressables 封装，支持基于作用域的资源生命周期管理和并行加载。对于按设计可能不存在的资源，可使用 `ExistsAsync` / `LoadIfExistsAsync`。 |
 | **Animation** | `LHTransitionAnimator` / `LHSceneTransitionAnimator` — 通过 `PlayableGraph` 播放 In/Out 动画片段，支持按方向设置开始延迟和互斥控制。 |
 | **Language** | `LanguageService` — 响应式语言切换；在 `CurrentLanguage` 更新前并行调用已注册的处理器。 |
 | **Font** | `FontService` — 订阅 `ILanguageService`，在每次语言变更时从 `LanguageFontSettings` 更新 `CurrentFont`（TMP_FontAsset）。 |
 | **TextTable** | `TextTableService` — 通过 `ITextTableLoader` 加载各语言 TSV 文件，在运行时解析 `{param}` 占位符。附带可跨场景和 Prefab 编辑键值与翻译的编辑器窗口。 |
 | **TextMeshPro** | `LHTextMeshPro` — 扩展 `TextMeshProUGUI`，通过 `TextTableService` 和 `FontService` 自动反映语言和字体变更。 |
 | **InputLayer** | `InputLayerController` — 基于 `InputActionAsset` 的栈式输入分发；层可以消耗事件，或通过 `BlocksAllInput` 阻断所有下层输入。 |
+| **UIComponent** | 只接受一次同时点击的 `LHButton`（`builder.RegisterExclusiveInput()`）、`LHInputBlocker`、`LHRaycastTargetObject` 以及 Canvas 场景对象绑定。 |
 
 ---
 
@@ -147,7 +149,8 @@ LighthouseArchitecture/
     ├── Language/
     ├── ScreenStack/
     ├── TextMeshPro/
-    └── TextTable/
+    ├── TextTable/
+    └── UIComponent/
 ```
 
 **依赖方向**

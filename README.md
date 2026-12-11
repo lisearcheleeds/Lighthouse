@@ -101,7 +101,8 @@ Download the latest `.unitypackage` from [Releases](https://github.com/lisearche
 - **Transition types** — `Exclusive` (swap with out/in animation) and `Cross` (crossfade) are built in. `Auto` selects the appropriate type based on the scene group.
 - **Scene base classes** — `MainSceneBase<TTransitionData>` and `ModuleSceneBase` handle activation, animation hooks, and canvas injection. Canvas variants (`CanvasMainSceneBase`, `CanvasModuleSceneBase`) add CanvasGroup alpha control.
 - **Camera stack management** — `SceneCameraManager` rebuilds the URP camera stack on each transition, assigning Base/Overlay roles and depth order automatically.
-- **Back navigation** — `SceneManager` maintains a transition history stack and resolves the correct Back target, skipping entries with `CanBackTransition = false`.
+- **Back navigation** — `SceneManager` maintains a transition history stack and resolves the correct Back target, skipping entries with `CanTransition = false` or `CanBackTransition = false`. Back with no valid target does nothing, and `backMainSceneId` trims the history so that Back returns to a given scene. Requests made during a transition throw instead of being dropped silently.
+- **Scene history** — Each history entry has a `SceneHistoryEntryId`. `ISceneHistory` lets other modules observe which entries leave the history (`ISceneHistoryObserver`), so state kept per entry can be released at the right time.
 - **Launch and reboot** — `ApplicationLauncher` owns the launch and reboot sequence (Launcher scene reload, `PreReboot`, entry transition, Launcher unload). The product fills in `IApplicationLaunchProcess` hooks.
 
 ### Screen Stack (`LighthouseExtends.ScreenStack`)
@@ -109,21 +110,22 @@ Download the latest `.unitypackage` from [Releases](https://github.com/lisearche
 - **Dialog / overlay management** — Screens implementing `ScreenStackBase` are pushed onto a stack. Open/Close/ClearAll operations are queued and executed in order.
 - **System / Default layers** — Each screen or overlay is placed on either the system canvas layer or the default layer, controlled via `IScreenStackData.IsSystem`.
 - **Input blocking** — `ScreenStackBackgroundInputBlocker` places a full-screen raycast target behind the top screen to prevent touch-through.
-- **Scene suspension & resume** — `ScreenStackModuleSceneBase` hooks into scene transition events to suspend the stack on Forward leave and resume it on Back enter, preserving state across scene transitions.
+- **Scene suspension & resume** — `ScreenStackModuleSceneBase` hooks into scene transition events to suspend the stack on Forward leave and resume it on Back enter, preserving state across scene transitions. Suspended stacks are keyed by scene history entry and discarded when that entry leaves the history.
 - **Proxy pattern** — `ScreenStackModuleProxy` (scene scope) bridges to `ScreenStackModule` (module scope), so the stack API remains accessible from any DI scope.
-- **Code generation** — `ScreenStackDialogScriptGeneratorWindow` and `ScreenStackEntityFactoryGenerator` produce boilerplate dialog scripts and the `ScreenStackEntityFactory` switch table from templates.
+- **Code generation** — `ScreenStackDialogScriptGeneratorWindow` and `ScreenStackEntityFactoryGenerator` produce boilerplate dialog scripts and the `ScreenStackEntityFactory` switch table from templates. The factory uses fully qualified type names and recovers on its own after dialog types are deleted, renamed or moved.
 
 ### Extensions (`LighthouseExtends`)
 
 | Module | Description |
 |---|---|
-| **Addressable** | `AssetManager` — Ref-counted Addressables wrapper with scoped asset lifetime management and parallel loading support. |
+| **Addressable** | `AssetManager` — Ref-counted Addressables wrapper with scoped asset lifetime management and parallel loading support. `ExistsAsync` / `LoadIfExistsAsync` handle assets whose absence is valid by design. |
 | **Animation** | `LHTransitionAnimator` / `LHSceneTransitionAnimator` — In/Out clip playback via `PlayableGraph`, with per-direction start delay and mutual exclusion. |
 | **Language** | `LanguageService` — Reactive language switching; registered handlers are called in parallel before `CurrentLanguage` updates. |
 | **Font** | `FontService` — Subscribes to `ILanguageService` and updates `CurrentFont` (TMP_FontAsset) from `LanguageFontSettings` on each language change. |
 | **TextTable** | `TextTableService` — Loads per-language TSV files via `ITextTableLoader` and resolves `{param}` placeholders at runtime. Comes with a full editor window for editing keys and translations across Scenes and Prefabs. |
 | **TextMeshPro** | `LHTextMeshPro` — Extends `TextMeshProUGUI` to automatically reflect language and font changes via `TextTableService` and `FontService`. |
 | **InputLayer** | `InputLayerController` — Stack-based input dispatch over `InputActionAsset`; a layer can consume an event or block all lower layers via `BlocksAllInput`. |
+| **UIComponent** | `LHButton` with exclusive tap handling (`builder.RegisterExclusiveInput()`), `LHInputBlocker`, `LHRaycastTargetObject` and canvas scene object binding. |
 
 ---
 
@@ -147,7 +149,8 @@ LighthouseArchitecture/
     ├── Language/
     ├── ScreenStack/
     ├── TextMeshPro/
-    └── TextTable/
+    ├── TextTable/
+    └── UIComponent/
 ```
 
 **Dependency direction**
