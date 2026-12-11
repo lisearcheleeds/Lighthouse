@@ -67,7 +67,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
 
 > **주의:** Git URL 방식에서는 의존 라이브러리(UniTask, VContainer, R3 등)가 자동으로 설치되지 않습니다. 수동으로 추가하거나 [OpenUPM](https://openupm.com)을 사용하세요.
 
-### 방법 2: OpenUPM _(출시 예정)_
+### 방법 2: OpenUPM
 
 ```json
 {

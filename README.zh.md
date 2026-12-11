@@ -67,7 +67,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
 
 > **注意:** 使用 Git URL 方式时，依赖库（UniTask、VContainer、R3 等）不会自动安装。请手动添加或通过 [OpenUPM](https://openupm.com) 安装。
 
-### 方式 2: OpenUPM _(即将支持)_
+### 方式 2: OpenUPM
 
 ```json
 {
