@@ -2,7 +2,7 @@
 
 A Unity scene management framework providing a structured scene transition pipeline, camera stack management, and back navigation — built on [VContainer](https://github.com/hadashiA/VContainer) and [UniTask](https://github.com/Cysharp/UniTask).
 
-**Version:** 1.0.0 · **Unity:** 6000.0+
+**Version:** 1.1.0 · **Unity:** 6000.0+
 
 ---
 
@@ -51,6 +51,28 @@ public class HomeScene : CanvasMainSceneBase<HomeTransitionData>
 await sceneManager.TransitionScene(new HomeTransitionData());
 await sceneManager.BackScene();
 ```
+
+---
+
+## Runtime: Launch and Reboot
+
+`IApplicationLauncher` runs the launch and reboot sequence. The product implements `IApplicationLaunchProcess` and fills in its hooks. The Launcher scene is the scene at build index 0.
+
+```csharp
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces(); // your IApplicationLaunchProcess
+
+await applicationLauncher.Launch(cancellation); // from your entry point
+await applicationLauncher.Reboot();             // e.g. after a scene transition exception
+```
+
+See the setup guide (Step 5) for the full sequence and rules.
+
+---
+
+## Editor: Play Mode Start Scene
+
+Entering Play Mode from an arbitrary open scene builds that scene's scopes before the product starts. `PlayModeStartSceneSettings` (`Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset`, menu `Lighthouse/Settings/PlayModeStartSceneSettings`) makes the Editor always enter Play Mode from `startScene` instead. It is disabled by default. While one of `excludedScenes` is the active scene, Play Mode starts from that scene as usual. During a Unity Test Framework run the start scene is never redirected.
 
 ---
 

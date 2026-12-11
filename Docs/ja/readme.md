@@ -11,7 +11,10 @@
   - [遷移フェーズパイプライン](#遷移フェーズパイプライン)
   - [シーンのインターセプト](#シーンのインターセプト)
   - [戻るナビゲーション](#戻るナビゲーション)
+  - [現在のメインシーン](#現在のメインシーン)
+  - [起動と再起動](#起動と再起動)
   - [SceneCameraManager](#scenecameramanager)
+  - [Play Mode の開始シーン（エディター専用）](#play-mode-の開始シーンエディター専用)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [IScreenStackData](#iscreenstackdata)
@@ -64,7 +67,7 @@ public class HomeTransitionData : TransitionDataBase
 {
     public override MainSceneId MainSceneId => SceneIds.Home;
 
-    // CanTransition = false にすると遷移そのものをスキップできる
+    // CanTransition = false にすると、このデータへの遷移も戻る遷移も行わない（例外にはならずスキップ）
     // CanBackTransition = false にすると戻る遷移のスタック対象から除外される
 
     // 遷移前に非同期処理が必要な場合はオーバーライドする
@@ -82,7 +85,7 @@ public class HomeTransitionData : TransitionDataBase
 | プロパティ / メソッド | 説明 |
 |---|---|
 | `MainSceneId` | 遷移先のメインシーンID |
-| `CanTransition` | `false` にするとこのデータへの遷移をスキップ |
+| `CanTransition` | `false` にすると、このデータへは行かない。`TransitionScene` は何もせずに戻り（例外にはならない）、`BackScene` では戻り先候補から除外 |
 | `CanBackTransition` | `false` にすると BackScene で戻り先候補から除外 |
 | `LoadSceneState(direction, ct)` | 遷移直前の非同期処理。インターセプトもここで行う |
 
@@ -139,7 +142,7 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 | `OnSceneTransitionFinished(diff)` | 遷移が完全に完了した後 | |
 | `ResetInAnimation(context)` | InAnimation の初期状態にリセット | Cross 遷移時に使用 |
 
-`context` (`ISceneTransitionContext`) からは `TransitionData`・`SceneTransitionDiff`・`TransitionDirectionType`・`TransitionType` などが参照できます。
+`context` (`ISceneTransitionContext`) からは `TransitionData`・`SceneTransitionDiff`・`TransitionDirectionType`・`TransitionType`・`CurrentHistoryEntryId`・`NextHistoryEntryId` などが参照できます。
 
 ---
 
@@ -152,6 +155,8 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 | `Auto` (デフォルト) | 同一 SceneGroup 内なら `Cross`、グループをまたぐなら `Exclusive` を自動選択 |
 | `Exclusive` | OutAnimation → 旧シーン離脱 → シーンのロード/アンロード → 新シーン入場 → InAnimation の順番で実行 |
 | `Cross` | 旧シーンと新シーンを並行して入れ替え。アニメーションをクロスフェードさせる場合に使う |
+
+現在のメインシーンと同じ `MainSceneId` への遷移は `InvalidOperationException` になり、遷移は始まりません。同じグループ内の遷移として扱われてシーンが作り直されず、シーンが無効になったまま終わるためです。インターセプトのリダイレクト先が現在のシーンの場合も同じです。`BackScene` は現在のシーンを戻り先に選びません。
 
 ---
 
@@ -213,8 +218,9 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 `ISceneManager.BackScene()` を呼ぶと、遷移履歴スタックを遡って戻り先を解決します。
 
 - `CanTransition = false` または `CanBackTransition = false` のエントリはスキップされます
-- スタックに戻り先が存在しない場合は操作を無視します
-- 戻り先が見つからない不正な状態では `InvalidOperationException` をスローします
+- 現在のシーンと同じ `MainSceneId` のエントリも戻り先にしません
+- 戻り先が見つからない場合は何もしません。スタックも変わりません（例: A → B（`CanBackTransition = false`）→ A と進んだ後の Back）
+- 遷移中（`IsTransition` が `true`）に `TransitionScene` / `BackScene` を呼ぶと、要求を黙って捨てずに `InvalidOperationException` を投げます。呼ぶ前に `IsTransition` を確認してください
 
 ```csharp
 // 前のシーンに戻る
@@ -224,7 +230,55 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-また `TransitionScene` の `backMainSceneId` 引数を指定すると、遷移後にスタックを指定シーンまで切り詰めることができます（特定シーンへのショートカット遷移に便利）。
+また `TransitionScene` の `backMainSceneId` 引数を指定すると、遷移後にスタックを指定シーンまで切り詰め、遷移先からの `BackScene` で指定シーンに戻るようにできます（特定シーンへのショートカット遷移に便利）。たとえばスタックが A → B → C のときに `backMainSceneId: A` で D へ遷移すると、スタックは A → D になります。指定シーンがスタックにない場合は、遷移を始める前に `InvalidOperationException` を投げます（遷移もスタックの変更も起きません）。遷移先自身のシーンを指定すると、スタック内のそのシーンのエントリとそれより上の履歴を新しいエントリで置き換えます。
+
+#### 履歴エントリと ISceneHistory
+
+戻る履歴の持ち主は `SceneManager` だけです。履歴の各エントリ（1回の訪問）には `SceneHistoryEntryId` が付きます。同じ `MainSceneId` でも、訪問ごとに別の ID です。
+
+- 遷移の `context` には、離れるエントリの `CurrentHistoryEntryId`（最初の遷移では `null`）と、入るエントリの `NextHistoryEntryId` が入ります。Forward では新しい ID、Back では戻り先の訪問の ID です
+- 履歴を追いたい拡張は、`ISceneHistory.AddObserver` で `ISceneHistoryObserver` を登録します。履歴から消えたエントリの ID が、エントリごとに1回だけ通知されます。同じ observer の二重登録と、未登録の observer の解除は例外になります
+- 通知されるのは、Back で離れたエントリ・戻り先を探す途中で飛ばしたエントリ・インターセプトされた Back の戻り先・`backMainSceneId` で切り詰めたエントリです。遷移が完了した時にまとめて通知します
+- `PreReboot()` は、残っている全エントリを通知します。例外で終わった遷移の分は、この時に通知されます
+
+`ISceneTransitionContextFactory` と `ISceneTransitionController` を独自に実装している場合は、`currentHistoryEntryId` と `nextHistoryEntryId` の引数を追加してください。
+
+---
+
+### 現在のメインシーン
+
+`ISceneManager.CurrentMainSceneId` で、現在のメインシーンの ID を取得できます。
+
+- 遷移が完了したときに更新されます。遷移中は遷移前のシーンの ID のままです
+- インターセプトでリダイレクトされた場合は、リダイレクト先の ID になります
+- 最初の遷移の前と `PreReboot()` の後は `null` です
+
+---
+
+### 起動と再起動
+
+`IApplicationLauncher`（実装は `ApplicationLauncher`）がアプリの起動と再起動の手順を持ちます。プロダクトは `IApplicationLaunchProcess` を実装し、各タイミングの処理だけを書きます。Launcher シーンは Build Settings の index 0 のシーンです。
+
+| メソッド | 処理の順番 |
+|---|---|
+| `Launch()` | `OnFirstLaunch` → `OnLaunch` → `GetEntryTransitionData` のシーンへ遷移 → Launcher シーンをアンロード |
+| `Reboot()` | 遷移の完了を待つ → `OnPreReboot` → `ISceneManager.PreReboot` → Launcher シーンを Single でロード → `OnLaunch` → 遷移 → Launcher シーンをアンロード |
+
+```csharp
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();  // IApplicationLaunchProcess の実装
+
+await applicationLauncher.Launch(cancellation);  // ProductEntryPoint から
+await applicationLauncher.Reboot();               // タイトルへ戻る、遷移中の例外のあとなど
+```
+
+- どちらも遷移と Launcher のアンロードが終わってから完了し、例外は呼び出し元に伝わります。
+- `OnFirstLaunch` は一度成功するまで、`Reboot` のたびに再実行されます。
+- 再起動中の `Reboot()` は実行中の再起動に合流します。`Launch()` 実行中の `Reboot()` と、二度目の `Launch()` は `InvalidOperationException` です。
+- `Reboot()` はシーン遷移の完了を待つため、`OnEnter` などシーン遷移の処理の中から await しないでください（`Forget()` で呼びます）。
+- `ISceneManager.PreReboot()` はシーン遷移中に呼ぶと `InvalidOperationException` になります。
+
+詳しくは [セットアップガイド Step 5](./setup/step5.md) を参照してください。
 
 ---
 
@@ -237,6 +291,20 @@ URP のカメラスタックを遷移のたびに自動で再構築します。
 - UI 用カメラ（Canvas が使う）は常に末尾の Overlay として追加
 
 カメラの順序を制御したい場合は `ISceneCamera` を実装し、`SceneCameraType` と `CameraDefaultDepth` を返すようにします。
+
+再構築のたびに、スタックは現在のカメラ一覧だけから組み直します。新しい Base カメラは Base として設定した直後にスタックを空にし、その後 Overlay カメラを順に積みます。Inspector でカメラに組んだスタックは使われません。前回の Base カメラは、まだ生きていて新しい Base カメラと別のときだけ空にします（`Exclusive` の遷移で既に破棄されていることがあります）。Overlay カメラは空にしません。
+
+---
+
+### Play Mode の開始シーン（エディター専用）
+
+任意の開いているシーン（たとえばモジュールシーン）から Play Mode に入ると、プロダクトが起動する前にそのシーンの LifetimeScope が構築され、起動が壊れます。`PlayModeStartSceneSettings` を使うと、エディターは常に決まった開始シーンから Play Mode に入ります。
+
+- 設定アセット: `Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset`（メニュー `Lighthouse/Settings/PlayModeStartSceneSettings`）。`SceneEditSettings` と同じく、エディターがスクリプトを読み込んだときに機能の有効・無効に関係なく自動で作られます（batch mode とプレイヤーのビルド中を除く）。メニューを開いたときにも作られます。既定で無効なので、Play Mode は変わりません。
+- `enablePlayModeStartScene`: 既定で無効。パッケージを取り込んでも Play Mode の開始のしかたは変わりません。
+- `startScene`: Play Mode を開始するシーン。有効なのに開始シーンが未設定の場合はエラーとしてログに出し、開いているシーンから Play Mode を開始します。
+- `excludedScenes`: 単体で再生するためのシーン（ベンチマーク、サンドボックスなど）。いずれかがアクティブシーンのときは、そのシーンから Play Mode を開始します。
+- Unity Test Framework のテスト実行中は開始シーンを切り替えません。Test Framework は任意の参照（`versionDefines`）で、無い場合は PlayMode テスト用のシーン（`Assets/InitTestScene*`）だけで検出します。
 
 ---
 
@@ -320,6 +388,10 @@ public class SampleDialogData : IScreenStackData
 
 これにより「ダイアログを開いたまま別シーンへ遷移し、戻ってきたらダイアログが復元されている」という動作を実現できます。
 
+保存は、シーンの履歴エントリ（`SceneHistoryEntryId`）ごとに1つです。同じシーンを2回訪れても、それぞれの訪問の保存は別に残り、戻った訪問の保存が復元されます。保存は、そのエントリが履歴から消えたと `ISceneHistory` が通知した時に捨てられます。そのため、保存が履歴より長く残ることはありません。履歴のルール（積む・戻る・切り詰める）は `SceneManager` だけが持ちます。
+
+保存は履歴より早く消えることがあります。例えば、ScreenStack モジュールを含まないシーンを挟むと、`ScreenStackManager` のスコープごと保存が捨てられます。その訪問に戻った時は、Warning を出してスタックを復元しません。
+
 ---
 
 ### ScreenStackModuleProxy
@@ -337,6 +409,18 @@ DI スコープをまたいでスタック API にアクセスするためのプ
 
 - **ScreenStackDialogScriptGeneratorWindow**: ダイアログの View / Data クラスをテンプレートから生成
 - **ScreenStackEntityFactoryGenerator**: `IScreenStackEntityFactory` の switch 分岐を自動生成
+
+#### 型の削除・改名・名前空間の移動
+
+`IScreenStackData` の実装やダイアログのクラスを削除・改名したり、別の名前空間へ移したりすると、生成済みのファクトリ（`ScreenStackEntityFactory.g.cs`）が古い型を参照したままになり、コンパイルエラーになります。
+
+エディターで作業している場合、手順は不要です。ジェネレーターがこのエラーを検知すると、生成ファイルを空のファクトリ（クラス名とコンストラクタは同じ）に書き戻します。コンパイルが通ったあと、今の型からファクトリを作り直します。ダイアログを全部削除した場合は空のファクトリのまま残ります。
+
+自動で戻らない場合（エディターを開いた時点ですでにエラーになっている場合など）は、**Lighthouse > Generate > Auto > Reset "ScreenStackEntityFactory" to empty** を実行してください。メニューが使えないときは、生成ファイルから存在しない型を参照している行（switch の分岐）を消すと、コンパイル後に作り直されます。
+
+生成するコードは型名を `global::` からの完全修飾で書くので、入れ子の型や、同じ名前の型が別の名前空間にある場合もコンパイルできます。generic の型と、public でない型の中に宣言された型は参照できないため、Warning を出して生成から外します。
+
+書き戻したあとに作り直した内容が、前回コンパイルに失敗した内容と同じ場合は、もう書き込まずに Error を出して止まります（書き戻しと再生成を繰り返さないため）。Error の前に出ているコンパイルエラーの型を直すと、生成される内容が変わった時点で作り直されます。
 
 ---
 
@@ -374,6 +458,13 @@ IReadOnlyList<IAssetHandle<Sprite>> handles =
 // ラベルに一致する全アセットをロード
 IReadOnlyList<AudioClip> clips = await scope.LoadByLabelAsync<AudioClip>("bgm", ct);
 
+// 登録されていれば読み込み、無ければ null（エラーログを出さない）
+IAssetHandle<Sprite> overrideIcon =
+    await scope.LoadIfExistsAsync<Sprite>("ui/icon_home_override", ct);
+
+// 登録されているかだけを調べる（読み込まない）
+bool hasOverride = await scope.ExistsAsync<Sprite>("ui/icon_home_override", ct);
+
 // スコープが保持する全ハンドルを解放
 scope.Dispose();
 ```
@@ -383,8 +474,12 @@ scope.Dispose();
 | `LoadAsync<T>(string address, ct)` | アドレスを指定して単体ロード。`IAssetHandle<T>` を返す |
 | `LoadAsync<T>(IReadOnlyList<string> addresses, ct)` | アドレスリストを指定して順次ロード。`IReadOnlyList<IAssetHandle<T>>` を返す |
 | `LoadByLabelAsync<T>(string label, ct)` | ラベルに一致する全アセットをロード。`IReadOnlyList<T>` を返す |
+| `ExistsAsync<T>(string address, ct)` | 型 `T` のアセットがアドレスに登録されているかを返す。アセットは読み込まない |
+| `LoadIfExistsAsync<T>(string address, ct)` | 登録されていれば読み込んで `IAssetHandle<T>` を返す。無ければ `null` を返す。未登録のアドレスを `LoadAsync` すると Addressables がエラーログを出すため、任意のアセットにはこちらを使う |
 | `TryLoadAsync(ParallelLoadData data, ct)` | 異なる型のアセットを並列ロード。一部失敗を許容。`ParallelLoadResult` を返す |
 | `Dispose()` | スコープが取得した全ハンドルを解放 |
+
+`ExistsAsync` / `LoadIfExistsAsync` は、**無いことが仕様として正しいアセット**（例: ID ごとに任意で置く差し替え）にだけ使ってください。必ずあるはずのアセットは `LoadAsync` で読み、無ければエラーで止めます。必ずあるはずのアセットに使うと、アドレスの綴り間違いやグループの入れ忘れがエラーにならず、黙って既定値で動き続けます。
 
 ### IAssetHandle\<T\>
 
@@ -699,6 +794,12 @@ UI に関する汎用コンポーネント群です。
 
 ポインター ID を排他管理するサービスです。`LHButton` が自動で利用するため、通常は直接操作不要です。
 ボタン以外にも入力の排他制御を行いたい場合はこちらを利用します。
+
+`RegisterExclusiveInput()` で登録します。登録の方法はこれだけです（`ExclusiveInputService` 型は internal です）。スコープの構築時に生成されるので、どこからも Resolve しなくても `LHButton` の排他が有効になります。ボタン以外で使う場合は `IExclusiveInputService` を Resolve します。
+
+```csharp
+builder.RegisterExclusiveInput();
+```
 
 ### LHRaycastTargetObject
 

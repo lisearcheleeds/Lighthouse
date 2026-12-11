@@ -8,12 +8,18 @@ using Lighthouse.Input;
 using Lighthouse.Scene;
 using UnityEngine;
 using VContainer;
+using VContainer.Unity;
 
 namespace LighthouseExtends.ScreenStack
 {
-    public class ScreenStackManager : IScreenStackManager
+    /// <summary>
+    /// Opens and closes screen stacks, and keeps the stacks suspended by scene transitions.
+    /// A suspended stack is saved under the scene history entry it was left from, and is discarded when
+    /// ISceneHistory reports that entry as removed. The scene history itself is owned by ISceneManager only.
+    /// </summary>
+    public class ScreenStackManager : IScreenStackManager, ISceneHistoryObserver, IInitializable, IDisposable
     {
-        protected List<(MainSceneId SceneId, List<IScreenStackData> DataList)> ScreenStackDataSceneList { get; } = new();
+        protected Dictionary<SceneHistoryEntryId, List<IScreenStackData>> SuspendedScreenStackDataMap { get; } = new();
         protected List<ScreenStackEntity> ScreenStackEntityList { get; } = new();
 
         protected Queue<Func<UniTask>> CommandQueue { get; } = new();
@@ -22,6 +28,7 @@ namespace LighthouseExtends.ScreenStack
         protected IScreenStackEntityFactory ScreenStackEntityFactory { get; private set; }
         protected IScreenStackBackgroundInputBlocker ScreenStackBackgroundInputBlocker { get; private set; }
         protected IInputBlocker InputBlocker { get; private set; }
+        protected ISceneHistory SceneHistory { get; private set; }
 
         protected List<IScreenStackData> ScreenStackDataList { get; set; }
 
@@ -32,12 +39,32 @@ namespace LighthouseExtends.ScreenStack
             IScreenStackCanvasController screenStackCanvasController,
             IScreenStackEntityFactory screenStackEntityFactory,
             IScreenStackBackgroundInputBlocker screenStackBackgroundInputBlocker,
-            IInputBlocker inputBlocker)
+            IInputBlocker inputBlocker,
+            ISceneHistory sceneHistory)
         {
             this.ScreenStackCanvasController = screenStackCanvasController;
             this.ScreenStackEntityFactory = screenStackEntityFactory;
             this.ScreenStackBackgroundInputBlocker = screenStackBackgroundInputBlocker;
             this.InputBlocker = inputBlocker;
+            this.SceneHistory = sceneHistory;
+        }
+
+        void IInitializable.Initialize()
+        {
+            SceneHistory.AddObserver(this);
+        }
+
+        void IDisposable.Dispose()
+        {
+            SceneHistory.RemoveObserver(this);
+        }
+
+        void ISceneHistoryObserver.OnHistoryEntriesRemoved(IReadOnlyList<SceneHistoryEntryId> removedEntryIds)
+        {
+            foreach (var removedEntryId in removedEntryIds)
+            {
+                SuspendedScreenStackDataMap.Remove(removedEntryId);
+            }
         }
 
         void IScreenStackManager.Setup()
@@ -88,11 +115,11 @@ namespace LighthouseExtends.ScreenStack
             return EnqueueCommand(() => ClearCurrentAllScreenStackCore());
         }
 
-        UniTask IScreenStackManager.ResumeFromSceneId(MainSceneId mainSceneId, bool isPlayInAnimation)
+        UniTask IScreenStackManager.Resume(SceneHistoryEntryId historyEntryId, bool isPlayInAnimation)
         {
             return EnqueueCommand(async () =>
             {
-                ResumeScreenStackFromSceneIdCore(mainSceneId);
+                ResumeScreenStackCore(historyEntryId);
 
                 if (ScreenStackDataList?.Any() ?? false)
                 {
@@ -101,11 +128,11 @@ namespace LighthouseExtends.ScreenStack
             });
         }
 
-        UniTask IScreenStackManager.SuspendFromSceneId(MainSceneId mainSceneId)
+        UniTask IScreenStackManager.Suspend(SceneHistoryEntryId historyEntryId)
         {
             return EnqueueCommand(async () =>
             {
-                SuspendScreenStackFromSceneIdCore(mainSceneId);
+                SuspendScreenStackCore(historyEntryId);
                 await ClearCurrentAllScreenStackCore();
             });
         }
@@ -298,9 +325,9 @@ namespace LighthouseExtends.ScreenStack
         {
             if (ScreenStackDataList == null || !ScreenStackDataList.Remove(screenStackData))
             {
-                foreach (var screenStackDataScene in ScreenStackDataSceneList)
+                foreach (var suspendedScreenStackDataList in SuspendedScreenStackDataMap.Values)
                 {
-                    if (screenStackDataScene.Item2.Remove(screenStackData))
+                    if (suspendedScreenStackDataList.Remove(screenStackData))
                     {
                         break;
                     }
@@ -425,7 +452,7 @@ namespace LighthouseExtends.ScreenStack
 
         protected virtual UniTask ClearAllScreenStackCore()
         {
-            ScreenStackDataSceneList.Clear();
+            SuspendedScreenStackDataMap.Clear();
             return ClearCurrentAllScreenStackCore();
         }
 
@@ -459,31 +486,23 @@ namespace LighthouseExtends.ScreenStack
             ScreenStackEntityList.Clear();
         }
 
-        protected virtual void ResumeScreenStackFromSceneIdCore(MainSceneId mainSceneId)
+        protected virtual void ResumeScreenStackCore(SceneHistoryEntryId historyEntryId)
         {
-            if (ScreenStackDataSceneList.All(x => x.SceneId != mainSceneId))
+            // Saves are allowed to disappear earlier than the history entry: for example, when a scene without
+            // the ScreenStack module was in between, this manager's scope was destroyed with its saves.
+            if (!SuspendedScreenStackDataMap.Remove(historyEntryId, out var suspendedScreenStackDataList))
             {
-                Debug.LogWarning($"[ScreenStackManager] ResumeFromSceneId: SceneId '{mainSceneId}' not found in suspended stack.");
+                Debug.LogWarning($"[ScreenStackManager] Resume: no suspended stack for '{historyEntryId}'.");
                 return;
             }
 
-            var (lastMainSceneId, lastScreenStackDataList) = ScreenStackDataSceneList[^1];
-
-            while (lastMainSceneId != mainSceneId)
-            {
-                ScreenStackDataSceneList.RemoveAt(ScreenStackDataSceneList.Count - 1);
-                (lastMainSceneId, lastScreenStackDataList) = ScreenStackDataSceneList[^1];
-            }
-
-            ScreenStackDataSceneList.RemoveAt(ScreenStackDataSceneList.Count - 1);
-
-            ScreenStackDataList = lastScreenStackDataList;
+            ScreenStackDataList = suspendedScreenStackDataList;
         }
 
         protected virtual void ForceDisposeAll()
         {
             ScreenStackDataList?.Clear();
-            ScreenStackDataSceneList.Clear();
+            SuspendedScreenStackDataMap.Clear();
 
             foreach (var entity in ScreenStackEntityList)
             {
@@ -494,9 +513,10 @@ namespace LighthouseExtends.ScreenStack
             ScreenStackBackgroundInputBlocker.UnBlock();
         }
 
-        protected virtual void SuspendScreenStackFromSceneIdCore(MainSceneId mainSceneId)
+        protected virtual void SuspendScreenStackCore(SceneHistoryEntryId historyEntryId)
         {
-            ScreenStackDataSceneList.Add((mainSceneId, ScreenStackDataList?.ToList() ?? new List<IScreenStackData>()));
+            // One save per history entry. It lives until ISceneHistory reports the entry as removed or it is resumed.
+            SuspendedScreenStackDataMap.Add(historyEntryId, ScreenStackDataList?.ToList() ?? new List<IScreenStackData>());
         }
     }
 }

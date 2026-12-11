@@ -2,7 +2,7 @@
 
 Automatically switches `TMP_FontAsset` based on the current language. Subscribes to `ILanguageService` and updates `CurrentFont` before `CurrentLanguage` is published, so `LHTextMeshPro` always receives the correct font.
 
-**Version:** 1.0.0 · **Unity:** 6000.0+
+**Version:** 1.1.0 · **Unity:** 6000.0+
 
 ---
 
@@ -10,7 +10,7 @@ Automatically switches `TMP_FontAsset` based on the current language. Subscribes
 
 | Package | Version |
 |---|---|
-| lighthouse-extends.language | >= 1.0.0 |
+| lighthouse-extends.language | >= 1.1.0 |
 | R3 | >= 1.3.0 |
 | UniTask | >= 2.5.10 |
 | VContainer | >= 1.17.0 |

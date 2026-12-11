@@ -11,7 +11,10 @@
   - [전환 페이즈 파이프라인](#전환-페이즈-파이프라인)
   - [씬 인터셉트](#씬-인터셉트)
   - [뒤로 가기 내비게이션](#뒤로-가기-내비게이션)
+  - [현재 메인 씬](#현재-메인-씬)
+  - [실행과 재시작](#실행과-재시작)
   - [SceneCameraManager](#scenecameramanager)
+  - [Play Mode 시작 씬 (에디터 전용)](#play-mode-시작-씬-에디터-전용)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [IScreenStackData](#iscreenstackdata)
@@ -64,7 +67,7 @@ public class HomeTransitionData : TransitionDataBase
 {
     public override MainSceneId MainSceneId => SceneIds.Home;
 
-    // CanTransition = false 로 하면 전환 자체를 건너뜀
+    // CanTransition = false 로 하면 이 데이터로의 전환도 돌아가기도 하지 않음(예외 없이 건너뜀)
     // CanBackTransition = false 로 하면 뒤로 가기 스택 대상에서 제외됨
 
     // 전환 전에 비동기 처리가 필요한 경우 오버라이드
@@ -82,7 +85,7 @@ public class HomeTransitionData : TransitionDataBase
 | 프로퍼티 / 메서드 | 설명 |
 |---|---|
 | `MainSceneId` | 전환 대상 메인 씬 ID |
-| `CanTransition` | `false`로 하면 이 데이터로의 전환을 건너뜀 |
+| `CanTransition` | `false`로 하면 이 데이터로는 가지 않음. `TransitionScene`은 아무것도 하지 않고 반환하며(예외 없음), `BackScene`에서는 돌아갈 대상 후보에서 제외 |
 | `CanBackTransition` | `false`로 하면 BackScene의 후보에서 제외 |
 | `LoadSceneState(direction, ct)` | 전환 직전의 비동기 처리. 인터셉트도 여기서 수행 |
 
@@ -139,7 +142,7 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 | `OnSceneTransitionFinished(diff)` | 전환이 완전히 완료된 후 | |
 | `ResetInAnimation(context)` | InAnimation의 초기 상태로 리셋 | Cross 전환 시 사용 |
 
-`context` (`ISceneTransitionContext`)에서는 `TransitionData`·`SceneTransitionDiff`·`TransitionDirectionType`·`TransitionType` 등을 참조할 수 있습니다.
+`context` (`ISceneTransitionContext`)에서는 `TransitionData`·`SceneTransitionDiff`·`TransitionDirectionType`·`TransitionType`·`CurrentHistoryEntryId`·`NextHistoryEntryId` 등을 참조할 수 있습니다.
 
 ---
 
@@ -152,6 +155,8 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 | `Auto` (기본값) | 동일 SceneGroup 내라면 `Cross`, 그룹을 넘으면 `Exclusive`를 자동 선택 |
 | `Exclusive` | OutAnimation → 이전 씬 이탈 → 씬 로드/언로드 → 새 씬 진입 → InAnimation 순서로 실행 |
 | `Cross` | 이전 씬과 새 씬을 병렬로 교체. 크로스페이드 애니메이션을 사용할 때 활용 |
+
+현재 메인 씬과 같은 `MainSceneId`로의 전환은 `InvalidOperationException`이 발생하며 전환이 시작되지 않습니다. 같은 그룹 내 전환으로 처리되어 씬이 다시 만들어지지 않고 비활성화된 채로 끝나기 때문입니다. 인터셉트의 리다이렉트 대상이 현재 씬인 경우도 마찬가지입니다. `BackScene`은 현재 씬을 돌아갈 대상으로 고르지 않습니다.
 
 ---
 
@@ -213,8 +218,9 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 `ISceneManager.BackScene()`을 호출하면 전환 이력 스택을 거슬러 올라가 돌아갈 대상을 결정합니다.
 
 - `CanTransition = false` 또는 `CanBackTransition = false`인 항목은 건너뜁니다
-- 스택에 돌아갈 대상이 없으면 동작을 무시합니다
-- 유효한 대상을 찾을 수 없는 비정상 상태에서는 `InvalidOperationException`을 throw합니다
+- 현재 씬과 같은 `MainSceneId`인 항목도 돌아갈 대상으로 삼지 않습니다
+- 돌아갈 대상을 찾지 못하면 아무것도 하지 않으며 스택도 바뀌지 않습니다(예: A → B(`CanBackTransition = false`) → A로 진행한 뒤의 Back)
+- 전환 중(`IsTransition`이 `true`)에 `TransitionScene` / `BackScene`을 호출하면 요청을 조용히 버리지 않고 `InvalidOperationException`을 던집니다. 호출하기 전에 `IsTransition`을 확인하세요
 
 ```csharp
 // 이전 씬으로 돌아가기
@@ -224,7 +230,55 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-또한 `TransitionScene`의 `backMainSceneId` 인수를 지정하면 전환 후 스택을 지정된 씬까지 잘라낼 수 있습니다(특정 씬으로의 단축 전환에 유용).
+또한 `TransitionScene`의 `backMainSceneId` 인수를 지정하면 전환 후 스택을 지정된 씬까지 잘라내어, 전환한 씬에서 `BackScene`을 호출했을 때 지정된 씬으로 돌아가게 할 수 있습니다(특정 씬으로의 단축 전환에 유용). 예를 들어 스택이 A → B → C일 때 `backMainSceneId: A`로 D로 전환하면 스택은 A → D가 됩니다. 지정된 씬이 스택에 없으면 전환을 시작하기 전에 `InvalidOperationException`을 던집니다(전환도 스택 변경도 일어나지 않습니다). 전환 대상 씬 자신을 지정하면 스택에 있는 해당 씬의 항목과 그 위의 이력을 새 항목으로 대체합니다.
+
+#### 히스토리 엔트리와 ISceneHistory
+
+뒤로 가기 히스토리의 소유자는 `SceneManager`뿐입니다. 히스토리의 각 엔트리(1회 방문)에는 `SceneHistoryEntryId`가 붙습니다. 같은 `MainSceneId`라도 방문마다 다른 ID입니다.
+
+- 전환의 `context`에는 떠나는 엔트리의 `CurrentHistoryEntryId`(첫 전환에서는 `null`)와 들어가는 엔트리의 `NextHistoryEntryId`가 들어갑니다. Forward에서는 새 ID, Back에서는 돌아갈 방문의 ID입니다
+- 히스토리를 따라가려는 확장은 `ISceneHistory.AddObserver`로 `ISceneHistoryObserver`를 등록합니다. 히스토리에서 사라진 엔트리의 ID가 엔트리마다 한 번만 통지됩니다. 같은 observer의 중복 등록과 등록되지 않은 observer의 해제는 예외가 됩니다
+- 통지 대상은 Back으로 떠난 엔트리, 돌아갈 대상을 찾는 도중 건너뛴 엔트리, 인터셉트된 Back의 대상, `backMainSceneId`로 잘라낸 엔트리입니다. 전환이 완료될 때 한꺼번에 통지합니다
+- `PreReboot()`는 남아 있는 모든 엔트리를 통지합니다. 예외로 끝난 전환의 엔트리는 이때 통지됩니다
+
+`ISceneTransitionContextFactory`나 `ISceneTransitionController`를 직접 구현한 경우에는 `currentHistoryEntryId`와 `nextHistoryEntryId` 인수를 추가하세요.
+
+---
+
+### 현재 메인 씬
+
+`ISceneManager.CurrentMainSceneId`로 현재 메인 씬의 ID를 가져올 수 있습니다.
+
+- 전환이 완료될 때 갱신됩니다. 전환 중에는 전환 전 씬의 ID가 유지됩니다
+- 인터셉트로 리다이렉트된 경우 리다이렉트 대상의 ID가 됩니다
+- 첫 전환 전과 `PreReboot()` 이후에는 `null`입니다
+
+---
+
+### 실행과 재시작
+
+`IApplicationLauncher`(구현은 `ApplicationLauncher`)가 앱의 실행과 재시작 절차를 담당합니다. 프로덕트는 `IApplicationLaunchProcess`를 구현하고 각 타이밍의 처리만 작성합니다. Launcher 씬은 Build Settings의 index 0 씬입니다.
+
+| 메서드 | 처리 순서 |
+|---|---|
+| `Launch()` | `OnFirstLaunch` → `OnLaunch` → `GetEntryTransitionData`의 씬으로 전환 → Launcher 씬 언로드 |
+| `Reboot()` | 전환 완료를 기다림 → `OnPreReboot` → `ISceneManager.PreReboot` → Launcher 씬을 Single로 로드 → `OnLaunch` → 전환 → Launcher 씬 언로드 |
+
+```csharp
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();  // IApplicationLaunchProcess 구현
+
+await applicationLauncher.Launch(cancellation);  // ProductEntryPoint에서
+await applicationLauncher.Reboot();               // 타이틀로 돌아갈 때, 전환 중 예외 발생 후 등
+```
+
+- 둘 다 전환과 Launcher 언로드가 끝난 후 완료되며, 예외는 호출자에게 전달됩니다.
+- `OnFirstLaunch`는 한 번 성공할 때까지 `Reboot`할 때마다 다시 실행됩니다.
+- 재시작 중의 `Reboot()`는 실행 중인 재시작에 합류합니다. `Launch()` 실행 중의 `Reboot()`와 두 번째 `Launch()`는 `InvalidOperationException`이 발생합니다.
+- `Reboot()`는 씬 전환 완료를 기다리므로 `OnEnter` 등 씬 전환 처리 안에서 await하지 마세요(`Forget()`으로 호출합니다).
+- `ISceneManager.PreReboot()`는 씬 전환 중에 호출하면 `InvalidOperationException`이 발생합니다.
+
+자세한 내용은 [세팅 가이드 Step 5](./setup/step5.md)를 참조하세요.
 
 ---
 
@@ -237,6 +291,20 @@ await sceneManager.BackScene(TransitionType.Cross);
 - UI용 카메라(Canvas가 사용)는 항상 마지막 Overlay로 추가
 
 카메라 순서를 제어하려면 `ISceneCamera`를 구현하고 `SceneCameraType`과 `CameraDefaultDepth`를 반환하면 됩니다.
+
+재구성할 때마다 스택은 현재 카메라 목록만으로 다시 구성됩니다. 새 Base 카메라는 Base로 설정한 직후 스택을 비우고, 그 다음 Overlay 카메라를 순서대로 추가합니다. Inspector에서 카메라에 구성한 스택은 사용되지 않습니다. 이전 Base 카메라는 아직 살아 있고 새 Base 카메라와 다를 때만 비웁니다(`Exclusive` 전환으로 이미 파괴되었을 수 있습니다). Overlay 카메라는 비우지 않습니다.
+
+---
+
+### Play Mode 시작 씬 (에디터 전용)
+
+임의로 열린 씬(예: 모듈 씬)에서 Play Mode에 들어가면 프로덕트가 시작되기 전에 그 씬의 LifetimeScope가 구성되어 시작이 깨집니다. `PlayModeStartSceneSettings`를 사용하면 에디터는 항상 정해진 시작 씬에서 Play Mode에 들어갑니다.
+
+- 설정 에셋: `Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset` (메뉴 `Lighthouse/Settings/PlayModeStartSceneSettings`). `SceneEditSettings`와 마찬가지로 에디터가 스크립트를 로드할 때 기능의 활성화 여부와 관계없이 자동으로 생성됩니다(batch mode와 플레이어 빌드 중은 제외). 메뉴를 열 때도 생성됩니다. 기본적으로 비활성화되어 있으므로 Play Mode는 바뀌지 않습니다.
+- `enablePlayModeStartScene`: 기본값은 비활성화. 패키지를 가져와도 Play Mode의 시작 방식은 바뀌지 않습니다.
+- `startScene`: Play Mode를 시작할 씬. 활성화되어 있는데 시작 씬이 설정되지 않은 경우 오류로 로그에 출력하고, 열린 씬에서 Play Mode를 시작합니다.
+- `excludedScenes`: 단독으로 재생하기 위한 씬(벤치마크, 샌드박스 등). 이 중 하나가 활성 씬일 때는 그 씬에서 Play Mode를 시작합니다.
+- Unity Test Framework의 테스트 실행 중에는 시작 씬을 바꾸지 않습니다. Test Framework는 선택적 참조(`versionDefines`)이며, 없으면 PlayMode 테스트용 씬(`Assets/InitTestScene*`)만으로 감지합니다.
 
 ---
 
@@ -320,6 +388,10 @@ public class SampleDialogData : IScreenStackData
 
 이를 통해 「다이얼로그를 열고 다른 씬으로 이동한 뒤 돌아오면 다이얼로그가 복원되는」 동작을 구현할 수 있습니다.
 
+저장은 씬 히스토리 엔트리(`SceneHistoryEntryId`)마다 하나입니다. 같은 씬을 두 번 방문해도 각 방문의 저장이 따로 남고, 돌아간 방문의 저장이 복원됩니다. 저장은 해당 엔트리가 히스토리에서 사라졌다고 `ISceneHistory`가 통지할 때 버려지므로, 히스토리보다 오래 남지 않습니다. 히스토리의 규칙(쌓기・뒤로・잘라내기)은 `SceneManager`만 가집니다.
+
+저장은 엔트리보다 먼저 사라질 수 있습니다. 예를 들어 ScreenStack 모듈을 포함하지 않는 씬을 사이에 두면, `ScreenStackManager`의 스코프와 함께 저장이 버려집니다. 그 방문으로 돌아가면 Warning을 출력하고 스택을 복원하지 않습니다.
+
 ---
 
 ### ScreenStackModuleProxy
@@ -337,6 +409,18 @@ DI 스코프를 넘어 스택 API에 접근하기 위한 프록시 클래스입�
 
 - **ScreenStackDialogScriptGeneratorWindow**: 템플릿에서 다이얼로그의 View / Data 클래스 생성
 - **ScreenStackEntityFactoryGenerator**: `IScreenStackEntityFactory`의 switch 분기를 자동 생성
+
+#### 타입 삭제·이름 변경·네임스페이스 이동
+
+`IScreenStackData` 구현이나 다이얼로그 클래스를 삭제·이름 변경하거나 다른 네임스페이스로 옮기면, 생성된 팩토리(`ScreenStackEntityFactory.g.cs`)가 이전 타입을 계속 참조하여 컴파일 오류가 발생합니다.
+
+에디터에서 작업 중이라면 별도의 절차는 필요 없습니다. 제너레이터가 이 오류를 감지하면 생성 파일을 빈 팩토리(클래스 이름과 생성자는 동일)로 되돌립니다. 컴파일이 통과하면 현재 타입으로 팩토리를 다시 생성합니다. 다이얼로그를 모두 삭제한 경우에는 빈 팩토리가 그대로 남습니다.
+
+자동으로 복구되지 않는 경우(에디터를 열었을 때 이미 오류가 있는 경우 등)에는 **Lighthouse > Generate > Auto > Reset "ScreenStackEntityFactory" to empty** 를 실행하세요. 메뉴를 사용할 수 없을 때는 생성 파일에서 존재하지 않는 타입을 참조하는 줄(switch 분기)을 지우면, 컴파일 후 다시 생성됩니다.
+
+생성되는 코드는 타입 이름을 `global::` 부터 완전한 이름으로 쓰므로, 중첩 타입이나 같은 이름의 타입이 다른 네임스페이스에 있어도 컴파일됩니다. 제네릭 타입과 public 이 아닌 타입 안에 선언된 타입은 참조할 수 없으므로 Warning 을 출력하고 생성에서 제외합니다.
+
+되돌린 뒤 다시 생성한 내용이 지난번 컴파일에 실패한 내용과 같으면, 다시 쓰지 않고 Error 를 출력한 뒤 멈춥니다(되돌리기와 재생성을 반복하지 않기 위해). Error 앞에 출력된 컴파일 오류의 타입을 고치면, 생성되는 내용이 바뀌는 시점에 다시 생성됩니다.
 
 ---
 
@@ -374,6 +458,13 @@ IReadOnlyList<IAssetHandle<Sprite>> handles =
 // 라벨에 일치하는 모든 에셋 로드
 IReadOnlyList<AudioClip> clips = await scope.LoadByLabelAsync<AudioClip>("bgm", ct);
 
+// 등록되어 있으면 로드하고, 없으면 null (에러 로그를 출력하지 않음)
+IAssetHandle<Sprite> overrideIcon =
+    await scope.LoadIfExistsAsync<Sprite>("ui/icon_home_override", ct);
+
+// 등록 여부만 확인 (로드하지 않음)
+bool hasOverride = await scope.ExistsAsync<Sprite>("ui/icon_home_override", ct);
+
 // 스코프가 보유한 모든 핸들 해제
 scope.Dispose();
 ```
@@ -383,8 +474,12 @@ scope.Dispose();
 | `LoadAsync<T>(string address, ct)` | 주소로 단일 에셋 로드. `IAssetHandle<T>` 반환 |
 | `LoadAsync<T>(IReadOnlyList<string> addresses, ct)` | 주소 리스트로 순차 로드. `IReadOnlyList<IAssetHandle<T>>` 반환 |
 | `LoadByLabelAsync<T>(string label, ct)` | 라벨에 일치하는 모든 에셋 로드. `IReadOnlyList<T>` 반환 |
+| `ExistsAsync<T>(string address, ct)` | 타입 `T`의 에셋이 주소에 등록되어 있는지 반환. 에셋은 로드하지 않음 |
+| `LoadIfExistsAsync<T>(string address, ct)` | 등록되어 있으면 로드하여 `IAssetHandle<T>` 반환. 없으면 `null` 반환. 등록되지 않은 주소를 `LoadAsync`하면 Addressables가 에러 로그를 출력하므로, 선택적인 에셋에는 이 메서드를 사용 |
 | `TryLoadAsync(ParallelLoadData data, ct)` | 다양한 타입의 에셋을 병렬 로드. 부분 실패 허용. `ParallelLoadResult` 반환 |
 | `Dispose()` | 스코프가 취득한 모든 핸들 해제 |
+
+`ExistsAsync` / `LoadIfExistsAsync`는 **없는 것이 사양상 올바른 에셋**(예: ID별로 선택적으로 두는 대체 에셋)에만 사용하세요. 반드시 있어야 하는 에셋은 `LoadAsync`로 로드하여, 없으면 에러로 멈추게 합니다. 반드시 있어야 하는 에셋에 사용하면 주소의 오타나 그룹 누락이 에러가 되지 않고 조용히 기본값으로 계속 동작합니다.
 
 ### IAssetHandle\<T\>
 
@@ -698,6 +793,12 @@ UI에 관한 범용 컴포넌트 군입니다.
 ### ExclusiveInputService
 
 포인터 ID를 배타적으로 관리하는 서비스입니다. `LHButton`이 자동으로 사용하므로 직접 조작은 거의 필요 없습니다.
+
+`RegisterExclusiveInput()`으로 등록합니다. 등록 방법은 이것뿐입니다(`ExclusiveInputService` 타입은 internal입니다). 스코프 빌드 시에 생성되므로, 어디에서도 Resolve하지 않아도 `LHButton`의 배타 처리가 동작합니다. 버튼 이외에서 사용할 때는 `IExclusiveInputService`를 Resolve합니다.
+
+```csharp
+builder.RegisterExclusiveInput();
+```
 
 ### LHRaycastTargetObject
 
