@@ -92,9 +92,17 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
             return Hash128.Compute(content).ToString();
         }
 
+        // Reads the template file itself, not TextAsset.text. Right after a package update the scripts reload before
+        // the changed template is reimported, so TextAsset.text can still hold the previous template's content.
+        static string ReadTemplate(ScreenStackGenerateSettings settings)
+        {
+            var assetPath = AssetDatabase.GetAssetPath(settings.ScreenStackEntityFactoryTemplate);
+            return File.ReadAllText(FileUtil.GetPhysicalPath(assetPath), Encoding.UTF8);
+        }
+
         static string BuildEmptyContent(ScreenStackGenerateSettings settings)
         {
-            return BuildContent(settings.ScreenStackEntityFactoryTemplate.text,
+            return BuildContent(ReadTemplate(settings),
                 settings.ScreenStackEntityFactoryClassName, settings.ScreenStackEntityFactoryNamespace,
                 new List<(Type Data, Type ScreenStack)>());
         }
@@ -154,7 +162,8 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 return;
             }
 
-            if (settings.ScreenStackEntityFactoryTemplate.text.Contains(RemovedPlaceholder))
+            var template = ReadTemplate(settings);
+            if (template.Contains(RemovedPlaceholder))
             {
                 Debug.LogError(
                     $"[ScreenStackEntityFactoryGenerator] The template still contains {RemovedPlaceholder}. " +
@@ -216,7 +225,7 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 return;
             }
 
-            var content = BuildContent(settings.ScreenStackEntityFactoryTemplate.text,
+            var content = BuildContent(template,
                 settings.ScreenStackEntityFactoryClassName, settings.ScreenStackEntityFactoryNamespace, mappings);
 
             var failedContentHash = SessionState.GetString(FailedContentHashKey, string.Empty);
