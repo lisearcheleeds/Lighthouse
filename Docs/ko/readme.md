@@ -20,6 +20,7 @@
   - [Play Mode 진입 시의 컴파일 감시 (에디터 전용)](#play-mode-진입-시의-컴파일-감시-에디터-전용)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
+  - [호출이 실패했을 때](#호출이-실패했을-때)
   - [IScreenStackData](#iscreenstackdata)
   - [ScreenStackBase 라이프사이클](#screenstackbase-라이프사이클)
   - [Suspend / Resume](#suspend--resume)
@@ -394,7 +395,7 @@ await screenStackModule.Enqueue(new SampleDialogData());
 // 큐의 맨 앞을 열기 (직전에 Enqueue 필요)
 await screenStackModule.Open();
 
-// Enqueue와 Open을 한 번에 수행 (일반적으로 이것을 사용)
+// 이 스크린을 바로 열기. 큐에서 기다리는 것이 있어도 먼저 열림 (일반적으로 이것을 사용)
 await screenStackModule.Open(new SampleDialogData());
 
 // 가장 앞의 스크린 닫기
@@ -409,6 +410,20 @@ await screenStackModule.ClearCurrentAll();
 // 씬을 넘어선 전체 스택 초기화
 await screenStackModule.ClearAll();
 ```
+
+---
+
+### 호출이 실패했을 때
+
+각 호출은 각자의 결과를 받습니다. 실패한 호출 뒤에 쌓인 호출도 이어서 실행됩니다.
+
+- **잘못된 호출:** 큐가 비어 있을 때의 `Open()`과 이미 맨 앞에 있는 스크린의 `Open(data)`는 `InvalidOperationException`을 던집니다. 스택은 바뀌지 않습니다.
+- **생성 실패:** 에셋을 불러오지 못한 경우처럼 팩토리가 예외를 던지면 새 스크린은 열리지 않습니다. 열려 있는 스크린은 그대로 남고, 예외는 호출자에게 전달됩니다.
+- **스크린 안의 예외:** 스크린의 메서드가 예외를 던지면 상태를 알 수 없으므로 모든 스크린을 제거합니다. 다른 씬의 저장도 버려집니다. 예외는 호출자에게 전달됩니다.
+- **취소:** 다 열리기 전의 스크린이 `OperationCanceledException`을 던지면 그 스크린만 제거되고, 아래의 스크린은 열린 채로 남습니다. 이 예외는 `Open`의 호출자에게 전달됩니다. 닫는 도중의 취소는 아무것도 멈추지 않으며, 스크린은 닫힙니다.
+- **스코프의 끝:** 앱(에디터에서는 Play Mode)이 끝나거나 모듈 씬이 언로드되면 `CreateScreenStackInstance`에 전달된 `CancellationToken`이 취소됩니다. 끝나지 않은 호출은 모두 `OperationCanceledException`을 던집니다.
+
+`OnEnter`나 `OnLeave` 같은 스크린의 메서드 안에서 호출을 `await`하지 마세요. 호출은 현재 작업이 끝나기를 기다리고, 현재 작업은 호출이 끝나기를 기다리므로 둘 다 끝나지 않습니다. 그곳에서는 `Forget()`을 사용하세요.
 
 ---
 
@@ -443,7 +458,7 @@ public class SampleDialogData : IScreenStackData
 | `OnInitialize()` | Prefab 인스턴스화 직후, 표시 전 |
 | `OnEnter(isResume)` | 스택의 맨 앞이 되었을 때. `isResume=true`는 다른 스크린이 닫혀서 돌아온 때 |
 | `PlayInAnimation()` | 진입 애니메이션. `ResetInAnimation()`으로 초기화 |
-| `OnLeave()` | 스택에서 제거되기 직전 |
+| `OnLeave()` | 위에 다른 스크린이 열릴 때 또는 스택에서 제거되기 직전. `OnEnter` 한 번마다 한 번 |
 | `PlayOutAnimation()` | 이탈 애니메이션. `ResetOutAnimation()`으로 초기화 |
 | `Dispose()` | 닫힌 후 GameObject 파괴 |
 
@@ -456,7 +471,7 @@ public class SampleDialogData : IScreenStackData
 - **Forward 전환(전진)**: 현재 스택을 `Suspend`(저장)하고 이탈
 - **Back 전환(뒤로)**: 진입 시 저장된 스택을 `Resume`(복원)
 
-이를 통해 「다이얼로그를 열고 다른 씬으로 이동한 뒤 돌아오면 다이얼로그가 복원되는」 동작을 구현할 수 있습니다.
+이를 통해 「다이얼로그를 열고 다른 씬으로 이동한 뒤 돌아오면 다이얼로그가 복원되는」 동작을 구현할 수 있습니다. 큐에 남아 있는 데이터도 함께 저장되며, 돌아왔을 때는 열린 상태가 됩니다.
 
 저장은 씬 히스토리 엔트리(`SceneHistoryEntryId`)마다 하나입니다. 같은 씬을 두 번 방문해도 각 방문의 저장이 따로 남고, 돌아간 방문의 저장이 복원됩니다. 저장은 해당 엔트리가 히스토리에서 사라졌다고 `ISceneHistory`가 통지할 때 버려지므로, 히스토리보다 오래 남지 않습니다. 히스토리의 규칙(쌓기・뒤로・잘라내기)은 `SceneManager`만 가집니다.
 

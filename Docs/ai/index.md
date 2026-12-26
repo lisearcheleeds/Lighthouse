@@ -153,6 +153,8 @@ UniTask ClearAll();
 UniTask ClearCurrentAll();
 ```
 
+Calls run one after another, and each one gets its own result. `Open()` opens the data that was enqueued first, `Open(data)` opens its data now. A wrong call (`Open()` with an empty queue, `Open(data)` for the screen on top) throws `InvalidOperationException` and changes nothing. A factory that throws changes nothing either. An exception in a method of a screen removes all screens and saves. Never `await` a call inside a method of a screen (`OnEnter`, `OnLeave`, ...): it waits for itself. Use `Forget()` there.
+
 ### IAssetScope
 **File:** `LighthouseExtends/Addressable/Runtime/Scripts/IAssetScope.cs`
 **Namespace:** `LighthouseExtends.Addressable`
