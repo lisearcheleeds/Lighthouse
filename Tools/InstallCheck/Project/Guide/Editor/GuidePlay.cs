@@ -69,13 +69,43 @@ namespace InstallCheck
             await WaitForScene("Title");
         }
 
+        // Starts again from the home scene, and plays once more. Dialogs that are open must not stay.
+        public static async UniTask Reboot()
+        {
+            await OpenHomeAndDialog();
+            await Resolve<IApplicationLauncher>().Reboot();
+
+            await WaitForScene("Title");
+            CoreCheck.Check(!IsLoaded("Launcher"), "The Launcher scene is still loaded.");
+            CoreCheck.Check(!IsLoaded("Home"), "The home scene is still loaded.");
+            CoreCheck.Check(GameObject.Find("CloseButton") == null, "The dialog is still open.");
+            CheckSingle<Camera>();
+            CheckSingle<AudioListener>();
+            CheckSingle<EventSystem>();
+            await OpenHomeAndDialog();
+        }
+
+        static async UniTask OpenHomeAndDialog()
+        {
+            await OpenHome();
+            if (GuideSection.IsInstalled("ScreenStack"))
+            {
+                await OpenDialog(false);
+            }
+        }
+
+        static async UniTask OpenHome()
+        {
+            await WaitForScene("Title");
+            Click("StartButton");
+            await WaitForScene("Home");
+        }
+
         static async UniTask OpenDialog(bool isFirst = true)
         {
             if (isFirst)
             {
-                await WaitForScene("Title");
-                Click("StartButton");
-                await WaitForScene("Home");
+                await OpenHome();
                 CheckText("OpenDialogButton", "HomeOpenDialog");
             }
 
@@ -101,7 +131,7 @@ namespace InstallCheck
 
         static async UniTask WaitForScene(string name)
         {
-            await WaitFor(() => IsLoaded(name) && !GetSceneManager().IsTransition, $"the scene {name}");
+            await WaitFor(() => IsLoaded(name) && !Resolve<ISceneManager>().IsTransition, $"the scene {name}");
         }
 
         static async UniTask WaitFor(Func<bool> condition, string description)
@@ -122,10 +152,10 @@ namespace InstallCheck
             return UnityEngine.SceneManagement.SceneManager.GetSceneByName(sceneName).isLoaded;
         }
 
-        static ISceneManager GetSceneManager()
+        static T Resolve<T>()
         {
             var scope = Object.FindObjectsByType<LifetimeScope>(FindObjectsSortMode.None).Single(x => x.GetType().Name == "ProductLifetimeScope");
-            return scope.Container.Resolve<ISceneManager>();
+            return scope.Container.Resolve<T>();
         }
 
         static void Click(string buttonName)

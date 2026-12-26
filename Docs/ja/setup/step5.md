@@ -32,17 +32,18 @@ Lighthouse は **Build Settings の index 0 のシーンを Launcher シーン�
 ```
 Launch()                                   Reboot()
   ├── OnFirstLaunch()  ※初回だけ            ├── 実行中のシーン遷移の完了を待つ
-  ├── OnLaunch()                             ├── OnPreReboot()
-  ├── 最初のシーンへ遷移                     ├── ISceneManager.PreReboot()
-  │     (GetEntryTransitionData)             ├── Launcher シーンを Single でロード
-  └── Launcher シーンをアンロード            ├── OnFirstLaunch()  ※まだ成功していない場合だけ
+  ├── OnLaunch()                             ├── 表示中のシーンの SaveSceneState()
+  ├── 最初のシーンへ遷移                     ├── OnPreReboot()
+  │     (GetEntryTransitionData)             ├── シーンの OnLeave() と OnUnload()
+  └── Launcher シーンをアンロード            ├── Launcher シーンを Single でロード
+                                             ├── OnFirstLaunch()  ※まだ成功していない場合だけ
                                              ├── OnLaunch()
                                              ├── 最初のシーンへ遷移
                                              └── Launcher シーンをアンロード
 ```
 
 - `Launch()` / `Reboot()` は、最初のシーンへの遷移と Launcher シーンのアンロードが**終わってから**完了します。
-- 各処理の例外はそのまま呼び出し元に伝わります。自動リトライはしません。
+- `IApplicationLaunchProcess` の各処理と最初の遷移の例外は、そのまま呼び出し元に伝わります。自動リトライはしません。
 - `Reboot()` では Root / Product の LifetimeScope は作り直しません（`DontDestroyOnLoad` のまま残ります）。
 
 `IApplicationLaunchProcess` には次のメソッドがあります。
@@ -100,7 +101,7 @@ try
 {
     await sceneManager.TransitionScene(new HomeScene.HomeTransitionData());
 }
-catch (Exception e) when (e is not OperationCanceledException)
+catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))
 {
     // 遷移中の例外のあとはシーンとデータの整合性が保証されないため、再起動する
     await applicationLauncher.Reboot();
@@ -108,8 +109,13 @@ catch (Exception e) when (e is not OperationCanceledException)
 ```
 
 - 遷移の途中でアプリ（エディターでは Play Mode）が終わると、遷移は `OperationCanceledException` を投げます。これは失敗ではないので、上の例のように再起動の対象から除いてください。
+- 別の遷移や再起動の実行中に呼んだ場合など、始められない要求は `LHSceneTransitionRefusedException` で断られます（[一覧](../readme.md#断られた要求)）。何も変わっていないので、これも除いてください。
 - シーン遷移中に呼ばれた場合は、遷移が終わるのを待ってから再起動します。そのため、`OnEnter` などシーン遷移の処理の中から `Reboot()` を **await しないでください**（遷移が終わらず待ち続けます）。そこから呼ぶ場合は `Reboot().Forget()` とします。
 - 再起動中にもう一度 `Reboot()` を呼ぶと、実行中の再起動の完了を一緒に待ちます。再起動が二重に走ることはありません。
+- `Reboot()` を呼んでから Launcher シーンを読み込むまでの間は、入力が止まり、新しい遷移は断られます。
+- シーンの後片付けは `OnLeave` と `OnUnload` に書きます。再起動の前にも、遷移の時と同じように呼ばれます。通信の切断は、シーンの保存が終わった後に呼ばれる `OnPreReboot` で行います。
+- 保存や離脱の途中でシーンが例外を投げても、ログに出して再起動を続けます。`OnLeave` と `OnUnload` を待つのは、合わせて 5 秒までです。
+- `Reboot()` に渡した `CancellationToken` は、`OnPreReboot` が終わるまで有効です。その後は無視されるので、シーンの `destroyCancellationToken` を渡しても、再起動は途中で止まりません。
 - `Launch()` の実行中に `Reboot()` を呼ぶと `InvalidOperationException` になります。`Launch()` が例外で終わったあとなら `Reboot()` を呼べます。
 - `Launch()` を二度呼ぶと `InvalidOperationException` になります。
 - `ISceneManager.PreReboot()` を直接呼ぶ必要はありません。シーン遷移中に呼ぶと `InvalidOperationException` になります。

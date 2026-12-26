@@ -102,6 +102,7 @@ namespace Lighthouse.Scene
 
                             var scene = SceneLoadGuard.FindSceneBase<ModuleSceneBase>(x.sceneId.Name, nameof(ModuleSceneManager));
                             await scene.OnLoad();
+                            await UniTask.SwitchToMainThread();
                             await x.ops;
                             return (x.sceneId, scene);
                         }))
@@ -124,7 +125,7 @@ namespace Lighthouse.Scene
             }
 
             var unloadSceneModules = loadedSceneModules.Where(x => context.SceneTransitionDiff.UnloadSceneModuleIds.Contains(x.ModuleSceneId)).ToArray();
-            await UniTask.WhenAll(unloadSceneModules.Select(s => s.OnUnload()));
+            await UniTask.WhenAll(unloadSceneModules.Select(s => s.Unload()));
 
             await UniTask.WhenAll(unloadSceneModules.Select(s => UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(s.ModuleSceneId.Name).ToUniTask()));
 
@@ -179,6 +180,11 @@ namespace Lighthouse.Scene
                     sceneModule.OnSceneTransitionFinished(context.SceneTransitionDiff);
                 }
             }
+        }
+
+        IReadOnlyList<ModuleSceneBase> IModuleSceneManager.GetLoadedScenes()
+        {
+            return loadedSceneModules.ToArray();
         }
 
         UniTask IModuleSceneManager.PreReboot()

@@ -143,6 +143,7 @@ namespace Lighthouse.Scene
 
                             var scene = SceneLoadGuard.FindSceneBase<MainSceneBase>(x.sceneId.Name, nameof(MainSceneManager));
                             await scene.OnLoad();
+                            await UniTask.SwitchToMainThread();
                             await x.ops;
                             return (x.sceneId, scene);
                         }))
@@ -168,7 +169,7 @@ namespace Lighthouse.Scene
                 .Where(loadedScene => context.SceneTransitionDiff.UnloadMainSceneIds.Contains(loadedScene.Key))
                 .ToArray();
 
-            await UniTask.WhenAll(unloadTargetMainScenes.Select(s => s.Value.OnUnload()));
+            await UniTask.WhenAll(unloadTargetMainScenes.Select(s => s.Value.Unload()));
 
             await UniTask.WhenAll(unloadTargetMainScenes.Select(s => UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(s.Key.Name).ToUniTask()));
 
@@ -188,16 +189,16 @@ namespace Lighthouse.Scene
             scene.OnSceneTransitionFinished(context.SceneTransitionDiff);
         }
 
+        IReadOnlyList<MainSceneBase> IMainSceneManager.GetLoadedScenes()
+        {
+            return loadedScenes.Values.ToArray();
+        }
+
         async UniTask IMainSceneManager.PreReboot()
         {
-            foreach (var loadedScene in loadedScenes)
-            {
-                if (loadedScene.Value.isActiveAndEnabled)
-                {
-                    await loadedScene.Value.SaveSceneState(CancellationToken.None);
-                }
-            }
-
+            // SceneManager has saved and left them already. This is for a product that wraps this class and does not pass on GetLoadedScenes,
+            // which is new in 1.2.0.
+            await RebootSequence.Save(loadedScenes.Values.ToArray(), CancellationToken.None);
             loadedScenes.Clear();
         }
     }

@@ -61,9 +61,6 @@ namespace Lighthouse.Scene
 
             CurrentTransitionPhase = null;
 
-            var prevPriority = Application.backgroundLoadingPriority;
-            Application.backgroundLoadingPriority = UnityEngine.ThreadPriority.High;
-
             if (transitionType == TransitionType.Auto)
             {
                 if (sceneTransitionDiff.CurrentSceneGroup?.MainSceneIds.Contains(transitionData.MainSceneId) ?? false)
@@ -84,7 +81,14 @@ namespace Lighthouse.Scene
 
             var context = contextFactory.Create(transitionData, transitionDirectionType, transitionType, sceneTransitionDiff, currentHistoryEntryId, nextHistoryEntryId, mainSceneManager, moduleSceneManager, sceneCameraManager);
 
+            // Also cancelled when the transition fails: what still runs next to the part that has failed must not go on
+            // with a scene that a reboot closes in the meantime.
+            var stepCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
+            var isCompleted = false;
+
             inputBlocker.Block<SceneTransitionController>();
+            var prevPriority = Application.backgroundLoadingPriority;
+            Application.backgroundLoadingPriority = UnityEngine.ThreadPriority.High;
 
             try
             {
@@ -96,13 +100,15 @@ namespace Lighthouse.Scene
 
                     CurrentTransitionPhase = transitionPhase;
 
-                    var tasks = transitionPhase.Steps.Select(step => step.Run(context, cancelToken));
+                    var tasks = transitionPhase.Steps.Select(step => step.Run(context, stepCancellationTokenSource.Token));
 
                     await UniTask.WhenAll(tasks);
+                    await UniTask.SwitchToMainThread();
                 }
 
                 // The last phase may also complete without observing the token. A cancelled transition is never reported as completed.
                 cancelToken.ThrowIfCancellationRequested();
+                isCompleted = true;
             }
             catch (LHSceneInterceptException) when (CurrentTransitionPhase?.CanTransitionIntercept == true)
             {
@@ -117,11 +123,61 @@ namespace Lighthouse.Scene
             }
             finally
             {
+                // Without the phase, the next transition can start, whatever happens to the rest.
+                CurrentTransitionPhase = null;
+
+                // A step may have ended on another thread.
+                await UniTask.SwitchToMainThread();
+                Application.backgroundLoadingPriority = prevPriority;
                 inputBlocker.UnBlock<SceneTransitionController>();
 
-                Application.backgroundLoadingPriority = prevPriority;
-                CurrentTransitionPhase = null;
+                // After a completed transition the token stays linked. Something that a scene has started may go on with it,
+                // and has to be cancelled at the end of the application.
+                if (!isCompleted)
+                {
+                    Cancel(stepCancellationTokenSource);
+                }
             }
+        }
+
+        static void Cancel(CancellationTokenSource stepCancellationTokenSource)
+        {
+            try
+            {
+                stepCancellationTokenSource.Cancel();
+            }
+            catch (Exception e)
+            {
+                // From something that the product has registered to the token. The caller needs the exception that has ended the transition.
+                LHLogger.LogError($"[SceneTransitionController] Exception in the cancellation of a scene transition.\n{e}");
+            }
+
+            stepCancellationTokenSource.Dispose();
+        }
+
+        ISceneTransitionContext ISceneTransitionController.CreateRebootContext(SceneTransitionDiff sceneTransitionDiff, SceneHistoryEntryId currentHistoryEntryId)
+        {
+            return contextFactory.Create(
+                new RebootTransitionData(),
+                TransitionDirectionType.Back,
+                TransitionType.Exclusive,
+                sceneTransitionDiff,
+                currentHistoryEntryId,
+                null,
+                mainSceneManager,
+                moduleSceneManager,
+                sceneCameraManager);
+        }
+
+        // With another owner than the transition, which may still be running.
+        void ISceneTransitionController.BlockInput()
+        {
+            inputBlocker.Block<ApplicationLauncher>();
+        }
+
+        void ISceneTransitionController.UnblockInput()
+        {
+            inputBlocker.UnBlock<ApplicationLauncher>();
         }
     }
 }

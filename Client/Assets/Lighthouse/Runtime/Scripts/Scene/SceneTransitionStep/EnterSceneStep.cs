@@ -16,6 +16,8 @@ namespace Lighthouse.Scene.SceneTransitionStep
             await context.MainSceneManager.Enter(context, cancelToken);
             context.MainSceneManager.ResetInAnimation(context);
 
+            // The transition may have ended in another step in the meantime.
+            cancelToken.ThrowIfCancellationRequested();
             await context.ModuleSceneManager.Enter(context, cancelToken);
             context.ModuleSceneManager.ResetAnimation(context);
         }

@@ -13,6 +13,9 @@ namespace Lighthouse.Scene.SceneTransitionStep
             CancellationToken cancelToken)
         {
             await context.MainSceneManager.Leave(context, cancelToken);
+
+            // The transition may have ended in another step in the meantime.
+            cancelToken.ThrowIfCancellationRequested();
             await context.ModuleSceneManager.Leave(context, cancelToken);
         }
     }

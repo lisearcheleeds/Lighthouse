@@ -54,7 +54,11 @@ namespace LighthouseExtends.ScreenStack
 
         protected override async UniTask OnLeave(ISceneTransitionContext context, CancellationToken cancelToken)
         {
-            if (context.TransitionType == TransitionType.Exclusive)
+            if (context.SceneTransitionDiff.NextMainSceneId == null)
+            {
+                await screenStackManager.Shutdown();
+            }
+            else if (context.TransitionType == TransitionType.Exclusive)
             {
                 await CloseStackOfCurrentScene(context);
             }

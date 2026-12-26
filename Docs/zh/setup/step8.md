@@ -239,7 +239,7 @@ namespace YourProduct.Core
 
         UniTask IApplicationLaunchProcess.OnPreReboot(CancellationToken cancellationToken)
         {
-            // 重启前的清理（断开与服务器的连接、丢弃游戏状态等）
+            // 重启前的清理（断开与服务器的连接、丢弃游戏状态等）。在画面上的场景保存之后调用
             return UniTask.CompletedTask;
         }
 
@@ -479,7 +479,7 @@ namespace YourProduct.View.Base
 
 ### 8-8. SaveSceneState 与跳转重定向
 
-`MainSceneBase` 提供了可重写的 `SaveSceneState`。该方法在离开场景前（`SaveCurrentSceneStatePhase`）调用，用于服务器通信或持久化领域数据。
+`MainSceneBase` 提供了可重写的 `SaveSceneState`。该方法在离开场景前（`SaveCurrentSceneStatePhase`）调用，用于服务器通信或持久化领域数据。重启前也会调用。两者都会等待保存结束，因此进行通信时请设置时限。
 
 ```csharp
 public override async UniTask SaveSceneState(CancellationToken cancelToken)

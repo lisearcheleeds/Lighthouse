@@ -39,10 +39,12 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
         static readonly List<string> Calls = new();
         static string dialogOfNextScene;
         static Exception exceptionOfNextScene;
+        static string dialogThatNeverEnds;
 
         SceneGroup[] groups;
         InputBlocker inputBlocker;
         IScreenStackModule screenStackModule;
+        IApplicationLauncher launcher;
 
         [SetUp]
         public void SetUp()
@@ -50,8 +52,11 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
             Calls.Clear();
             dialogOfNextScene = null;
             exceptionOfNextScene = null;
+            dialogThatNeverEnds = null;
             groups = CreateGroups(true);
             screenStackModule = productScope.Container.Resolve<IScreenStackModule>();
+            launcher = productScope.Container.Resolve<IApplicationLauncher>();
+            sceneApi.RegisterLauncher("Launcher", _ => { });
             sceneApi.Register(ScreenStack.Name, AddScreenStackScene);
             foreach (var mainSceneId in MainSceneIds)
             {
@@ -170,6 +175,58 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
             await AssertDialogs("| A");
         });
 
+        [UnityTest]
+        public IEnumerator Reboot_EndsTheOpenDialogs([Values] bool hasDialogThatNeverEnds) => UniTask.ToCoroutine(async () =>
+        {
+            await launcher.Launch();
+            await screenStackModule.Open(new DialogData("A"));
+            if (hasDialogThatNeverEnds)
+            {
+                dialogThatNeverEnds = "B";
+                screenStackModule.Open(new DialogData("B")).Forget();
+                await UniTask.WaitUntil(() => Calls.Contains("B.OnEnter"));
+            }
+
+            await launcher.Reboot();
+
+            await AssertStartedAgain();
+        });
+
+        // The module scene has not been entered then, but the dialog has.
+        [UnityTest]
+        public IEnumerator Reboot_AfterAFailedOnEnter_EndsTheDialogThatItHasOpened() => UniTask.ToCoroutine(async () =>
+        {
+            dialogOfNextScene = "A";
+            exceptionOfNextScene = new InvalidOperationException(Message);
+            LogAssert.Expect(LogType.Error, new Regex(Message));
+            try
+            {
+                await launcher.Launch();
+                Assert.Fail("The exception is lost.");
+            }
+            catch (InvalidOperationException e)
+            {
+                Assert.AreEqual(Message, e.Message);
+            }
+
+            CollectionAssert.Contains(Calls, "A.OnEnter");
+            dialogOfNextScene = null;
+
+            await launcher.Reboot();
+
+            await AssertStartedAgain();
+        });
+
+        async UniTask AssertStartedAgain()
+        {
+            AssertAllDialogsAreClosed();
+            Assert.AreEqual(0, inputBlocker.Count);
+            await AssertDialogs("");
+
+            await screenStackModule.Open(new DialogData("C"));
+            await AssertDialogs("| C");
+        }
+
         // From Home, where A is open, to Shop.
         async UniTask OpenAndTransition(TransitionType transitionType)
         {
@@ -190,6 +247,8 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
             builder.RegisterInstance<IInputBlocker>(inputBlocker);
             builder.Register<ScreenStackModuleProxy>(Lifetime.Singleton).AsImplementedInterfaces();
             builder.RegisterInstance<ISceneTransitionSequenceProvider>(new SequenceProvider());
+            builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.RegisterInstance<IApplicationLaunchProcess>(new LaunchProcess());
         }
 
         static SceneGroup[] CreateGroups(bool isOneGroup)
@@ -280,16 +339,16 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
 
             protected override async UniTask OnEnter(TransitionData transitionData, ISceneTransitionContext context, CancellationToken cancelToken)
             {
+                if (dialogOfNextScene != null)
+                {
+                    await ScreenStackModule.Open(new DialogData(dialogOfNextScene));
+                }
+
                 if (exceptionOfNextScene != null)
                 {
                     var exception = exceptionOfNextScene;
                     exceptionOfNextScene = null;
                     throw exception;
-                }
-
-                if (dialogOfNextScene != null)
-                {
-                    await ScreenStackModule.Open(new DialogData(dialogOfNextScene));
                 }
 
                 // Long enough to see what else happens before this scene is entered.
@@ -380,6 +439,10 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
             {
                 await Record(nameof(PlayInAnimation));
                 IsShown = true;
+                if (name == dialogThatNeverEnds)
+                {
+                    await UniTask.Never(CancellationToken.None);
+                }
             }
 
             public override void EndInAnimation()
@@ -410,6 +473,29 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
                 await UniTask.Yield();
                 Assert.IsTrue(isActiveAndEnabled, $"{name}.{hook}");
                 Calls.Add($"{name}.{hook}");
+            }
+        }
+
+        class LaunchProcess : IApplicationLaunchProcess
+        {
+            public UniTask OnFirstLaunch(CancellationToken cancellationToken)
+            {
+                return UniTask.CompletedTask;
+            }
+
+            public UniTask OnLaunch(CancellationToken cancellationToken)
+            {
+                return UniTask.CompletedTask;
+            }
+
+            public UniTask OnPreReboot(CancellationToken cancellationToken)
+            {
+                return UniTask.CompletedTask;
+            }
+
+            public TransitionDataBase GetEntryTransitionData()
+            {
+                return new TransitionData(Home);
             }
         }
 

@@ -1,11 +1,8 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
-using System.Threading;
 using Cysharp.Threading.Tasks;
-using Lighthouse.Input;
 using Lighthouse.Scene;
 using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
@@ -13,62 +10,11 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.TestTools;
-using VContainer;
 
 namespace Lighthouse.Tests.PlayMode
 {
-    /// <summary>
-    /// Runs whole transitions. The scenes write down every call in the order in which it ends.
-    /// </summary>
-    public class SceneTransitionTest : SceneTransitionTestBase
+    public class SceneTransitionTest : RecordingSceneTestBase
     {
-        static readonly MainSceneId Title = new(1, "Title");
-        static readonly MainSceneId Home = new(2, "Home");
-        static readonly MainSceneId Shop = new(3, "Shop");
-        static readonly MainSceneId Login = new(4, "Login");
-        static readonly ModuleSceneId Background = new(1, "Background");
-        static readonly ModuleSceneId Logo = new(2, "Logo");
-        static readonly ModuleSceneId Header = new(3, "Header");
-        static readonly ModuleSceneId Cart = new(4, "Cart");
-
-        static readonly MainSceneId[] MainSceneIds = { Title, Home, Shop, Login };
-        static readonly ModuleSceneId[] ModuleSceneIds = { Background, Logo, Header, Cart };
-
-        static readonly SceneGroup[] Groups =
-        {
-            CreateGroup((Title, new[] { Background, Logo })),
-            CreateGroup((Home, new[] { Background, Header }), (Shop, new[] { Background, Cart })),
-            CreateGroup((Login, null))
-        };
-
-        static readonly List<string> Calls = new();
-        static readonly Dictionary<string, Action> Actions = new();
-        static ISceneTransitionContext enteredContext;
-
-        [SetUp]
-        public void SetUp()
-        {
-            Calls.Clear();
-            Actions.Clear();
-            enteredContext = null;
-
-            foreach (var name in MainSceneIds.Select(id => id.Name))
-            {
-                sceneApi.Register(name, root => AddScene(root, typeof(MainScene)));
-            }
-
-            foreach (var name in ModuleSceneIds.Select(id => id.Name))
-            {
-                sceneApi.Register(name, root => AddScene(root, typeof(ModuleScene)));
-            }
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            Actions.Clear();
-        }
-
         [UnityTest]
         public IEnumerator FirstTransition_LoadsTheGroupAndShowsTheScene() => UniTask.ToCoroutine(async () =>
         {
@@ -200,8 +146,9 @@ namespace Lighthouse.Tests.PlayMode
 
             await sceneManager.BackScene();
 
-            Assert.AreSame(title, enteredContext.TransitionData);
-            Assert.AreEqual(TransitionDirectionType.Back, enteredContext.TransitionDirectionType);
+            var context = Contexts["Title.OnEnter"];
+            Assert.AreSame(title, context.TransitionData);
+            Assert.AreEqual(TransitionDirectionType.Back, context.TransitionDirectionType);
             Assert.AreEqual(Title, sceneManager.CurrentMainSceneId);
             AssertScenes("Background Logo Title");
         });
@@ -316,39 +263,6 @@ namespace Lighthouse.Tests.PlayMode
             }
         });
 
-        protected override SceneGroup GetSceneGroup(MainSceneId mainSceneId)
-        {
-            return Groups.FirstOrDefault(group => group.MainSceneIds.Contains(mainSceneId));
-        }
-
-        protected override void Configure(IContainerBuilder builder)
-        {
-            builder.RegisterInstance<IInputBlocker>(new InputBlocker());
-        }
-
-        UniTask TransitionTo(MainSceneId mainSceneId)
-        {
-            return sceneManager.TransitionScene(new TransitionData(mainSceneId));
-        }
-
-        static async UniTask<Exception> CatchException(UniTask task)
-        {
-            try
-            {
-                await task;
-                return null;
-            }
-            catch (Exception e)
-            {
-                return e;
-            }
-        }
-
-        static SceneGroup CreateGroup(params (MainSceneId mainSceneId, ModuleSceneId[] moduleSceneIds)[] scenes)
-        {
-            return new SceneGroup(scenes.ToDictionary(s => s.mainSceneId, s => s.moduleSceneIds));
-        }
-
         static void AddCanvasScene(GameObject root, Type sceneType)
         {
             var canvas = AddChild(root).AddComponent<Canvas>();
@@ -360,30 +274,9 @@ namespace Lighthouse.Tests.PlayMode
             SetField(scene, "canvasInitializer", root.GetComponent<SceneCanvasInitializer>());
         }
 
-        T GetScene<T>(string sceneName)
-        {
-            return sceneApi.GetRoots().Single(r => r.name == sceneName).GetComponent<T>();
-        }
-
         ISceneCamera[] GetCameras(string sceneName)
         {
             return sceneApi.GetRoots().Single(r => r.name == sceneName).GetComponentsInChildren<ISceneCamera>(true);
-        }
-
-        string GetNames(bool isActive)
-        {
-            return string.Join(" ", sceneApi.GetRoots().Where(r => r.activeInHierarchy == isActive).Select(r => r.name).OrderBy(name => name));
-        }
-
-        void AssertScenes(string active, string inactive = "")
-        {
-            Assert.AreEqual(active, GetNames(true));
-            Assert.AreEqual(inactive, GetNames(false));
-        }
-
-        static void AssertCalls(string[] names, params string[] expected)
-        {
-            CollectionAssert.AreEqual(expected, Calls.Where(c => names.Contains(c.Split('.')[0])), string.Join("\n", Calls));
         }
 
         static void AssertCameraStack(ISceneCamera baseCamera, params ISceneCamera[] overlayCameras)
@@ -401,159 +294,6 @@ namespace Lighthouse.Tests.PlayMode
             return sceneCamera.GetCamera().GetUniversalAdditionalCameraData();
         }
 
-        static void RecordNow(string sceneName, string hook)
-        {
-            Calls.Add($"{sceneName}.{hook}");
-            if (Actions.TryGetValue($"{sceneName}.{hook}", out var action))
-            {
-                action();
-            }
-        }
-
-        static async UniTask Record(string sceneName, string hook)
-        {
-            // The calls are only in the right order when Lighthouse waits for each of them.
-            await UniTask.Yield();
-            RecordNow(sceneName, hook);
-        }
-
-        class TransitionData : TransitionDataBase
-        {
-            public override MainSceneId MainSceneId { get; }
-
-            public TransitionData(MainSceneId mainSceneId)
-            {
-                MainSceneId = mainSceneId;
-            }
-
-            public override UniTask LoadSceneState(TransitionDirectionType transitionDirectionType, CancellationToken cancelToken)
-            {
-                return Record(MainSceneId.Name, nameof(LoadSceneState));
-            }
-        }
-
-        class MainScene : MainSceneBase<TransitionData>
-        {
-            public override MainSceneId MainSceneId => MainSceneIds.Single(id => id.Name == name);
-
-            [Inject]
-            public ISceneManager SceneManager { get; private set; }
-
-            public override ISceneCamera[] GetSceneCameraList()
-            {
-                return GetComponentsInChildren<ISceneCamera>(true);
-            }
-
-            public override async UniTask OnLoad()
-            {
-                await base.OnLoad();
-                await Record(name, nameof(OnLoad));
-            }
-
-            public override UniTask OnUnload()
-            {
-                return Record(name, nameof(OnUnload));
-            }
-
-            public override UniTask SaveSceneState(CancellationToken cancelToken)
-            {
-                return Record(name, nameof(SaveSceneState));
-            }
-
-            public override void ResetInAnimation(ISceneTransitionContext context)
-            {
-                RecordNow(name, nameof(ResetInAnimation));
-            }
-
-            public override void OnSceneTransitionFinished(SceneTransitionDiff sceneTransitionDiff)
-            {
-                RecordNow(name, nameof(OnSceneTransitionFinished));
-            }
-
-            protected override UniTask OnSetup()
-            {
-                return Record(name, nameof(OnSetup));
-            }
-
-            protected override UniTask OnEnter(TransitionData transitionData, ISceneTransitionContext context, CancellationToken cancelToken)
-            {
-                enteredContext = context;
-                return Record(name, nameof(OnEnter));
-            }
-
-            protected override async UniTask OnLeave(ISceneTransitionContext context, CancellationToken cancelToken)
-            {
-                await base.OnLeave(context, cancelToken);
-                await Record(name, nameof(OnLeave));
-            }
-
-            protected override UniTask InAnimation(ISceneTransitionContext context)
-            {
-                return Record(name, nameof(InAnimation));
-            }
-
-            protected override UniTask OutAnimation(ISceneTransitionContext context)
-            {
-                return Record(name, nameof(OutAnimation));
-            }
-        }
-
-        class ModuleScene : ModuleSceneBase
-        {
-            public override ModuleSceneId ModuleSceneId => ModuleSceneIds.Single(id => id.Name == name);
-
-            [Inject]
-            public ISceneManager SceneManager { get; private set; }
-
-            public override async UniTask OnLoad()
-            {
-                await base.OnLoad();
-                await Record(name, nameof(OnLoad));
-            }
-
-            public override UniTask OnUnload()
-            {
-                return Record(name, nameof(OnUnload));
-            }
-
-            public override void ResetInAnimation(ISceneTransitionContext context)
-            {
-                RecordNow(name, nameof(ResetInAnimation));
-            }
-
-            public override void OnSceneTransitionFinished(SceneTransitionDiff sceneTransitionDiff)
-            {
-                RecordNow(name, nameof(OnSceneTransitionFinished));
-            }
-
-            protected override UniTask OnSetup()
-            {
-                return Record(name, nameof(OnSetup));
-            }
-
-            protected override async UniTask OnEnter(ISceneTransitionContext context, CancellationToken cancelToken)
-            {
-                await base.OnEnter(context, cancelToken);
-                await Record(name, nameof(OnEnter));
-            }
-
-            protected override async UniTask OnLeave(ISceneTransitionContext context, CancellationToken cancelToken)
-            {
-                await base.OnLeave(context, cancelToken);
-                await Record(name, nameof(OnLeave));
-            }
-
-            protected override UniTask InAnimation(ISceneTransitionContext context)
-            {
-                return Record(name, nameof(InAnimation));
-            }
-
-            protected override UniTask OutAnimation(ISceneTransitionContext context)
-            {
-                return Record(name, nameof(OutAnimation));
-            }
-        }
-
         class CanvasMainScene : CanvasMainSceneBase<TransitionData>
         {
             public override MainSceneId MainSceneId => MainSceneIds.Single(id => id.Name == name);
@@ -562,20 +302,6 @@ namespace Lighthouse.Tests.PlayMode
         class CanvasModuleScene : CanvasModuleSceneBase
         {
             public override ModuleSceneId ModuleSceneId => ModuleSceneIds.Single(id => id.Name == name);
-        }
-
-        class InputBlocker : IInputBlocker
-        {
-            public IDisposable Block<T>(bool isSystemLayer = false)
-            {
-                RecordNow("Input", nameof(Block));
-                return null;
-            }
-
-            public void UnBlock<T>(bool isSystemLayer = false)
-            {
-                RecordNow("Input", nameof(UnBlock));
-            }
         }
     }
 }

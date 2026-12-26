@@ -13,6 +13,7 @@
   - [シーンのインターセプト](#シーンのインターセプト)
   - [戻るナビゲーション](#戻るナビゲーション)
   - [現在のメインシーン](#現在のメインシーン)
+  - [断られた要求](#断られた要求)
   - [取り消された遷移](#取り消された遷移)
   - [起動と再起動](#起動と再起動)
   - [SceneCameraManager](#scenecameramanager)
@@ -172,8 +173,8 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 | `OnEnter(context, ct)` | 入場時 | 毎回呼ばれる。TransitionData はここで受け取る |
 | `InAnimation(context)` | 入場アニメーション再生時 | `OnBeginInAnimation` / `OnCompleteInAnimation` もあり |
 | `OutAnimation(context)` | 離脱アニメーション再生時 | `OnBeginOutAnimation` / `OnCompleteOutAnimation` もあり |
-| `OnLeave(context, ct)` | 離脱時 | |
-| `OnUnload()` | シーングループのアンロード時 | |
+| `OnLeave(context, ct)` | 離脱時 | 再起動の前にも呼ばれる。その時の `context.SceneTransitionDiff.NextMainSceneId` は `null` |
+| `OnUnload()` | シーングループのアンロード時 | 再起動の前にも呼ばれる |
 | `OnSceneTransitionFinished(diff)` | 遷移が完全に完了した後 | |
 | `ResetInAnimation(context)` | ロードのフェーズの後と `OnEnter` の後 | InAnimation の初期状態にする。どの遷移でも呼ばれる |
 
@@ -191,7 +192,7 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 | `Exclusive` | OutAnimation → 旧シーン離脱 → シーンのロード/アンロード → 新シーン入場 → InAnimation の順番で実行 |
 | `Cross` | 旧シーンと新シーンを並行して入れ替え。アニメーションをクロスフェードさせる場合に使う |
 
-現在のメインシーンと同じ `MainSceneId` への遷移は `InvalidOperationException` になり、遷移は始まりません。同じグループ内の遷移として扱われてシーンが作り直されず、シーンが無効になったまま終わるためです。インターセプトのリダイレクト先が現在のシーンの場合も同じです。`BackScene` は現在のシーンを戻り先に選びません。
+現在のメインシーンと同じ `MainSceneId` への遷移は `LHSceneTransitionRefusedException` で断られ、始まりません。同じグループ内の遷移として扱われてシーンが作り直されず、シーンが無効になったまま終わるためです。インターセプトのリダイレクト先が現在のシーンの場合は、`InvalidOperationException` になります。`BackScene` は現在のシーンを戻り先に選びません。
 
 ---
 
@@ -255,7 +256,7 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 - `CanTransition = false` または `CanBackTransition = false` のエントリはスキップされます
 - 現在のシーンと同じ `MainSceneId` のエントリも戻り先にしません
 - 戻り先が見つからない場合は何もしません。スタックも変わりません（例: A → B（`CanBackTransition = false`）→ A と進んだ後の Back）
-- 遷移中（`IsTransition` が `true`）に `TransitionScene` / `BackScene` を呼ぶと、要求を黙って捨てずに `InvalidOperationException` を投げます。呼ぶ前に `IsTransition` を確認してください
+- 遷移中（`IsTransition` が `true`）に呼ぶと例外になります（[断られた要求](#断られた要求)）。呼ぶ前に `IsTransition` を確認してください
 
 ```csharp
 // 前のシーンに戻る
@@ -265,7 +266,7 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-また `TransitionScene` の `backMainSceneId` 引数を指定すると、遷移後にスタックを指定シーンまで切り詰め、遷移先からの `BackScene` で指定シーンに戻るようにできます（特定シーンへのショートカット遷移に便利）。たとえばスタックが A → B → C のときに `backMainSceneId: A` で D へ遷移すると、スタックは A → D になります。指定シーンがスタックにない場合は、遷移を始める前に `InvalidOperationException` を投げます（遷移もスタックの変更も起きません）。遷移先自身のシーンを指定すると、スタック内のそのシーンのエントリとそれより上の履歴を新しいエントリで置き換えます。
+また `TransitionScene` の `backMainSceneId` 引数を指定すると、遷移後にスタックを指定シーンまで切り詰め、遷移先からの `BackScene` で指定シーンに戻るようにできます（特定シーンへのショートカット遷移に便利）。たとえばスタックが A → B → C のときに `backMainSceneId: A` で D へ遷移すると、スタックは A → D になります。指定シーンがスタックにない場合は、遷移を始める前に `LHSceneTransitionRefusedException` を投げます（遷移もスタックの変更も起きません）。遷移先自身のシーンを指定すると、スタック内のそのシーンのエントリとそれより上の履歴を新しいエントリで置き換えます。
 
 #### 履歴エントリと ISceneHistory
 
@@ -275,6 +276,7 @@ await sceneManager.BackScene(TransitionType.Cross);
 - 履歴を追いたい拡張は、`ISceneHistory.AddObserver` で `ISceneHistoryObserver` を登録します。履歴から消えたエントリの ID が、エントリごとに1回だけ通知されます。同じ observer の二重登録と、未登録の observer の解除は例外になります
 - 通知されるのは、Back で離れたエントリ・戻り先を探す途中で飛ばしたエントリ・インターセプトされた Back の戻り先・`backMainSceneId` で切り詰めたエントリです。遷移が完了した時にまとめて通知します
 - `PreReboot()` は、残っている全エントリを通知します。例外で終わった遷移の分は、この時に通知されます
+- observer が例外を投げても、遷移は失敗しません。例外をログに出して、残りの observer にも通知します
 
 `ISceneTransitionContextFactory` と `ISceneTransitionController` を独自に実装している場合は、`currentHistoryEntryId` と `nextHistoryEntryId` の引数を追加してください。
 
@@ -290,14 +292,27 @@ await sceneManager.BackScene(TransitionType.Cross);
 
 ---
 
+### 断られた要求
+
+`TransitionScene` / `BackScene` は、次の要求を黙って捨てずに、`LHSceneTransitionRefusedException` で断ります。遷移は始まらず、シーンも履歴も変わりません。
+
+- 別の遷移の実行中（`IsTransition` が `true`）の呼び出し
+- 再起動中の呼び出し（`Reboot()` を呼んでから Launcher シーンを読み込むまで）
+- 現在のメインシーンへの `TransitionScene`
+- 履歴にないシーンを `backMainSceneId` に指定した `TransitionScene`
+
+`LHSceneTransitionRefusedException` は `InvalidOperationException` の派生クラスです。断られた要求は何も壊していないので、`Reboot()` は要りません。
+
+---
+
 ### 取り消された遷移
 
 `TransitionScene` / `BackScene` は、遷移が取り消されると `OperationCanceledException` を投げます。取り消されるのは、アプリ（エディターでは Play Mode）が終わったとき、`SceneManager` を持つスコープが破棄されたとき、遷移の中の処理が取り消されたときです。
 
-- `LoadSceneState`・`OnEnter`・`OnLeave` などに渡される `CancellationToken` は、アプリの終了とスコープの破棄で取り消されます。その中で await する処理に渡してください
+- `LoadSceneState`・`OnEnter`・`OnLeave` などに渡される `CancellationToken` は、アプリの終了、スコープの破棄、同じ遷移の別の処理の失敗で取り消されます。その中で await する処理に渡してください。シーンを離れても取り消されないので、遷移の後も続く処理には `destroyCancellationToken` を使ってください
 - 取り消しは失敗として扱いません。エラーログは出ず、`IsTransition` は `false` に戻り、`CurrentMainSceneId` は遷移前のシーンの ID のままです
 - 取り消された `BackScene` では、離れようとしたエントリと戻り先は、すでに履歴から外れています。observer には、次の遷移が完了した時か `PreReboot()` の時に通知されます
-- 例外を捕まえて `Reboot()` を呼ぶときは、取り消しを除いてください: `catch (Exception e) when (e is not OperationCanceledException)`
+- 例外を捕まえて `Reboot()` を呼ぶときは、取り消しと[断られた要求](#断られた要求)を除いてください: `catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))`
 - アプリが動いている間に自分の処理が取り消された場合（`TaskCanceledException` で知らされるタイムアウトなど）は、シーンの切り替えが途中で止まっていることがあります。呼び出し側が失敗として扱えるように、そこで別の例外を投げてください
 - `ISceneTransitionController` を独自に実装している場合は、`OperationCanceledException` を握りつぶさないでください。正常に戻ると、遷移が完了したものとして扱われます
 
@@ -310,7 +325,7 @@ await sceneManager.BackScene(TransitionType.Cross);
 | メソッド | 処理の順番 |
 |---|---|
 | `Launch()` | `OnFirstLaunch` → `OnLaunch` → `GetEntryTransitionData` のシーンへ遷移 → Launcher シーンをアンロード |
-| `Reboot()` | 遷移の完了を待つ → `OnPreReboot` → `ISceneManager.PreReboot` → Launcher シーンを Single でロード → `OnLaunch` → 遷移 → Launcher シーンをアンロード |
+| `Reboot()` | 遷移の完了を待つ → 表示中のシーンの `SaveSceneState` → `OnPreReboot` → 読み込まれているシーンの `OnLeave` と `OnUnload` → Launcher シーンを Single でロード → `OnLaunch` → 遷移 → Launcher シーンをアンロード |
 
 ```csharp
 builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
@@ -324,7 +339,12 @@ await applicationLauncher.Reboot();               // タイトルへ戻る、遷
 - `OnFirstLaunch` は一度成功するまで、`Reboot` のたびに再実行されます。
 - 再起動中の `Reboot()` は実行中の再起動に合流します。`Launch()` 実行中の `Reboot()` と、二度目の `Launch()` は `InvalidOperationException` です。
 - `Reboot()` はシーン遷移の完了を待つため、`OnEnter` などシーン遷移の処理の中から await しないでください（`Forget()` で呼びます）。
+- `Reboot()` を呼んでから Launcher シーンを読み込むまでの間は、入力が止まり、新しい遷移は断られます。`OnPreReboot` の中でも遷移はできません。そこで操作を待つダイアログは、`IsSystem` を `true` にしてください。
+- 入場が終わっていないシーンは保存しません。`OnEnter` が呼ばれたシーンには、`OnEnter` が失敗していても `OnLeave` を呼びます。
+- 保存や離脱の途中でシーンが例外を投げても、ログに出して再起動を続けます。`OnLeave` と `OnUnload` を待つのは、合わせて 5 秒までです。`SaveSceneState` には上限がないので、通信をするときは自分で時間の上限を付けてください。
+- `OnPreReboot` が例外を投げると、再起動はそこで終わり、表示中のシーンはそのまま残ります。`Reboot()` に渡した `CancellationToken` で止められるのも、`OnPreReboot` が終わるまでです。その後は無視します。
 - `ISceneManager.PreReboot()` はシーン遷移中に呼ぶと `InvalidOperationException` になります。
+- `ISceneManager`・`IMainSceneManager`・`IModuleSceneManager`・`ISceneTransitionController` を独自に実装している場合は、`BeginReboot`・`GetLoadedScenes`・`BlockInput`・`UnblockInput` も実装してください。既定の実装のままでは、再起動で `OnLeave` と `OnUnload` が呼ばれず、入力も新しい遷移も止まりません。
 
 詳しくは [セットアップガイド Step 5](./setup/step5.md) を参照してください。
 
@@ -421,7 +441,7 @@ await screenStackModule.ClearAll();
 - **生成の失敗:** アセットを読み込めなかった場合など、ファクトリーが例外を投げると、新しいスクリーンは開きません。開いているスクリーンはそのまま残り、例外は呼び出し元に届きます。
 - **スクリーンの中の例外:** スクリーンのメソッドが例外を投げると、状態が分からなくなるため、すべてのスクリーンを取り除きます。他のシーンの保存も捨てられます。例外は呼び出し元に届きます。
 - **取り消し:** 開き終わる前のスクリーンが `OperationCanceledException` を投げると、そのスクリーンだけを取り除き、下のスクリーンは開いたまま残ります。この例外は `Open` の呼び出し元に届きます。閉じる途中の取り消しでは何も止まらず、スクリーンは閉じます。
-- **スコープの終わり:** アプリ（エディターでは Play Mode）が終わるか、モジュールのシーンがアンロードされると、`CreateScreenStackInstance` に渡された `CancellationToken` が取り消されます。終わっていない呼び出しは、すべて `OperationCanceledException` を投げます。
+- **スコープの終わり:** アプリ（エディターでは Play Mode）が終わるか、モジュールのシーンがアンロードされると、`CreateScreenStackInstance` に渡された `CancellationToken` が取り消されます。終わっていない呼び出しは、すべて `OperationCanceledException` を投げます。再起動のときも同じです。
 
 `OnEnter` や `OnLeave` など、スクリーンのメソッドの中で呼び出しを `await` しないでください。呼び出しは今の操作が終わるのを待ち、今の操作は呼び出しが終わるのを待つため、どちらも終わりません。そこでは `Forget()` を使います。`TransitionScene` と `BackScene` も途中でスクリーンを閉じるため、同じように `await` しないでください。ボタンが押されたときの処理は操作の途中ではないので、どれも `await` できます。
 
@@ -470,6 +490,7 @@ public class SampleDialogData : IScreenStackData
 
 - **Forward 遷移（前進）**: 現在のスタックを `Suspend`（保存）してから離脱
 - **Back 遷移（戻る）**: 現在のスタックを保存せずに閉じ、入場時に保存されたスタックを `Resume`（復元）
+- **再起動**: 開いているスクリーンの `OnLeave` を呼び、アニメーションなしですべて閉じる。保存されたスタックも捨てる
 
 これにより「ダイアログを開いたまま別シーンへ遷移し、戻ってきたらダイアログが復元されている」という動作を実現できます。キューに残っているデータも一緒に保存され、戻った時には開いた状態になります。
 

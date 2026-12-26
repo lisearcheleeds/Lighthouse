@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lighthouse.Scene;
+using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
 using NUnit.Framework;
 using UnityEngine;
@@ -37,7 +38,7 @@ namespace Lighthouse.Tests.EditMode
             { IdD, Array.Empty<ModuleSceneId>() }
         });
 
-        static ISceneManager CreateManager(ISceneTransitionController controller)
+        static ISceneManager CreateManager(ISceneTransitionController controller, IMainSceneManager mainSceneManager = null, IModuleSceneManager moduleSceneManager = null)
         {
             var provider = new StubSceneGroupProvider(new Dictionary<MainSceneId, SceneGroup>
             {
@@ -46,7 +47,7 @@ namespace Lighthouse.Tests.EditMode
                 { IdC, GroupC },
                 { IdD, GroupD }
             });
-            return (ISceneManager)new SceneManager(controller, new StubMainSceneManager(), new StubModuleSceneManager(), provider);
+            return (ISceneManager)new SceneManager(controller, mainSceneManager ?? new StubMainSceneManager(), moduleSceneManager ?? new StubModuleSceneManager(), provider);
         }
 
         [UnityTest]
@@ -183,7 +184,7 @@ namespace Lighthouse.Tests.EditMode
             {
                 await manager.TransitionScene(new TestTransitionData(IdC), TransitionType.Auto, IdD);
             }
-            catch (InvalidOperationException)
+            catch (LHSceneTransitionRefusedException)
             {
                 thrown = true;
             }
@@ -212,7 +213,7 @@ namespace Lighthouse.Tests.EditMode
             {
                 await manager.TransitionScene(new TestTransitionData(IdC), TransitionType.Auto, IdC);
             }
-            catch (InvalidOperationException)
+            catch (LHSceneTransitionRefusedException)
             {
                 thrown = true;
             }
@@ -225,12 +226,17 @@ namespace Lighthouse.Tests.EditMode
         public IEnumerator PreReboot_ClearsStack_SubsequentBackDoesNothing() => UniTask.ToCoroutine(async () =>
         {
             var controller = new StubSceneTransitionController();
-            var manager = CreateManager(controller);
+            var mainSceneManager = new StubMainSceneManager();
+            var moduleSceneManager = new StubModuleSceneManager();
+            var manager = CreateManager(controller, mainSceneManager, moduleSceneManager);
 
             await manager.TransitionScene(new TestTransitionData(IdA));
             await manager.TransitionScene(new TestTransitionData(IdB));
             await manager.PreReboot();
             controller.Reset();
+
+            Assert.AreEqual(1, mainSceneManager.PreRebootCount);
+            Assert.AreEqual(1, moduleSceneManager.PreRebootCount);
 
             await manager.BackScene(TransitionType.Auto);
 
@@ -393,7 +399,7 @@ namespace Lighthouse.Tests.EditMode
             {
                 await manager.TransitionScene(new TestTransitionData(IdB));
             }
-            catch (InvalidOperationException)
+            catch (LHSceneTransitionRefusedException)
             {
                 thrown = true;
             }
@@ -419,7 +425,7 @@ namespace Lighthouse.Tests.EditMode
             {
                 await manager.BackScene(TransitionType.Auto);
             }
-            catch (InvalidOperationException)
+            catch (LHSceneTransitionRefusedException)
             {
                 thrown = true;
             }
@@ -432,7 +438,7 @@ namespace Lighthouse.Tests.EditMode
         });
 
         [UnityTest]
-        public IEnumerator TransitionScene_CanTransitionFalse_SkipsWithoutException() => UniTask.ToCoroutine(async () =>
+        public IEnumerator TransitionScene_CanTransitionFalse_SkipsWithoutException([Values] bool isCurrentScene) => UniTask.ToCoroutine(async () =>
         {
             var controller = new StubSceneTransitionController();
             var manager = CreateManager(controller);
@@ -441,7 +447,7 @@ namespace Lighthouse.Tests.EditMode
             controller.Reset();
 
             // The data decides not to be a destination: skipped by design, not an error.
-            await manager.TransitionScene(new TestTransitionData(IdB, canTransition: false));
+            await manager.TransitionScene(new TestTransitionData(isCurrentScene ? IdA : IdB, canTransition: false));
 
             Assert.AreEqual(0, controller.CallCount);
             Assert.AreEqual(IdA, manager.CurrentMainSceneId);
@@ -478,7 +484,7 @@ namespace Lighthouse.Tests.EditMode
             {
                 await manager.TransitionScene(new TestTransitionData(IdA));
             }
-            catch (InvalidOperationException)
+            catch (LHSceneTransitionRefusedException)
             {
                 thrown = true;
             }
@@ -553,7 +559,7 @@ namespace Lighthouse.Tests.EditMode
             {
                 await manager.TransitionScene(new TestTransitionData(IdB));
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException e) when (e is not LHSceneTransitionRefusedException)
             {
                 thrown = true;
             }
@@ -770,7 +776,187 @@ namespace Lighthouse.Tests.EditMode
             Assert.AreEqual(0, observer.Notifications.Count);
         });
 
-        // ---- stubs ----
+        [UnityTest]
+        public IEnumerator ObserverThatThrows_StopsNeitherTheTransitionNorTheOthers() => UniTask.ToCoroutine(async () =>
+        {
+            var manager = CreateManager(new StubSceneTransitionController());
+            var observer = new RecordingHistoryObserver();
+            ((ISceneHistory)manager).AddObserver(new ThrowingHistoryObserver());
+            ((ISceneHistory)manager).AddObserver(observer);
+            LogAssert.Expect(LogType.Error, new Regex("(?s)ThrowingHistoryObserver.*test failure"));
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+
+            await manager.BackScene(TransitionType.Auto);
+
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+            Assert.AreEqual(1, observer.Notifications.Count);
+        });
+
+        // ---- reboot ----
+
+        [UnityTest]
+        public IEnumerator BeginReboot_RefusesRequestsUntilEveryHandleIsDisposed() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new RebootStubController();
+            var manager = CreateManager(controller);
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+
+            var first = manager.BeginReboot();
+            var second = manager.BeginReboot();
+            first.Dispose();
+            first.Dispose();
+
+            await AssertRefused(() => manager.TransitionScene(new TestTransitionData(IdC)));
+            await AssertRefused(() => manager.BackScene(TransitionType.Auto));
+            CollectionAssert.AreEqual(new[] { "BlockInput" }, controller.InputCalls);
+
+            second.Dispose();
+
+            CollectionAssert.AreEqual(new[] { "BlockInput", "UnblockInput" }, controller.InputCalls);
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator PreReboot_RefusesRequestsWhileItRuns() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new RebootStubController();
+            var manager = CreateManager(controller);
+            await manager.TransitionScene(new TestTransitionData(IdA));
+
+            await manager.PreReboot(() => AssertRefused(() => manager.TransitionScene(new TestTransitionData(IdB))));
+
+            CollectionAssert.AreEqual(new[] { "BlockInput", "UnblockInput" }, controller.InputCalls);
+            await manager.TransitionScene(new TestTransitionData(IdB));
+            Assert.AreEqual(IdB, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator PreReboot_BeforeLeaveFails_ChangesNothing([Values] bool isOnAnotherThread) => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new RebootStubController();
+            var mainSceneManager = new StubMainSceneManager();
+            var manager = CreateManager(controller, mainSceneManager);
+            var observer = new RecordingHistoryObserver();
+            ((ISceneHistory)manager).AddObserver(observer);
+            await manager.TransitionScene(new TestTransitionData(IdA));
+            await manager.TransitionScene(new TestTransitionData(IdB));
+
+            var message = string.Empty;
+            try
+            {
+                await manager.PreReboot(async () =>
+                {
+                    if (isOnAnotherThread)
+                    {
+                        await UniTask.Yield();
+                        await UniTask.SwitchToThreadPool();
+                    }
+
+                    throw new InvalidOperationException("test failure");
+                });
+            }
+            catch (InvalidOperationException e)
+            {
+                message = e.Message;
+            }
+
+            Assert.AreEqual("test failure", message);
+            Assert.IsTrue(controller.IsUnblockedOnMainThread);
+            Assert.AreEqual(0, mainSceneManager.PreRebootCount);
+            Assert.AreEqual(0, observer.Notifications.Count);
+            CollectionAssert.AreEqual(new[] { "BlockInput", "UnblockInput" }, controller.InputCalls);
+            await manager.BackScene(TransitionType.Auto);
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
+        public IEnumerator PreReboot_ScenesGetAContext_WhateverTheControllerDoes([Values("HasOne", "HasNone", "Fails")] string controllerCase) => UniTask.ToCoroutine(async () =>
+        {
+            var gameObject = new GameObject();
+            try
+            {
+                var scene = gameObject.AddComponent<TestMainScene>();
+                var controller = new RebootStubController();
+                var manager = CreateManager(controller, new StubMainSceneManager { LoadedScenes = new MainSceneBase[] { scene } });
+                await manager.TransitionScene(new TestTransitionData(IdA));
+                await scene.Enter(null, CancellationToken.None);
+                var expected = new SceneTransitionContext(null, default, default, null, null, null, null, null, null);
+                switch (controllerCase)
+                {
+                    case "HasOne":
+                        controller.CreateContext = _ => expected;
+                        break;
+                    case "Fails":
+                        controller.CreateContext = _ => throw new InvalidOperationException("test failure");
+                        LogAssert.Expect(LogType.Error, new Regex("test failure"));
+                        break;
+                }
+
+                await manager.PreReboot();
+
+                var context = scene.LeaveContext;
+                if (controllerCase == "HasOne")
+                {
+                    Assert.AreSame(expected, context);
+                    return;
+                }
+
+                Assert.IsNull(context.TransitionData.MainSceneId);
+                Assert.AreEqual(TransitionDirectionType.Back, context.TransitionDirectionType);
+                Assert.AreEqual(TransitionType.Exclusive, context.TransitionType);
+                Assert.IsNotNull(context.CurrentHistoryEntryId);
+                Assert.IsNull(context.NextHistoryEntryId);
+                Assert.IsNotNull(context.MainSceneManager);
+                Assert.IsNotNull(context.ModuleSceneManager);
+                Assert.AreEqual(IdA, context.SceneTransitionDiff.CurrentMainSceneId);
+                Assert.IsNull(context.SceneTransitionDiff.NextMainSceneId);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(gameObject);
+            }
+        });
+
+        [UnityTest]
+        public IEnumerator PreReboot_AfterDispose_IsCancelled() => UniTask.ToCoroutine(async () =>
+        {
+            var mainSceneManager = new StubMainSceneManager();
+            var manager = CreateManager(new StubSceneTransitionController(), mainSceneManager);
+            ((IDisposable)manager).Dispose();
+
+            var cancelled = false;
+            try
+            {
+                await manager.PreReboot();
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled = true;
+            }
+
+            Assert.IsTrue(cancelled);
+            Assert.AreEqual(0, mainSceneManager.PreRebootCount);
+        });
+
+        static async UniTask AssertRefused(Func<UniTask> request)
+        {
+            var refused = false;
+            try
+            {
+                await request();
+            }
+            catch (LHSceneTransitionRefusedException)
+            {
+                refused = true;
+            }
+
+            Assert.IsTrue(refused);
+        }
+
+        // ---- scene groups ----
 
         [UnityTest]
         public IEnumerator TransitionScene_SceneWithoutAGroup_ThrowsWithTheCause() => UniTask.ToCoroutine(async () =>
@@ -802,6 +988,54 @@ namespace Lighthouse.Tests.EditMode
                 Assert.IsFalse(manager.IsTransition);
             }
         });
+
+        // ---- stubs ----
+
+        class RebootStubController : ISceneTransitionController
+        {
+            public List<string> InputCalls { get; } = new();
+            public bool IsUnblockedOnMainThread { get; private set; }
+            public Func<SceneTransitionDiff, ISceneTransitionContext> CreateContext { get; set; } = _ => null;
+
+            public UniTask StartTransitionSequence(
+                TransitionDataBase transitionData,
+                SceneTransitionDiff sceneTransitionDiff,
+                SceneHistoryEntryId currentHistoryEntryId,
+                SceneHistoryEntryId nextHistoryEntryId,
+                TransitionDirectionType transitionDirectionType,
+                TransitionType transitionType,
+                CancellationToken cancelToken) => UniTask.CompletedTask;
+
+            public ISceneTransitionContext CreateRebootContext(SceneTransitionDiff sceneTransitionDiff, SceneHistoryEntryId currentHistoryEntryId) => CreateContext(sceneTransitionDiff);
+            public void BlockInput() => InputCalls.Add(nameof(BlockInput));
+
+            public void UnblockInput()
+            {
+                InputCalls.Add(nameof(UnblockInput));
+                IsUnblockedOnMainThread = PlayerLoopHelper.IsMainThread;
+            }
+        }
+
+        class TestMainScene : MainSceneBase
+        {
+            public ISceneTransitionContext LeaveContext { get; private set; }
+
+            public override MainSceneId MainSceneId => IdA;
+
+            protected override UniTask OnLeave(ISceneTransitionContext context, CancellationToken cancelToken)
+            {
+                LeaveContext = context;
+                return UniTask.CompletedTask;
+            }
+        }
+
+        class ThrowingHistoryObserver : ISceneHistoryObserver
+        {
+            public void OnHistoryEntriesRemoved(IReadOnlyList<SceneHistoryEntryId> removedEntryIds)
+            {
+                throw new InvalidOperationException("test failure");
+            }
+        }
 
         class StubSceneTransitionController : ISceneTransitionController
         {
@@ -844,6 +1078,10 @@ namespace Lighthouse.Tests.EditMode
 
         class StubMainSceneManager : IMainSceneManager
         {
+            public int PreRebootCount { get; private set; }
+            public IReadOnlyList<MainSceneBase> LoadedScenes { get; set; } = Array.Empty<MainSceneBase>();
+
+            public IReadOnlyList<MainSceneBase> GetLoadedScenes() => LoadedScenes;
             public void SetEnqueueParentLifetimeScope(Func<IDisposable> e) { }
             public UniTask Load(ISceneTransitionContext c) => UniTask.CompletedTask;
             public UniTask Unload(ISceneTransitionContext c) => UniTask.CompletedTask;
@@ -856,11 +1094,19 @@ namespace Lighthouse.Tests.EditMode
             public ISceneCamera[] GetSceneCameraList(SceneTransitionDiff d) => Array.Empty<ISceneCamera>();
             public void InitializeCanvas(ISceneTransitionContext c) { }
             public void OnSceneTransitionFinished(ISceneTransitionContext c) { }
-            public UniTask PreReboot() => UniTask.CompletedTask;
+
+            public UniTask PreReboot()
+            {
+                PreRebootCount++;
+                return UniTask.CompletedTask;
+            }
         }
 
+        // Without the members that are new in 1.2.0, like one that a product has written for 1.1.0.
         class StubModuleSceneManager : IModuleSceneManager
         {
+            public int PreRebootCount { get; private set; }
+
             public void SetEnqueueParentLifetimeScope(Func<IDisposable> e) { }
             public UniTask Load(ISceneTransitionContext c) => UniTask.CompletedTask;
             public UniTask Unload(ISceneTransitionContext c) => UniTask.CompletedTask;
@@ -872,7 +1118,12 @@ namespace Lighthouse.Tests.EditMode
             public ISceneCamera[] GetSceneCameraList(ModuleSceneId[] ids) => Array.Empty<ISceneCamera>();
             public void InitializeCanvas(ISceneTransitionContext c) { }
             public void OnSceneTransitionFinished(ISceneTransitionContext c) { }
-            public UniTask PreReboot() => UniTask.CompletedTask;
+
+            public UniTask PreReboot()
+            {
+                PreRebootCount++;
+                return UniTask.CompletedTask;
+            }
         }
 
         class TestTransitionData : TransitionDataBase

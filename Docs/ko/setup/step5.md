@@ -32,17 +32,18 @@ Lighthouse는 **Build Settings의 index 0 씬을 Launcher 씬으로 취급합니
 ```
 Launch()                                   Reboot()
   ├── OnFirstLaunch()  * 최초 1회만          ├── 실행 중인 씬 전환이 끝나기를 기다린다
-  ├── OnLaunch()                             ├── OnPreReboot()
-  ├── 첫 번째 씬으로 전환                    ├── ISceneManager.PreReboot()
-  │     (GetEntryTransitionData)             ├── Launcher 씬을 Single로 로드
-  └── Launcher 씬을 언로드                   ├── OnFirstLaunch()  * 아직 성공한 적이 없는 경우에만
+  ├── OnLaunch()                             ├── 화면에 있는 씬의 SaveSceneState()
+  ├── 첫 번째 씬으로 전환                    ├── OnPreReboot()
+  │     (GetEntryTransitionData)             ├── 씬의 OnLeave()와 OnUnload()
+  └── Launcher 씬을 언로드                   ├── Launcher 씬을 Single로 로드
+                                             ├── OnFirstLaunch()  * 아직 성공한 적이 없는 경우에만
                                              ├── OnLaunch()
                                              ├── 첫 번째 씬으로 전환
                                              └── Launcher 씬을 언로드
 ```
 
 - `Launch()` / `Reboot()`는 첫 번째 씬으로의 전환과 Launcher 씬 언로드가 **끝난 후에** 완료됩니다.
-- 각 처리의 예외는 그대로 호출자에게 전달됩니다. 자동 재시도는 하지 않습니다.
+- `IApplicationLaunchProcess`의 각 처리와 첫 번째 전환의 예외는 그대로 호출자에게 전달됩니다. 자동 재시도는 하지 않습니다.
 - `Reboot()`에서는 Root / Product의 LifetimeScope를 다시 만들지 않습니다(`DontDestroyOnLoad` 상태로 남습니다).
 
 `IApplicationLaunchProcess`에는 다음 메서드가 있습니다:
@@ -100,7 +101,7 @@ try
 {
     await sceneManager.TransitionScene(new HomeScene.HomeTransitionData());
 }
-catch (Exception e) when (e is not OperationCanceledException)
+catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))
 {
     // 전환 중 예외가 발생한 후에는 씬과 데이터의 정합성이 보장되지 않으므로 재시작합니다
     await applicationLauncher.Reboot();
@@ -108,8 +109,13 @@ catch (Exception e) when (e is not OperationCanceledException)
 ```
 
 - 전환 도중에 앱(에디터에서는 Play Mode)이 끝나면 전환은 `OperationCanceledException`을 던집니다. 이는 실패가 아니므로 위의 예처럼 재시작 대상에서 제외하세요.
+- 다른 전환이나 재시작이 실행 중일 때처럼 시작할 수 없는 요청은 `LHSceneTransitionRefusedException`으로 거부됩니다([목록](../readme.md#거부된-요청)). 아무것도 바뀌지 않았으므로 이것도 제외하세요.
 - 씬 전환 중에 호출된 경우에는 전환이 끝나기를 기다린 후 재시작합니다. 따라서 `OnEnter` 등 씬 전환 처리 안에서 `Reboot()`를 **await하지 마세요** (전환이 끝나지 않아 계속 기다리게 됩니다). 그곳에서 호출할 때는 `Reboot().Forget()`으로 호출합니다.
 - 재시작 중에 `Reboot()`를 다시 호출하면 실행 중인 재시작의 완료를 함께 기다립니다. 재시작이 중복으로 실행되지 않습니다.
+- `Reboot()`를 호출한 때부터 Launcher 씬이 로드될 때까지 입력이 막히고 새 전환은 거부됩니다.
+- 씬의 정리는 `OnLeave`와 `OnUnload`에 작성합니다. 재시작 전에도 전환할 때와 똑같이 호출됩니다. 통신 연결 해제는 씬의 저장이 끝난 뒤에 호출되는 `OnPreReboot`에서 합니다.
+- 저장이나 이탈 도중에 씬이 예외를 던져도 로그를 남기고 재시작을 계속합니다. `OnLeave`와 `OnUnload`는 합쳐서 최대 5초까지 기다립니다.
+- `Reboot()`에 전달한 `CancellationToken`은 `OnPreReboot`가 끝날 때까지 유효합니다. 그 뒤에는 무시되므로 씬의 `destroyCancellationToken`을 전달해도 재시작은 도중에 멈추지 않습니다.
 - `Launch()` 실행 중에 `Reboot()`를 호출하면 `InvalidOperationException`이 발생합니다. `Launch()`가 예외로 끝난 후라면 `Reboot()`를 호출할 수 있습니다.
 - `Launch()`를 두 번 호출하면 `InvalidOperationException`이 발생합니다.
 - `ISceneManager.PreReboot()`를 직접 호출할 필요는 없습니다. 씬 전환 중에 호출하면 `InvalidOperationException`이 발생합니다.

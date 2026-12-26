@@ -15,7 +15,7 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
 {
     /// <summary>
     /// Every command gets its result, and the stack stays in order: when a call is wrong, when a screen stack fails or cancels,
-    /// and when the manager is disposed.
+    /// and when the manager is shut down or disposed.
     /// </summary>
     public class ScreenStackManagerCommandTest
     {
@@ -30,7 +30,9 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
 
         // All calls in their order, and what a step does instead of ending at once.
         static readonly List<string> Calls = new();
+        static readonly List<string> CallsOnAnotherThread = new();
         static readonly Dictionary<string, Func<UniTask>> Steps = new();
+        static Func<UniTask> everyOtherStep;
 
         readonly Data a = new("A");
         readonly Data b = new("B");
@@ -43,7 +45,9 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
         public void SetUp()
         {
             Calls.Clear();
+            CallsOnAnotherThread.Clear();
             Steps.Clear();
+            everyOtherStep = () => UniTask.CompletedTask;
             inspectable = new InspectableManager();
             inspectable.Construct(new CanvasController(), new EntityFactory(), new BackgroundInputBlocker(), new InputBlocker(), new SceneHistory());
             manager = inspectable;
@@ -485,6 +489,204 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
             CollectionAssert.AreEqual(new[] { "Input.Block", "A.Create", "Input.UnBlock", "A.Dispose" }, Calls);
         });
 
+        [UnityTest]
+        public IEnumerator Shutdown_LeavesAndRemovesAllWithoutAnimations() => UniTask.ToCoroutine(async () =>
+        {
+            await manager.Open(c);
+            await manager.Suspend(Visit);
+            await manager.Enqueue(c);
+            await manager.Open(a);
+            await manager.Open(b);
+            Calls.Clear();
+
+            await manager.Shutdown();
+
+            CollectionAssert.AreEqual(new[] { "B.OnLeave", "A.Dispose", "B.Dispose", "Background.UnBlock" }, Calls);
+            AssertOpen();
+        });
+
+        [UnityTest]
+        public IEnumerator Shutdown_DoesNotWaitForTheCommandThatIsRunning(
+            [Values("B.Create", "B.OnInitialize", "A.PlayOutAnimation", "A.OnLeave", "B.OnEnter", "B.PlayInAnimation", "C.PlayOutAnimation")] string step) => UniTask.ToCoroutine(async () =>
+        {
+            await manager.Open(a);
+            Steps[step] = () => UniTask.Never(CancellationToken.None);
+            var commands = step[0] == 'C'
+                ? new[] { manager.Open(c), manager.ClearAll(), manager.Open(b) }
+                : new[] { manager.Open(b), manager.Close(), manager.Open(c) };
+            await UniTask.WaitUntil(() => Calls.Contains(step)).Timeout(TimeSpan.FromSeconds(5));
+
+            Assert.IsNull(await GetException(manager.Shutdown()));
+
+            for (var i = step[0] == 'C' ? 1 : 0; i < commands.Length; i++)
+            {
+                Assert.IsInstanceOf<OperationCanceledException>(await GetException(commands[i]));
+            }
+
+            AssertOpen();
+            foreach (var name in new[] { "A", "B", "C" }.Where(name => 0 < Count($"{name}.ResetInAnimation")))
+            {
+                AssertLeftAndDisposed(name);
+            }
+
+            Assert.AreEqual(Count("Input.Block"), Count("Input.UnBlock"));
+        });
+
+        [UnityTest]
+        public IEnumerator Shutdown_GoesOnAfterAFailure() => UniTask.ToCoroutine(async () =>
+        {
+            await manager.Open(a);
+            Steps["A.OnLeave"] = Throw;
+            LogAssert.Expect(LogType.Error, new Regex(Message));
+
+            Assert.IsNull(await GetException(manager.Shutdown()));
+
+            AssertOpen();
+            AssertLeftAndDisposed("A");
+        });
+
+        [UnityTest]
+        public IEnumerator Shutdown_CalledAgain_LeavesOnlyOnce() => UniTask.ToCoroutine(async () =>
+        {
+            await manager.Open(a);
+            Steps["A.OnLeave"] = () => UniTask.DelayFrame(3);
+
+            await UniTask.WhenAll(manager.Shutdown(), manager.Shutdown());
+
+            AssertLeftAndDisposed("A");
+        });
+
+        [UnityTest]
+        public IEnumerator Shutdown_FollowedBySetupAtOnce_HasEndedAllCommands() => UniTask.ToCoroutine(async () =>
+        {
+            await manager.Open(a);
+            var closing = manager.Close();
+            var opening = manager.Open(b);
+            Assert.AreEqual("A.Dispose", Calls.Last(), "Close has to wait for the next frame here.");
+
+            await manager.Shutdown();
+            manager.Setup();
+            Calls.Clear();
+
+            Assert.IsInstanceOf<OperationCanceledException>(await GetException(closing));
+            Assert.IsInstanceOf<OperationCanceledException>(await GetException(opening));
+            CollectionAssert.IsEmpty(Calls);
+            AssertOpen();
+        });
+
+        // A reboot waits only a few seconds for an OnLeave.
+        [UnityTest]
+        public IEnumerator Shutdown_WhoseOnLeaveEndsLate_LeavesTheNextDialogsAlone() => UniTask.ToCoroutine(async () =>
+        {
+            var leaving = new UniTaskCompletionSource();
+            await manager.Open(a);
+            Steps["A.OnLeave"] = () => leaving.Task;
+            var shutdown = manager.Shutdown();
+
+            manager.Setup();
+            AssertOpen();
+            await manager.Open(b);
+            Calls.Clear();
+            leaving.TrySetResult();
+            await shutdown;
+
+            CollectionAssert.IsEmpty(Calls);
+            AssertOpen("B");
+        });
+
+        [UnityTest]
+        public IEnumerator Shutdown_WhoseOnLeaveEndsAfterDispose_DoesNothingMore() => UniTask.ToCoroutine(async () =>
+        {
+            var leaving = new UniTaskCompletionSource();
+            await manager.Open(a);
+            Steps["A.OnLeave"] = () => leaving.Task;
+            var shutdown = manager.Shutdown();
+
+            ((IDisposable)inspectable).Dispose();
+            Calls.Clear();
+            leaving.TrySetResult();
+            await shutdown;
+
+            CollectionAssert.IsEmpty(Calls);
+            Assert.IsInstanceOf<OperationCanceledException>(await GetException(manager.Open(b)));
+        });
+
+        [UnityTest]
+        public IEnumerator Shutdown_ForgetsTheActionBeforeTheNextCommand() => UniTask.ToCoroutine(async () =>
+        {
+            var isCalled = false;
+            manager.RunBeforeNextCommand(() => isCalled = true);
+
+            await manager.Shutdown();
+            Assert.IsInstanceOf<OperationCanceledException>(await GetException(manager.Open(a)));
+
+            Assert.IsFalse(isCalled);
+        });
+
+        // The manager can be in a scope that outlives the module scene.
+        [UnityTest]
+        public IEnumerator Shutdown_RefusesCommandsUntilTheNextSetup([Values] bool isSetupByCommand) => UniTask.ToCoroutine(async () =>
+        {
+            await manager.Open(a);
+            await manager.Shutdown();
+            Assert.IsInstanceOf<OperationCanceledException>(await GetException(manager.Open(b)));
+
+            if (isSetupByCommand)
+            {
+                manager.RunBeforeNextCommand(manager.Setup);
+            }
+            else
+            {
+                manager.Setup();
+            }
+
+            await manager.Open(b);
+            AssertOpen("B");
+            await manager.Shutdown();
+            AssertOpen();
+        });
+
+        [UnityTest]
+        public IEnumerator Shutdown_WhileTheFactoryCreates_RemovesWhatItStillCreates([Values] bool isSetupAgain) => UniTask.ToCoroutine(async () =>
+        {
+            var loading = new UniTaskCompletionSource();
+            Steps["A.Create"] = () => loading.Task;
+            var open = manager.Open(a);
+
+            await manager.Shutdown();
+            if (isSetupAgain)
+            {
+                manager.Setup();
+            }
+
+            loading.TrySetResult();
+
+            Assert.IsInstanceOf<OperationCanceledException>(await GetException(open));
+            Assert.AreEqual("A.Dispose", Calls.Last());
+            AssertOpen();
+        });
+
+        [UnityTest]
+        public IEnumerator StepsThatEndOnAnotherThread_AreFollowedByTheMainThread() => UniTask.ToCoroutine(async () =>
+        {
+            everyOtherStep = async () =>
+            {
+                // Not at once, or the caller goes on without a wait.
+                await UniTask.Yield();
+                await UniTask.SwitchToThreadPool();
+            };
+
+            Assert.IsNull(await GetException(manager.Open(a)));
+            Assert.IsNull(await GetException(manager.Open(b)));
+            Assert.IsNull(await GetException(manager.Close()));
+            Assert.IsNull(await GetException(manager.Suspend(Visit)));
+            Assert.IsNull(await GetException(manager.Resume(Visit, true)));
+            AssertOpen("A");
+            Assert.IsNull(await GetException(manager.Shutdown()));
+
+            CollectionAssert.IsEmpty(CallsOnAnotherThread);
+        });
+
         // A command that never ends fails the test instead of holding it.
         static async UniTask<Exception> GetException(UniTask task)
         {
@@ -551,8 +753,13 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
 
         static UniTask Record(string call)
         {
+            if (!PlayerLoopHelper.IsMainThread)
+            {
+                CallsOnAnotherThread.Add(call);
+            }
+
             Calls.Add(call);
-            return Steps.TryGetValue(call, out var step) ? step() : UniTask.CompletedTask;
+            return Steps.TryGetValue(call, out var step) ? step() : everyOtherStep();
         }
 
         class InspectableManager : ScreenStackManager

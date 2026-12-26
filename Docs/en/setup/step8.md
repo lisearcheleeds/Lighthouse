@@ -239,7 +239,7 @@ namespace YourProduct.Core
 
         UniTask IApplicationLaunchProcess.OnPreReboot(CancellationToken cancellationToken)
         {
-            // cleanup before rebooting (disconnecting from the server, discarding game state, etc.)
+            // cleanup before rebooting (disconnecting from the server, discarding game state, etc.); called after the scene on screen has been saved
             return UniTask.CompletedTask;
         }
 
@@ -479,7 +479,7 @@ With Animation, you can animate a part of a scene when it appears and disappears
 
 ### 8-8. SaveSceneState and Transition Redirect
 
-`MainSceneBase` provides a `SaveSceneState` override point. It is called before leaving the scene (in `SaveCurrentSceneStatePhase`) and is the place to persist domain state or communicate with a server.
+`MainSceneBase` provides a `SaveSceneState` override point. It is called before leaving the scene (in `SaveCurrentSceneStatePhase`) and is the place to persist domain state or communicate with a server. It is also called before a reboot. Both wait until it has ended, so set a time limit when you communicate with a server.
 
 ```csharp
 public override async UniTask SaveSceneState(CancellationToken cancelToken)

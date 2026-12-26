@@ -13,6 +13,7 @@
   - [씬 인터셉트](#씬-인터셉트)
   - [뒤로 가기 내비게이션](#뒤로-가기-내비게이션)
   - [현재 메인 씬](#현재-메인-씬)
+  - [거부된 요청](#거부된-요청)
   - [취소된 전환](#취소된-전환)
   - [실행과 재시작](#실행과-재시작)
   - [SceneCameraManager](#scenecameramanager)
@@ -172,8 +173,8 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 | `OnEnter(context, ct)` | 진입 시 | 매번 호출됨. TransitionData는 여기서 수신 |
 | `InAnimation(context)` | 진입 애니메이션 재생 시 | `OnBeginInAnimation` / `OnCompleteInAnimation`도 있음 |
 | `OutAnimation(context)` | 이탈 애니메이션 재생 시 | `OnBeginOutAnimation` / `OnCompleteOutAnimation`도 있음 |
-| `OnLeave(context, ct)` | 이탈 시 | |
-| `OnUnload()` | 씬 그룹 언로드 시 | |
+| `OnLeave(context, ct)` | 이탈 시 | 재시작 전에도 호출됨. 이때 `context.SceneTransitionDiff.NextMainSceneId`는 `null` |
+| `OnUnload()` | 씬 그룹 언로드 시 | 재시작 전에도 호출됨 |
 | `OnSceneTransitionFinished(diff)` | 전환이 완전히 완료된 후 | |
 | `ResetInAnimation(context)` | 로드 페이즈 후와 `OnEnter` 후 | InAnimation의 초기 상태로 설정. 모든 전환에서 호출됨 |
 
@@ -191,7 +192,7 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 | `Exclusive` | OutAnimation → 이전 씬 이탈 → 씬 로드/언로드 → 새 씬 진입 → InAnimation 순서로 실행 |
 | `Cross` | 이전 씬과 새 씬을 병렬로 교체. 크로스페이드 애니메이션을 사용할 때 활용 |
 
-현재 메인 씬과 같은 `MainSceneId`로의 전환은 `InvalidOperationException`이 발생하며 전환이 시작되지 않습니다. 같은 그룹 내 전환으로 처리되어 씬이 다시 만들어지지 않고 비활성화된 채로 끝나기 때문입니다. 인터셉트의 리다이렉트 대상이 현재 씬인 경우도 마찬가지입니다. `BackScene`은 현재 씬을 돌아갈 대상으로 고르지 않습니다.
+현재 메인 씬과 같은 `MainSceneId`로의 전환은 `LHSceneTransitionRefusedException`으로 거부되며 시작되지 않습니다. 같은 그룹 내 전환으로 처리되어 씬이 다시 만들어지지 않고 비활성화된 채로 끝나기 때문입니다. 인터셉트의 리다이렉트 대상이 현재 씬인 경우에는 `InvalidOperationException`이 발생합니다. `BackScene`은 현재 씬을 돌아갈 대상으로 고르지 않습니다.
 
 ---
 
@@ -255,7 +256,7 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 - `CanTransition = false` 또는 `CanBackTransition = false`인 항목은 건너뜁니다
 - 현재 씬과 같은 `MainSceneId`인 항목도 돌아갈 대상으로 삼지 않습니다
 - 돌아갈 대상을 찾지 못하면 아무것도 하지 않으며 스택도 바뀌지 않습니다(예: A → B(`CanBackTransition = false`) → A로 진행한 뒤의 Back)
-- 전환 중(`IsTransition`이 `true`)에 `TransitionScene` / `BackScene`을 호출하면 요청을 조용히 버리지 않고 `InvalidOperationException`을 던집니다. 호출하기 전에 `IsTransition`을 확인하세요
+- 전환 중(`IsTransition`이 `true`)에 호출하면 예외가 발생합니다([거부된 요청](#거부된-요청)). 호출하기 전에 `IsTransition`을 확인하세요
 
 ```csharp
 // 이전 씬으로 돌아가기
@@ -265,7 +266,7 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-또한 `TransitionScene`의 `backMainSceneId` 인수를 지정하면 전환 후 스택을 지정된 씬까지 잘라내어, 전환한 씬에서 `BackScene`을 호출했을 때 지정된 씬으로 돌아가게 할 수 있습니다(특정 씬으로의 단축 전환에 유용). 예를 들어 스택이 A → B → C일 때 `backMainSceneId: A`로 D로 전환하면 스택은 A → D가 됩니다. 지정된 씬이 스택에 없으면 전환을 시작하기 전에 `InvalidOperationException`을 던집니다(전환도 스택 변경도 일어나지 않습니다). 전환 대상 씬 자신을 지정하면 스택에 있는 해당 씬의 항목과 그 위의 이력을 새 항목으로 대체합니다.
+또한 `TransitionScene`의 `backMainSceneId` 인수를 지정하면 전환 후 스택을 지정된 씬까지 잘라내어, 전환한 씬에서 `BackScene`을 호출했을 때 지정된 씬으로 돌아가게 할 수 있습니다(특정 씬으로의 단축 전환에 유용). 예를 들어 스택이 A → B → C일 때 `backMainSceneId: A`로 D로 전환하면 스택은 A → D가 됩니다. 지정된 씬이 스택에 없으면 전환을 시작하기 전에 `LHSceneTransitionRefusedException`을 던집니다(전환도 스택 변경도 일어나지 않습니다). 전환 대상 씬 자신을 지정하면 스택에 있는 해당 씬의 항목과 그 위의 이력을 새 항목으로 대체합니다.
 
 #### 히스토리 엔트리와 ISceneHistory
 
@@ -275,6 +276,7 @@ await sceneManager.BackScene(TransitionType.Cross);
 - 히스토리를 따라가려는 확장은 `ISceneHistory.AddObserver`로 `ISceneHistoryObserver`를 등록합니다. 히스토리에서 사라진 엔트리의 ID가 엔트리마다 한 번만 통지됩니다. 같은 observer의 중복 등록과 등록되지 않은 observer의 해제는 예외가 됩니다
 - 통지 대상은 Back으로 떠난 엔트리, 돌아갈 대상을 찾는 도중 건너뛴 엔트리, 인터셉트된 Back의 대상, `backMainSceneId`로 잘라낸 엔트리입니다. 전환이 완료될 때 한꺼번에 통지합니다
 - `PreReboot()`는 남아 있는 모든 엔트리를 통지합니다. 예외로 끝난 전환의 엔트리는 이때 통지됩니다
+- observer가 예외를 던져도 전환은 실패하지 않습니다. 예외를 로그로 남기고 나머지 observer에도 통지합니다
 
 `ISceneTransitionContextFactory`나 `ISceneTransitionController`를 직접 구현한 경우에는 `currentHistoryEntryId`와 `nextHistoryEntryId` 인수를 추가하세요.
 
@@ -290,14 +292,27 @@ await sceneManager.BackScene(TransitionType.Cross);
 
 ---
 
+### 거부된 요청
+
+`TransitionScene` / `BackScene`은 다음 요청을 조용히 버리지 않고 `LHSceneTransitionRefusedException`으로 거부합니다. 전환은 시작되지 않으며, 씬도 히스토리도 바뀌지 않습니다.
+
+- 다른 전환이 실행 중일 때(`IsTransition`이 `true`)의 호출
+- 재시작 중의 호출(`Reboot()`를 호출한 때부터 Launcher 씬이 로드될 때까지)
+- 현재 메인 씬으로의 `TransitionScene`
+- 히스토리에 없는 씬을 `backMainSceneId`로 지정한 `TransitionScene`
+
+`LHSceneTransitionRefusedException`은 `InvalidOperationException`의 파생 클래스입니다. 거부된 요청은 아무것도 망가뜨리지 않으므로 `Reboot()`는 필요하지 않습니다.
+
+---
+
 ### 취소된 전환
 
 `TransitionScene` / `BackScene`은 전환이 취소되면 `OperationCanceledException`을 던집니다. 앱(에디터에서는 Play Mode)이 끝났을 때, `SceneManager`를 가진 스코프가 파기되었을 때, 전환 안의 처리가 취소되었을 때 전환이 취소됩니다.
 
-- `LoadSceneState`, `OnEnter`, `OnLeave` 등에 전달되는 `CancellationToken`은 앱이 끝나거나 스코프가 파기되면 취소됩니다. 그 안에서 await하는 처리에 전달하세요
+- `LoadSceneState`, `OnEnter`, `OnLeave` 등에 전달되는 `CancellationToken`은 앱이 끝날 때, 스코프가 파기될 때, 같은 전환의 다른 처리가 실패했을 때 취소됩니다. 그 안에서 await하는 처리에 전달하세요. 씬을 떠나도 취소되지 않으므로, 전환 뒤에도 계속되는 처리에는 `destroyCancellationToken`을 사용하세요
 - 취소는 실패로 다루지 않습니다. 에러 로그를 남기지 않고, `IsTransition`은 `false`로 돌아가며, `CurrentMainSceneId`는 전환 전 씬의 ID 그대로입니다
 - 취소된 `BackScene`에서는 떠나려던 엔트리와 돌아갈 대상이 이미 히스토리에서 빠져 있습니다. observer에는 다음 전환이 완료될 때 또는 `PreReboot()` 때 통지됩니다
-- 예외를 잡아 `Reboot()`를 호출할 때는 취소를 제외하세요: `catch (Exception e) when (e is not OperationCanceledException)`
+- 예외를 잡아 `Reboot()`를 호출할 때는 취소와 [거부된 요청](#거부된-요청)을 제외하세요: `catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))`
 - 앱이 실행되는 동안 직접 작성한 처리가 취소된 경우(`TaskCanceledException`으로 전달되는 타임아웃 등)에는 씬 전환이 도중에 멈춰 있을 수 있습니다. 호출자가 실패로 처리할 수 있도록 그곳에서 다른 예외를 던지세요
 - `ISceneTransitionController`를 직접 구현한 경우에는 `OperationCanceledException`을 삼키지 마세요. 정상적으로 반환되면 전환이 완료된 것으로 처리됩니다
 
@@ -310,7 +325,7 @@ await sceneManager.BackScene(TransitionType.Cross);
 | 메서드 | 처리 순서 |
 |---|---|
 | `Launch()` | `OnFirstLaunch` → `OnLaunch` → `GetEntryTransitionData`의 씬으로 전환 → Launcher 씬 언로드 |
-| `Reboot()` | 전환 완료를 기다림 → `OnPreReboot` → `ISceneManager.PreReboot` → Launcher 씬을 Single로 로드 → `OnLaunch` → 전환 → Launcher 씬 언로드 |
+| `Reboot()` | 전환 완료를 기다림 → 화면에 있는 씬의 `SaveSceneState` → `OnPreReboot` → 로드된 씬의 `OnLeave`와 `OnUnload` → Launcher 씬을 Single로 로드 → `OnLaunch` → 전환 → Launcher 씬 언로드 |
 
 ```csharp
 builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
@@ -324,7 +339,12 @@ await applicationLauncher.Reboot();               // 타이틀로 돌아갈 때,
 - `OnFirstLaunch`는 한 번 성공할 때까지 `Reboot`할 때마다 다시 실행됩니다.
 - 재시작 중의 `Reboot()`는 실행 중인 재시작에 합류합니다. `Launch()` 실행 중의 `Reboot()`와 두 번째 `Launch()`는 `InvalidOperationException`이 발생합니다.
 - `Reboot()`는 씬 전환 완료를 기다리므로 `OnEnter` 등 씬 전환 처리 안에서 await하지 마세요(`Forget()`으로 호출합니다).
+- `Reboot()`를 호출한 때부터 Launcher 씬이 로드될 때까지 입력이 막히고 새 전환은 거부됩니다. `OnPreReboot` 안에서도 전환할 수 없습니다. 거기서 사용자의 조작을 기다리는 다이얼로그는 `IsSystem`을 `true`로 설정하세요.
+- 진입이 끝나지 않은 씬은 저장하지 않습니다. `OnEnter`가 호출된 씬에는 `OnEnter`가 실패했더라도 `OnLeave`를 호출합니다.
+- 저장이나 이탈 도중에 씬이 예외를 던져도 로그를 남기고 재시작을 계속합니다. `OnLeave`와 `OnUnload`는 합쳐서 최대 5초까지 기다립니다. `SaveSceneState`에는 제한이 없으므로 통신을 할 때는 직접 시간 제한을 두세요.
+- `OnPreReboot`가 예외를 던지면 재시작은 거기서 끝나고 화면에 있는 씬은 그대로 남습니다. `Reboot()`에 전달한 `CancellationToken`으로 멈출 수 있는 것도 `OnPreReboot`가 끝날 때까지입니다. 그 뒤에는 무시됩니다.
 - `ISceneManager.PreReboot()`는 씬 전환 중에 호출하면 `InvalidOperationException`이 발생합니다.
+- `ISceneManager`, `IMainSceneManager`, `IModuleSceneManager`, `ISceneTransitionController`를 직접 구현한 경우에는 `BeginReboot`, `GetLoadedScenes`, `BlockInput`, `UnblockInput`도 구현하세요. 기본 구현 그대로라면 재시작할 때 `OnLeave`와 `OnUnload`가 호출되지 않고 입력과 새 전환도 막히지 않습니다.
 
 자세한 내용은 [세팅 가이드 Step 5](./setup/step5.md)를 참조하세요.
 
@@ -421,7 +441,7 @@ await screenStackModule.ClearAll();
 - **생성 실패:** 에셋을 불러오지 못한 경우처럼 팩토리가 예외를 던지면 새 스크린은 열리지 않습니다. 열려 있는 스크린은 그대로 남고, 예외는 호출자에게 전달됩니다.
 - **스크린 안의 예외:** 스크린의 메서드가 예외를 던지면 상태를 알 수 없으므로 모든 스크린을 제거합니다. 다른 씬의 저장도 버려집니다. 예외는 호출자에게 전달됩니다.
 - **취소:** 다 열리기 전의 스크린이 `OperationCanceledException`을 던지면 그 스크린만 제거되고, 아래의 스크린은 열린 채로 남습니다. 이 예외는 `Open`의 호출자에게 전달됩니다. 닫는 도중의 취소는 아무것도 멈추지 않으며, 스크린은 닫힙니다.
-- **스코프의 끝:** 앱(에디터에서는 Play Mode)이 끝나거나 모듈 씬이 언로드되면 `CreateScreenStackInstance`에 전달된 `CancellationToken`이 취소됩니다. 끝나지 않은 호출은 모두 `OperationCanceledException`을 던집니다.
+- **스코프의 끝:** 앱(에디터에서는 Play Mode)이 끝나거나 모듈 씬이 언로드되면 `CreateScreenStackInstance`에 전달된 `CancellationToken`이 취소됩니다. 끝나지 않은 호출은 모두 `OperationCanceledException`을 던집니다. 재시작할 때도 마찬가지입니다.
 
 `OnEnter`나 `OnLeave` 같은 스크린의 메서드 안에서 호출을 `await`하지 마세요. 호출은 현재 작업이 끝나기를 기다리고, 현재 작업은 호출이 끝나기를 기다리므로 둘 다 끝나지 않습니다. 그곳에서는 `Forget()`을 사용하세요. `TransitionScene`과 `BackScene`도 도중에 스크린을 닫으므로 마찬가지로 `await`하지 마세요. 버튼을 눌렀을 때의 처리는 작업 도중이 아니므로 모두 `await`할 수 있습니다.
 
@@ -470,6 +490,7 @@ public class SampleDialogData : IScreenStackData
 
 - **Forward 전환(전진)**: 현재 스택을 `Suspend`(저장)하고 이탈
 - **Back 전환(뒤로)**: 현재 스택을 저장하지 않고 닫은 뒤, 진입 시 저장된 스택을 `Resume`(복원)
+- **재시작**: 열려 있는 스크린의 `OnLeave`를 호출하고, 애니메이션 없이 모두 닫음. 저장된 스택도 버림
 
 이를 통해 「다이얼로그를 열고 다른 씬으로 이동한 뒤 돌아오면 다이얼로그가 복원되는」 동작을 구현할 수 있습니다. 큐에 남아 있는 데이터도 함께 저장되며, 돌아왔을 때는 열린 상태가 됩니다.
 
