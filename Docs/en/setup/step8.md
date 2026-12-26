@@ -503,3 +503,16 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 > Throwing it in any other phase is reported as an `InvalidOperationException` to alert the developer.
 
 > Do not redirect to the scene that is on screen: that ends with an `InvalidOperationException` too. If the home scene can start this transition, redirect to another scene, or check the expiry before you call `TransitionScene`.
+
+### 8-9. Managed Code Stripping
+
+The container creates your presenters and services by reflection. With a **Managed Stripping Level** above **Minimal** (**Project Settings > Player > Other Settings**), Unity does not see that and can remove their constructors. The player then stops at the start with `Type does not found injectable constructor`. Keep your assembly and VContainer with a file `Assets/link.xml`:
+
+```xml
+<linker>
+    <assembly fullname="YourProduct.Runtime" preserve="all"/>
+    <assembly fullname="VContainer" preserve="all"/>
+</linker>
+```
+
+With **Minimal**, the default of IL2CPP, you do not need this file. The packages of Lighthouse need no entry at any level.

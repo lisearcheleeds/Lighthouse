@@ -560,6 +560,8 @@ builder.RegisterBuildCallback(container => container.Resolve<ITextTableService>(
 
 The entry point of this scope calls `SetEnqueueParentLifetimeScope` of `IMainSceneManager` and `IModuleSceneManager`, then `ILanguageService.SetLanguage`, then `IApplicationLauncher.Launch`.
 
+With a `Managed Stripping Level` above `Minimal`, a player can lack constructors that only the container calls. The packages protect theirs with `[Inject]` or `[Preserve]`. Keep the assembly of the product and VContainer with `Assets/link.xml`: `<linker><assembly fullname="YourProduct.Runtime" preserve="all"/><assembly fullname="VContainer" preserve="all"/></linker>`.
+
 ---
 
 ## Naming Conventions

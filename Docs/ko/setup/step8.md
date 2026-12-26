@@ -503,3 +503,16 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 > 다른 페이즈에서 던진 경우 `InvalidOperationException`으로 구현자에게 알립니다.
 
 > 표시 중인 씬으로는 리다이렉트할 수 없습니다. 이 경우에도 `InvalidOperationException`이 발생합니다. 홈 씬에서 이 전환을 시작할 수 있다면, 다른 씬으로 리다이렉트하거나 `TransitionScene`을 호출하기 전에 만료 여부를 확인하세요.
+
+### 8-9. 코드 스트리핑
+
+컨테이너는 프레젠터와 서비스를 리플렉션으로 생성합니다. **Managed Stripping Level**(**Project Settings > Player > Other Settings**)을 **Minimal** 보다 높게 설정하면, Unity는 이를 알 수 없어 생성자를 제거할 수 있습니다. 그러면 빌드한 앱이 시작할 때 `Type does not found injectable constructor` 오류로 멈춥니다. `Assets/link.xml`을 만들어 프로덕트의 어셈블리와 VContainer를 유지하세요:
+
+```xml
+<linker>
+    <assembly fullname="YourProduct.Runtime" preserve="all"/>
+    <assembly fullname="VContainer" preserve="all"/>
+</linker>
+```
+
+IL2CPP의 기본값인 **Minimal** 에서는 이 파일이 필요 없습니다. Lighthouse 패키지는 어떤 설정에서도 추가할 필요가 없습니다.
