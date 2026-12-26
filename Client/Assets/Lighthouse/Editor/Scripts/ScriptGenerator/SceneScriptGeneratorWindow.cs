@@ -92,6 +92,17 @@ namespace Lighthouse.Editor.ScriptGenerator
             selectedBaseClassIndex = FindDefaultIndex();
         }
 
+        // A template only fits one type of scene. Projects with their own templates keep the current selection.
+        void SelectDefaultTemplate()
+        {
+            var index = SceneScriptGenerator.FindDefaultTemplateIndex(settings, sceneType);
+            if (index >= 0)
+            {
+                selectedTemplateIndex = index;
+                RefreshSelectedTemplateError();
+            }
+        }
+
         void RefreshSelectedTemplateError()
         {
             if (settings == null || settings.SceneScriptTemplates.Length == 0)
@@ -152,6 +163,7 @@ namespace Lighthouse.Editor.ScriptGenerator
             if (EditorGUI.EndChangeCheck())
             {
                 RefreshBaseClasses();
+                SelectDefaultTemplate();
             }
 
             EditorGUILayout.Space();

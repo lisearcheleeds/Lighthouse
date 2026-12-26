@@ -1,0 +1,107 @@
+using System.IO;
+using System.Linq;
+using Lighthouse.Editor.ScriptableObject;
+using Lighthouse.Editor.ScriptGenerator;
+using Lighthouse.Scene.SceneBase;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace Lighthouse.Tests.EditMode
+{
+    /// <summary>
+    /// The state of a project between the installation and the first generated scene.
+    /// </summary>
+    public class EditorSetupTest
+    {
+        GenerateSettings settings;
+
+        [SetUp]
+        public void SetUp()
+        {
+            settings = UnityEngine.ScriptableObject.CreateInstance<GenerateSettings>();
+            settings.InitializeDefaults();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            Object.DestroyImmediate(settings);
+        }
+
+        [Test]
+        public void SceneIds_AreNotGenerated_BeforeTheOutputFolderIsSet()
+        {
+            // A prefix of its own, so that the test cannot touch files of the project.
+            SetField("mainSceneIdPrefix", nameof(EditorSetupTest));
+            SetField("moduleSceneIdPrefix", nameof(EditorSetupTest));
+
+            SceneIdGenerator.Generate(settings, SceneType.MainScene, SceneType.ModuleScene);
+
+            FileAssert.DoesNotExist(settings.MainSceneIdFilePath);
+            FileAssert.DoesNotExist(settings.SceneModuleIdIdFilePath);
+        }
+
+        [Test]
+        public void OutputFolder_IsRelativeToAssets()
+        {
+            Assert.IsFalse(settings.HasGeneratedFileDirectory);
+
+            SetField("generatedFileDirectoryAsset", AssetDatabase.LoadAssetAtPath<DefaultAsset>("Assets/Settings"));
+            Assert.IsTrue(settings.HasGeneratedFileDirectory);
+            Assert.AreEqual("Settings", settings.GeneratedFileDirectory);
+
+            SetField("generatedFileDirectoryAsset", AssetDatabase.LoadAssetAtPath<DefaultAsset>("Assets"));
+            Assert.IsTrue(settings.HasGeneratedFileDirectory);
+            Assert.AreEqual(Path.GetFullPath(Application.dataPath), Path.GetFullPath(Path.GetDirectoryName(settings.MainSceneIdFilePath)));
+        }
+
+        [Test]
+        public void DefaultTemplates_BelongToTheirSceneType()
+        {
+            Assert.IsNotNull(settings.MainSceneIdTemplate);
+            Assert.IsNotNull(settings.ModuleSceneIdTemplate);
+
+            var mainTemplate = settings.SceneScriptTemplates[SceneScriptGenerator.FindDefaultTemplateIndex(settings, SceneType.MainScene)];
+            var moduleTemplate = settings.SceneScriptTemplates[SceneScriptGenerator.FindDefaultTemplateIndex(settings, SceneType.ModuleScene)];
+
+            Assert.AreEqual("DefaultMainSceneTemplate", mainTemplate.TemplateName);
+            Assert.AreEqual("DefaultModuleSceneTemplate", moduleTemplate.TemplateName);
+        }
+
+        [Test]
+        public void FindDefaultTemplateIndex_IsMinusOne_WithoutDefaultTemplates()
+        {
+            settings.InitializeDefaults(null, null, new SceneScriptTemplate[] { null });
+
+            Assert.AreEqual(-1, SceneScriptGenerator.FindDefaultTemplateIndex(settings, SceneType.MainScene));
+        }
+
+        [Test]
+        public void BaseClasses_OfMainScenes_AllTakeTransitionData()
+        {
+            var baseClasses = SceneScriptGenerator.CollectBaseClasses(SceneType.MainScene)
+                .Where(x => x.Namespace == typeof(MainSceneBase).Namespace)
+                .ToArray();
+
+            CollectionAssert.AreEquivalent(new[] { "MainSceneBase", "CanvasMainSceneBase" }, baseClasses.Select(x => x.TypeName));
+            Assert.IsTrue(baseClasses.All(x => x.IsGeneric));
+        }
+
+        void SetField(string name, object value)
+        {
+            var serializedObject = new SerializedObject(settings);
+            var property = serializedObject.FindProperty(name);
+            if (value is string text)
+            {
+                property.stringValue = text;
+            }
+            else
+            {
+                property.objectReferenceValue = (Object)value;
+            }
+
+            serializedObject.ApplyModifiedPropertiesWithoutUndo();
+        }
+    }
+}

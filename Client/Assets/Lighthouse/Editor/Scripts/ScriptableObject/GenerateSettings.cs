@@ -34,6 +34,11 @@ namespace Lighthouse.Editor.ScriptableObject
 
         public string ProductNameSpace => productNameSpace;
 
+        public bool HasGeneratedFileDirectory => generatedFileDirectoryAsset != null;
+
+        /// <summary>
+        /// The output folder, relative to Assets. Empty when it is not set, and also when it is Assets itself: see HasGeneratedFileDirectory.
+        /// </summary>
         public string GeneratedFileDirectory
         {
             get
@@ -44,6 +49,11 @@ namespace Lighthouse.Editor.ScriptableObject
                 }
 
                 var assetPath = AssetDatabase.GetAssetPath(generatedFileDirectoryAsset);
+                if (assetPath == "Assets")
+                {
+                    return string.Empty;
+                }
+
                 return assetPath.StartsWith("Assets/") ? assetPath.Substring("Assets/".Length) : assetPath;
             }
         }
@@ -75,6 +85,14 @@ namespace Lighthouse.Editor.ScriptableObject
         public SceneScriptTemplate[] SceneScriptTemplates => sceneScriptTemplates;
 
         void Reset()
+        {
+            InitializeDefaults();
+        }
+
+        /// <summary>
+        /// Assigns the templates that come with the package.
+        /// </summary>
+        public void InitializeDefaults()
         {
             mainSceneIdTemplate = AssetDatabase.LoadAssetAtPath<TextAsset>(DefaultMainSceneIdTemplatePath);
             moduleSceneIdTemplate = AssetDatabase.LoadAssetAtPath<TextAsset>(DefaultModuleSceneIdTemplatePath);

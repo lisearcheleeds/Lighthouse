@@ -63,6 +63,8 @@ namespace Lighthouse.Editor.ScriptGenerator
                 .SelectMany(SafeGetTypes)
                 .Where(t => t.IsAbstract && !t.IsInterface)
                 .Where(t => t == rootType || InheritsFrom(t, rootType))
+                // Main scenes inherit MainSceneBase<TTransitionData>. The class without transition data is only its root.
+                .Where(t => t != typeof(MainSceneBase))
                 .Select(t => new GenerateBaseClassInfo
                 {
                     TypeName = CleanTypeName(t.Name),
@@ -72,6 +74,16 @@ namespace Lighthouse.Editor.ScriptGenerator
                 .OrderBy(b => b.Namespace)
                 .ThenBy(b => b.TypeName)
                 .ToArray();
+        }
+
+        // The template that comes with the package for this type of scene, or -1 when the project uses only its own templates.
+        internal static int FindDefaultTemplateIndex(GenerateSettings settings, SceneType sceneType)
+        {
+            var defaultPath = sceneType == SceneType.MainScene
+                ? GenerateSettings.DefaultMainSceneTemplatePath
+                : GenerateSettings.DefaultModuleSceneTemplatePath;
+
+            return Array.FindIndex(settings.SceneScriptTemplates, t => t != null && AssetDatabase.GetAssetPath(t) == defaultPath);
         }
 
         public static void GenerateFiles(string sceneName, SceneType sceneType, GenerateBaseClassInfo generateBaseClass, GenerateSettings settings, SceneScriptTemplate template)

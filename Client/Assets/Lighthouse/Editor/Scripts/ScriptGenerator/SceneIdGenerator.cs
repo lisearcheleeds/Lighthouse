@@ -12,12 +12,11 @@ namespace Lighthouse.Editor.ScriptGenerator
     /// <summary>
     /// This is an EditorScript that generates MainSceneId and ModuleSceneId.
     /// The scene can be automatically called when it is added to Unity's scene list, or manually called from the menu.
+    /// Nothing is generated until the output folder is set in GenerateSettings.
     /// </summary>
     [InitializeOnLoad]
     public static class SceneIdGenerator
     {
-        const string DefaultTemplatePath = "Assets/Lighthouse/Editor/Scripts/ScriptGenerator/SceneIdTemplate.txt";
-
         static SceneIdGenerator()
         {
             EditorBuildSettings.sceneListChanged += OnSceneListChanged;
@@ -25,43 +24,48 @@ namespace Lighthouse.Editor.ScriptGenerator
 
         static void OnSceneListChanged()
         {
-            GenerateMainSceneId();
-            GenerateModuleSceneId();
+            Generate(LighthouseEditor.GetOrCreateSettings<GenerateSettings>(), SceneType.MainScene, SceneType.ModuleScene);
         }
 
         [MenuItem("Lighthouse/Generate/Auto/Generate \"MainSceneId\" manually")]
         static void GenerateMainSceneId()
         {
-            var generateSettings = LighthouseEditor.GetOrCreateSettings<GenerateSettings>();
-
-            if (string.IsNullOrEmpty(generateSettings.MainSceneIdFilePath))
-            {
-                Debug.Log("GenerateSettings.MainSceneIdFilePath is Empty");
-                return;
-            }
-
-            GenerateSceneId("MainScene", generateSettings.MainSceneIdPrefix, generateSettings.MainSceneIdFilePath,
-                generateSettings.GeneratedSceneIdNamespace, generateSettings.MainSceneIdTemplate);
+            Generate(LighthouseEditor.GetOrCreateSettings<GenerateSettings>(), SceneType.MainScene);
         }
 
         [MenuItem("Lighthouse/Generate/Auto/Generate \"ModuleSceneId\" manually")]
         static void GenerateModuleSceneId()
         {
-            var generateSettings = LighthouseEditor.GetOrCreateSettings<GenerateSettings>();
+            Generate(LighthouseEditor.GetOrCreateSettings<GenerateSettings>(), SceneType.ModuleScene);
+        }
 
-            if (string.IsNullOrEmpty(generateSettings.SceneModuleIdIdFilePath))
+        internal static void Generate(GenerateSettings settings, params SceneType[] sceneTypes)
+        {
+            if (!settings.HasGeneratedFileDirectory)
             {
-                Debug.Log("GenerateSettings.SceneModuleIdIdFilePath is Empty");
+                LHLogger.LogWarning(
+                    "[SceneIdGenerator] Scene ids were not generated because the output folder is not set. " +
+                    "Set Generated File Directory in GenerateSettings (menu Lighthouse > Settings > GenerateSettings).");
                 return;
             }
 
-            GenerateSceneId("ModuleScene", generateSettings.ModuleSceneIdPrefix,
-                generateSettings.SceneModuleIdIdFilePath, generateSettings.GeneratedSceneIdNamespace,
-                generateSettings.ModuleSceneIdTemplate);
+            foreach (var sceneType in sceneTypes)
+            {
+                if (sceneType == SceneType.MainScene)
+                {
+                    GenerateSceneId("MainScene", settings.MainSceneIdPrefix, settings.MainSceneIdFilePath,
+                        settings.GeneratedSceneIdNamespace, settings.MainSceneIdTemplate, GenerateSettings.DefaultMainSceneIdTemplatePath);
+                }
+                else
+                {
+                    GenerateSceneId("ModuleScene", settings.ModuleSceneIdPrefix, settings.SceneModuleIdIdFilePath,
+                        settings.GeneratedSceneIdNamespace, settings.ModuleSceneIdTemplate, GenerateSettings.DefaultModuleSceneIdTemplatePath);
+                }
+            }
         }
 
         static void GenerateSceneId(string sceneIdType, string prefix, string outputPath, string nameSpace,
-            TextAsset templateOverride)
+            TextAsset templateOverride, string defaultTemplatePath)
         {
             var scenes = EditorBuildSettings.scenes
                 .Where(s => s.enabled)
@@ -70,7 +74,7 @@ namespace Lighthouse.Editor.ScriptGenerator
                 .Distinct()
                 .ToArray();
 
-            var template = LoadTemplate(templateOverride);
+            var template = LoadTemplate(templateOverride, defaultTemplatePath);
             if (template == null)
             {
                 LHLogger.LogError("[SceneIdGenerator] Failed to load template.");
@@ -90,29 +94,30 @@ namespace Lighthouse.Editor.ScriptGenerator
             LHLogger.Log("[SceneIdGenerator] Generated.");
         }
 
-        static string LoadTemplate(TextAsset templateOverride)
+        static string LoadTemplate(TextAsset templateOverride, string defaultTemplatePath)
         {
             if (templateOverride != null)
             {
                 return templateOverride.text;
             }
 
-            var defaultTemplate = AssetDatabase.LoadAssetAtPath<TextAsset>(DefaultTemplatePath);
+            var defaultTemplate = AssetDatabase.LoadAssetAtPath<TextAsset>(defaultTemplatePath);
             if (defaultTemplate != null)
             {
                 return defaultTemplate.text;
             }
 
-            LHLogger.LogError($"[SceneIdGenerator] Default template not found at: {DefaultTemplatePath}");
+            LHLogger.LogError($"[SceneIdGenerator] Default template not found at: {defaultTemplatePath}");
             return null;
         }
 
         static string BuildContent(string sceneIdType, string prefix, string[] sceneNames, string nameSpace,
             string template)
         {
+            // Normal for a project that has no scene of this type yet.
             if (sceneNames.Length == 0)
             {
-                LHLogger.LogError("[SceneIdGenerator] No enabled scenes found in Build Settings.");
+                LHLogger.Log($"[SceneIdGenerator] The build has no enabled scene with \"{sceneIdType}\" in its path. Only None was generated.");
             }
 
             var sceneIdTypeName = $"{sceneIdType}Id";

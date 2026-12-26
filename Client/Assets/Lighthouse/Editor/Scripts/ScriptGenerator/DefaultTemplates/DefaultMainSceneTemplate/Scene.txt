@@ -25,16 +25,16 @@ namespace {{NAMESPACE}}
             this.{{SCENE_NAME_CAMEL}}Presenter = {{SCENE_NAME_CAMEL}}Presenter;
         }
 
-        protected override UniTask OnSetup()
+        protected override async UniTask OnSetup()
         {
+            await base.OnSetup();
             {{SCENE_NAME_CAMEL}}Presenter.Setup();
-            return UniTask.CompletedTask;
         }
 
-        protected override UniTask OnEnter({{SCENE_NAME}}TransitionData transitionData, SceneTransitionContext context, CancellationToken cancelToken)
+        protected override async UniTask OnEnter({{SCENE_NAME}}TransitionData transitionData, ISceneTransitionContext context, CancellationToken cancelToken)
         {
+            await base.OnEnter(transitionData, context, cancelToken);
             {{SCENE_NAME_CAMEL}}Presenter.OnEnter();
-            return UniTask.CompletedTask;
         }
     }
 }
