@@ -1,0 +1,46 @@
+# Install check
+
+Installs the packages into empty projects, follows the setup guide and checks that everything compiles.
+Run it before a release and after changes to dependencies, assembly definitions, settings or templates.
+The tests in `Client` cannot find these mistakes, because that project has every package and every dependency.
+
+## Usage
+
+```sh
+Tools/InstallCheck/install-check.sh                 # all variants
+Tools/InstallCheck/install-check.sh core animation  # only these
+```
+
+It runs on macOS and in Git Bash on Windows. Unity must be installed and activated. The dependencies are downloaded from OpenUPM and Unity.
+A variant takes a few minutes, most of it to unpack and import the render pipeline.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `UNITY` | Unity executable | The version used by `Client`, installed with Unity Hub |
+| `WORK_DIR` | Folder for the projects and logs. Keep the path short on Windows (260 characters limit) | A new temporary folder |
+| `JOBS` | Number of variants to check at the same time | 2 |
+
+The exit code is 0 when every variant passed. The projects are kept, so that a failure can be opened in the editor.
+
+## Variants
+
+| Name | Packages |
+|---|---|
+| `core` | Lighthouse |
+| `dialog` | Lighthouse, UIComponent and ScreenStack, without R3 |
+| `addressable` | Addressable alone |
+| `animation` | Animation alone |
+| `inputlayer` | InputLayer alone |
+| `texttable` | Language and TextTable, without TextMeshPro and Lighthouse |
+| `all` | Every package |
+| `assets` | Every package, copied into `Assets` like a `.unitypackage` |
+
+## What is checked
+
+- Only the packages of the variant are in `manifest.json`, not even the built-in modules of Unity.
+  A dependency that `package.json` does not declare is an error here.
+  R3 itself (`org.nuget.r3`) is the exception: `com.cysharp.r3` does not declare it.
+- The packages are installed as archives. They are read-only like an installed release, and nothing may be written to `Packages`.
+- With Lighthouse installed, the check follows the setup guide: settings, scene ids, and a scene or dialog
+  for every base class that the generator windows offer, with the default templates.
+- The result compiles in the editor and for a player.
