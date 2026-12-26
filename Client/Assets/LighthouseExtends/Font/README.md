@@ -11,6 +11,7 @@ Automatically switches `TMP_FontAsset` based on the current language. Subscribes
 | Package | Version |
 |---|---|
 | lighthouse-extends.language | >= 1.1.0 |
+| Unity UI (includes TextMesh Pro) | >= 2.0.0 |
 | R3 | >= 1.3.0 |
 | UniTask | >= 2.5.10 |
 | VContainer | >= 1.17.0 |

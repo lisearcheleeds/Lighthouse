@@ -4,6 +4,8 @@
   "displayName": "Lighthouse Extends - TextTable",
   "description": "Loads per-language TSV files and resolves {param} placeholders at runtime. Includes an editor window for editing keys and translations.",
   "unity": "6000.0",
+  "license": "MIT",
+  "licensesUrl": "https://github.com/lisearcheleeds/Lighthouse/blob/master/LICENSE",
   "author": {
     "name": "Lise",
     "url": "https://github.com/lisearcheleeds"

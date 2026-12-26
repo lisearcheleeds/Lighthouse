@@ -12,6 +12,7 @@ Extends `TextMeshProUGUI` to automatically reflect language and font changes via
 |---|---|
 | lighthouse-extends.font | >= 1.1.0 |
 | lighthouse-extends.texttable | >= 1.1.0 |
+| Unity UI (includes TextMesh Pro) | >= 2.0.0 |
 | R3 | >= 1.3.0 |
 
 ---

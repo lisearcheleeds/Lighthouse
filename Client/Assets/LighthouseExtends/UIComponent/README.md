@@ -11,6 +11,7 @@ General-purpose UI components for Lighthouse-based projects. Includes an exclusi
 | Package | Version |
 |---|---|
 | lighthouse | >= 1.1.0 |
+| Unity UI | >= 2.0.0 |
 | VContainer | >= 1.17.0 |
 
 > Can be used standalone without the Lighthouse core package by omitting `ExclusiveInputService`.
