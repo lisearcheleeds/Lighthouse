@@ -20,6 +20,7 @@
   - [Play Mode 開始時のコンパイルの見張り（エディター専用）](#play-mode-開始時のコンパイルの見張りエディター専用)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
+  - [呼び出しが失敗したとき](#呼び出しが失敗したとき)
   - [IScreenStackData](#iscreenstackdata)
   - [ScreenStackBase ライフサイクル](#screenstackbase-ライフサイクル)
   - [Suspend / Resume](#suspend--resume)
@@ -394,7 +395,7 @@ await screenStackModule.Enqueue(new SampleDialogData());
 // キューの先頭を開く（直前に Enqueue が必要）
 await screenStackModule.Open();
 
-// Enqueue と Open を一度に行う（通常はこちらを使う）
+// このスクリーンをすぐに開く。キューで待っているものがあっても先に開く（通常はこちらを使う）
 await screenStackModule.Open(new SampleDialogData());
 
 // 最前面のスクリーンを閉じる
@@ -409,6 +410,20 @@ await screenStackModule.ClearCurrentAll();
 // シーンをまたいだスタック全体をクリア
 await screenStackModule.ClearAll();
 ```
+
+---
+
+### 呼び出しが失敗したとき
+
+どの呼び出しにも、それぞれの結果が返ります。失敗した呼び出しの後ろに並んだ呼び出しも、続けて実行されます。
+
+- **使い方の誤り:** キューが空のときの `Open()` と、すでに最前面にあるスクリーンの `Open(data)` は、`InvalidOperationException` を投げます。スタックは変わりません。
+- **生成の失敗:** アセットを読み込めなかった場合など、ファクトリーが例外を投げると、新しいスクリーンは開きません。開いているスクリーンはそのまま残り、例外は呼び出し元に届きます。
+- **スクリーンの中の例外:** スクリーンのメソッドが例外を投げると、状態が分からなくなるため、すべてのスクリーンを取り除きます。他のシーンの保存も捨てられます。例外は呼び出し元に届きます。
+- **取り消し:** 開き終わる前のスクリーンが `OperationCanceledException` を投げると、そのスクリーンだけを取り除き、下のスクリーンは開いたまま残ります。この例外は `Open` の呼び出し元に届きます。閉じる途中の取り消しでは何も止まらず、スクリーンは閉じます。
+- **スコープの終わり:** アプリ（エディターでは Play Mode）が終わるか、モジュールのシーンがアンロードされると、`CreateScreenStackInstance` に渡された `CancellationToken` が取り消されます。終わっていない呼び出しは、すべて `OperationCanceledException` を投げます。
+
+`OnEnter` や `OnLeave` など、スクリーンのメソッドの中で呼び出しを `await` しないでください。呼び出しは今の操作が終わるのを待ち、今の操作は呼び出しが終わるのを待つため、どちらも終わりません。そこでは `Forget()` を使います。
 
 ---
 
@@ -443,7 +458,7 @@ public class SampleDialogData : IScreenStackData
 | `OnInitialize()` | Prefab のインスタンス化直後、表示前 |
 | `OnEnter(isResume)` | スタックの先頭になった時。`isResume=true` は別スクリーンが閉じて戻ってきた時 |
 | `PlayInAnimation()` | 入場アニメーション。`ResetInAnimation()` で初期化 |
-| `OnLeave()` | スタックから外れる直前 |
+| `OnLeave()` | 上に別のスクリーンが開いた時、またはスタックから外れる直前。`OnEnter` 1回につき1回 |
 | `PlayOutAnimation()` | 離脱アニメーション。`ResetOutAnimation()` で初期化 |
 | `Dispose()` | クローズ後の GameObject 破棄 |
 
@@ -456,7 +471,7 @@ public class SampleDialogData : IScreenStackData
 - **Forward 遷移（前進）**: 現在のスタックを `Suspend`（保存）してから離脱
 - **Back 遷移（戻る）**: 入場時に保存されたスタックを `Resume`（復元）
 
-これにより「ダイアログを開いたまま別シーンへ遷移し、戻ってきたらダイアログが復元されている」という動作を実現できます。
+これにより「ダイアログを開いたまま別シーンへ遷移し、戻ってきたらダイアログが復元されている」という動作を実現できます。キューに残っているデータも一緒に保存され、戻った時には開いた状態になります。
 
 保存は、シーンの履歴エントリ（`SceneHistoryEntryId`）ごとに1つです。同じシーンを2回訪れても、それぞれの訪問の保存は別に残り、戻った訪問の保存が復元されます。保存は、そのエントリが履歴から消えたと `ISceneHistory` が通知した時に捨てられます。そのため、保存が履歴より長く残ることはありません。履歴のルール（積む・戻る・切り詰める）は `SceneManager` だけが持ちます。
 

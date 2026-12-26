@@ -20,6 +20,7 @@
   - [进入 Play Mode 时的编译保护（仅限编辑器）](#进入-play-mode-时的编译保护仅限编辑器)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
+  - [调用失败时](#调用失败时)
   - [IScreenStackData](#iscreenstackdata)
   - [ScreenStackBase 生命周期](#screenstackbase-生命周期)
   - [Suspend / Resume](#suspend--resume)
@@ -394,7 +395,7 @@ await screenStackModule.Enqueue(new SampleDialogData());
 // 打开队列最前端（需要在之前执行 Enqueue）
 await screenStackModule.Open();
 
-// 一次性完成 Enqueue 和 Open（通常使用这个）
+// 立即打开这个屏幕，即使队列中还有等待的数据（通常使用这个）
 await screenStackModule.Open(new SampleDialogData());
 
 // 关闭最前端的屏幕
@@ -409,6 +410,20 @@ await screenStackModule.ClearCurrentAll();
 // 清除跨场景的整个栈
 await screenStackModule.ClearAll();
 ```
+
+---
+
+### 调用失败时
+
+每个调用都会得到自己的结果，排在失败调用之后的调用也会继续执行。
+
+- **错误的调用：** 队列为空时的 `Open()`，以及对已经在最前端的屏幕调用 `Open(data)`，会抛出 `InvalidOperationException`。栈不会改变。
+- **创建失败：** 工厂抛出异常时（例如资源加载失败），新的屏幕不会打开。已打开的屏幕保持原样，异常会传给调用方。
+- **屏幕中的异常：** 屏幕的方法抛出异常时，由于状态未知，所有屏幕都会被移除，其他场景的保存也会被丢弃。异常会传给调用方。
+- **取消：** 尚未完全打开的屏幕抛出 `OperationCanceledException` 时，只移除该屏幕，下方的屏幕保持打开。该异常会传给 `Open` 的调用方。关闭过程中的取消不会中断任何处理，屏幕照常关闭。
+- **作用域结束：** 应用（在编辑器中为 Play Mode）结束或模块场景被卸载时，传给 `CreateScreenStackInstance` 的 `CancellationToken` 会被取消。所有未完成的调用都会抛出 `OperationCanceledException`。
+
+请勿在 `OnEnter`、`OnLeave` 等屏幕的方法中 `await` 调用。调用要等当前操作结束，而当前操作又在等调用结束，两者都不会结束。请在那里使用 `Forget()`。
 
 ---
 
@@ -443,7 +458,7 @@ public class SampleDialogData : IScreenStackData
 | `OnInitialize()` | Prefab 实例化后、显示前 |
 | `OnEnter(isResume)` | 成为栈顶时。`isResume=true` 表示因另一个屏幕关闭而返回 |
 | `PlayInAnimation()` | 进入动画。通过 `ResetInAnimation()` 初始化 |
-| `OnLeave()` | 从栈中移除前 |
+| `OnLeave()` | 在上方打开另一个屏幕时，或从栈中移除前。每次 `OnEnter` 对应一次 |
 | `PlayOutAnimation()` | 离开动画。通过 `ResetOutAnimation()` 初始化 |
 | `Dispose()` | 关闭后销毁 GameObject |
 
@@ -456,7 +471,7 @@ public class SampleDialogData : IScreenStackData
 - **Forward 过渡（前进）**: 离开前 `Suspend`（保存）当前栈
 - **Back 过渡（返回）**: 进入时 `Resume`（恢复）已保存的栈
 
-这样可以实现「打开对话框后跳转到其他场景，返回时对话框恢复显示」的效果。
+这样可以实现「打开对话框后跳转到其他场景，返回时对话框恢复显示」的效果。仍在队列中的数据也会一起保存，返回时处于打开状态。
 
 每个场景历史条目（`SceneHistoryEntryId`）保存一份栈。即使两次访问同一场景，各次访问的保存也分别保留，返回时恢复所返回那次访问的保存。当 `ISceneHistory` 通知该条目已从历史中移除时，保存会被丢弃，因此保存不会比历史存在得更久。历史的规则（压入、返回、截断）只由 `SceneManager` 持有。
 

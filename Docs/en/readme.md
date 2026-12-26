@@ -20,6 +20,7 @@
   - [Play Mode Compile Guard (Editor only)](#play-mode-compile-guard-editor-only)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
+  - [When a Call Fails](#when-a-call-fails)
   - [IScreenStackData](#iscreenstackdata)
   - [ScreenStackBase Lifecycle](#screenstackbase-lifecycle)
   - [Suspend / Resume](#suspend--resume)
@@ -394,7 +395,7 @@ await screenStackModule.Enqueue(new SampleDialogData());
 // Open the front of the queue (requires a preceding Enqueue)
 await screenStackModule.Open();
 
-// Enqueue and Open in one call (typically use this)
+// Open this screen now, even if others are waiting in the queue (typically use this)
 await screenStackModule.Open(new SampleDialogData());
 
 // Close the frontmost screen
@@ -409,6 +410,20 @@ await screenStackModule.ClearCurrentAll();
 // Clear the entire stack across all scenes
 await screenStackModule.ClearAll();
 ```
+
+---
+
+### When a Call Fails
+
+Every call gets its own result, and the calls behind a failed one still run.
+
+- **Wrong call:** `Open()` while the queue is empty, or `Open(data)` for the screen that is on top already, throws an `InvalidOperationException`. Nothing changes.
+- **Failed creation:** when the factory throws, for example because an asset could not be loaded, the new screen is not opened. The open screens stay as they are, and the caller gets the exception.
+- **Exception in a screen:** when a method of a screen throws, all screens are removed, because their state is unknown. The saves of other scenes are discarded too. The caller gets the exception.
+- **Cancellation:** a screen that throws an `OperationCanceledException` before it is open is removed again, and the screen below stays open. The caller of `Open` gets the exception. While a screen closes, a cancellation stops nothing: the screen is closed.
+- **End of the scope:** when the app (or Play Mode in the Editor) ends, or the module scene is unloaded, the `CancellationToken` passed to `CreateScreenStackInstance` is cancelled. All calls that have not finished throw an `OperationCanceledException`.
+
+Do not `await` a call inside a method of a screen, such as `OnEnter` or `OnLeave`. The call waits for the current operation, and the current operation waits for the call, so neither ends. Use `Forget()` there.
 
 ---
 
@@ -443,7 +458,7 @@ The base MonoBehaviour class attached to each dialog Prefab.
 | `OnInitialize()` | Immediately after Prefab instantiation, before display |
 | `OnEnter(isResume)` | When this screen becomes the top of the stack. `isResume=true` when returning after another screen closes |
 | `PlayInAnimation()` | In-animation. Initialize with `ResetInAnimation()` |
-| `OnLeave()` | Just before being removed from the stack |
+| `OnLeave()` | When another screen opens on top, or just before being removed from the stack. Once for every `OnEnter` |
 | `PlayOutAnimation()` | Out-animation. Initialize with `ResetOutAnimation()` |
 | `Dispose()` | Destroy the GameObject after closing |
 
@@ -456,7 +471,7 @@ Scenes inheriting from `ScreenStackModuleSceneBase` preserve the stack state acr
 - **Forward transition**: `Suspend` (saves) the current stack before leaving
 - **Back transition**: `Resume` (restores) the saved stack on entry
 
-This enables a workflow where a dialog remains open when navigating to another scene, and is restored upon returning.
+This enables a workflow where a dialog remains open when navigating to another scene, and is restored upon returning. Data that is still in the queue is saved too, and is open after the return.
 
 A stack is saved per scene history entry (`SceneHistoryEntryId`). Two visits to the same scene keep separate saves, and going back restores the save of the visit you return to. A save is discarded when `ISceneHistory` reports its entry as removed, so saves never outlive the history. The history rules (push, back, trim) live in `SceneManager` only.
 
