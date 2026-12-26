@@ -423,7 +423,7 @@ await screenStackModule.ClearAll();
 - **취소:** 다 열리기 전의 스크린이 `OperationCanceledException`을 던지면 그 스크린만 제거되고, 아래의 스크린은 열린 채로 남습니다. 이 예외는 `Open`의 호출자에게 전달됩니다. 닫는 도중의 취소는 아무것도 멈추지 않으며, 스크린은 닫힙니다.
 - **스코프의 끝:** 앱(에디터에서는 Play Mode)이 끝나거나 모듈 씬이 언로드되면 `CreateScreenStackInstance`에 전달된 `CancellationToken`이 취소됩니다. 끝나지 않은 호출은 모두 `OperationCanceledException`을 던집니다.
 
-`OnEnter`나 `OnLeave` 같은 스크린의 메서드 안에서 호출을 `await`하지 마세요. 호출은 현재 작업이 끝나기를 기다리고, 현재 작업은 호출이 끝나기를 기다리므로 둘 다 끝나지 않습니다. 그곳에서는 `Forget()`을 사용하세요.
+`OnEnter`나 `OnLeave` 같은 스크린의 메서드 안에서 호출을 `await`하지 마세요. 호출은 현재 작업이 끝나기를 기다리고, 현재 작업은 호출이 끝나기를 기다리므로 둘 다 끝나지 않습니다. 그곳에서는 `Forget()`을 사용하세요. `TransitionScene`과 `BackScene`도 도중에 스크린을 닫으므로 마찬가지로 `await`하지 마세요. 버튼을 눌렀을 때의 처리는 작업 도중이 아니므로 모두 `await`할 수 있습니다.
 
 ---
 
@@ -469,9 +469,11 @@ public class SampleDialogData : IScreenStackData
 `ScreenStackModuleSceneBase`를 상속한 씬을 사용하면 씬 전환을 넘어서 스택의 상태가 유지됩니다.
 
 - **Forward 전환(전진)**: 현재 스택을 `Suspend`(저장)하고 이탈
-- **Back 전환(뒤로)**: 진입 시 저장된 스택을 `Resume`(복원)
+- **Back 전환(뒤로)**: 현재 스택을 저장하지 않고 닫은 뒤, 진입 시 저장된 스택을 `Resume`(복원)
 
 이를 통해 「다이얼로그를 열고 다른 씬으로 이동한 뒤 돌아오면 다이얼로그가 복원되는」 동작을 구현할 수 있습니다. 큐에 남아 있는 데이터도 함께 저장되며, 돌아왔을 때는 열린 상태가 됩니다.
+
+다음 메인 씬이 `OnEnter`에서 연 스크린은 다음 씬의 것이 됩니다. Back 전환에서는 복원된 스크린 위에 열립니다.
 
 저장은 씬 히스토리 엔트리(`SceneHistoryEntryId`)마다 하나입니다. 같은 씬을 두 번 방문해도 각 방문의 저장이 따로 남고, 돌아간 방문의 저장이 복원됩니다. 저장은 해당 엔트리가 히스토리에서 사라졌다고 `ISceneHistory`가 통지할 때 버려지므로, 히스토리보다 오래 남지 않습니다. 히스토리의 규칙(쌓기・뒤로・잘라내기)은 `SceneManager`만 가집니다.
 
@@ -485,6 +487,7 @@ DI 스코프를 넘어 스택 API에 접근하기 위한 프록시 클래스입�
 
 - `ScreenStackModuleProxy`(씬 스코프)가 `ScreenStackModule`(모듈 스코프)에 대한 참조를 보유
 - 씬 스코프에서 `IScreenStackModule`로 주입받은 쪽은 스코프 차이를 의식하지 않고 사용 가능
+- 모듈 씬이 로드되어 있지 않은 동안에는 호출해도 아무 일도 일어나지 않습니다. `Enqueue`와 `Open`은 Warning을 출력합니다
 
 ---
 

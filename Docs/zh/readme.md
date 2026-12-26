@@ -423,7 +423,7 @@ await screenStackModule.ClearAll();
 - **取消：** 尚未完全打开的屏幕抛出 `OperationCanceledException` 时，只移除该屏幕，下方的屏幕保持打开。该异常会传给 `Open` 的调用方。关闭过程中的取消不会中断任何处理，屏幕照常关闭。
 - **作用域结束：** 应用（在编辑器中为 Play Mode）结束或模块场景被卸载时，传给 `CreateScreenStackInstance` 的 `CancellationToken` 会被取消。所有未完成的调用都会抛出 `OperationCanceledException`。
 
-请勿在 `OnEnter`、`OnLeave` 等屏幕的方法中 `await` 调用。调用要等当前操作结束，而当前操作又在等调用结束，两者都不会结束。请在那里使用 `Forget()`。
+请勿在 `OnEnter`、`OnLeave` 等屏幕的方法中 `await` 调用。调用要等当前操作结束，而当前操作又在等调用结束，两者都不会结束。请在那里使用 `Forget()`。`TransitionScene` 和 `BackScene` 会在途中关闭屏幕，因此同样请勿在那里 `await`。点击按钮时的处理不属于操作过程，因此可以 `await` 它们。
 
 ---
 
@@ -469,9 +469,11 @@ public class SampleDialogData : IScreenStackData
 继承了 `ScreenStackModuleSceneBase` 的场景可以在场景过渡中保持栈的状态。
 
 - **Forward 过渡（前进）**: 离开前 `Suspend`（保存）当前栈
-- **Back 过渡（返回）**: 进入时 `Resume`（恢复）已保存的栈
+- **Back 过渡（返回）**: 不保存并关闭当前栈，进入时 `Resume`（恢复）已保存的栈
 
 这样可以实现「打开对话框后跳转到其他场景，返回时对话框恢复显示」的效果。仍在队列中的数据也会一起保存，返回时处于打开状态。
+
+下一个主场景在 `OnEnter` 中打开的屏幕属于下一个场景。Back 过渡时，它会在已恢复的屏幕之上打开。
 
 每个场景历史条目（`SceneHistoryEntryId`）保存一份栈。即使两次访问同一场景，各次访问的保存也分别保留，返回时恢复所返回那次访问的保存。当 `ISceneHistory` 通知该条目已从历史中移除时，保存会被丢弃，因此保存不会比历史存在得更久。历史的规则（压入、返回、截断）只由 `SceneManager` 持有。
 
@@ -485,6 +487,7 @@ public class SampleDialogData : IScreenStackData
 
 - `ScreenStackModuleProxy`（场景作用域）持有对 `ScreenStackModule`（模块作用域）的引用
 - 从场景作用域以 `IScreenStackModule` 方式注入的一方无需关心作用域差异即可使用
+- 模块场景尚未加载时，调用不会产生任何效果。`Enqueue` 和 `Open` 会输出 Warning
 
 ---
 

@@ -423,7 +423,7 @@ Every call gets its own result, and the calls behind a failed one still run.
 - **Cancellation:** a screen that throws an `OperationCanceledException` before it is open is removed again, and the screen below stays open. The caller of `Open` gets the exception. While a screen closes, a cancellation stops nothing: the screen is closed.
 - **End of the scope:** when the app (or Play Mode in the Editor) ends, or the module scene is unloaded, the `CancellationToken` passed to `CreateScreenStackInstance` is cancelled. All calls that have not finished throw an `OperationCanceledException`.
 
-Do not `await` a call inside a method of a screen, such as `OnEnter` or `OnLeave`. The call waits for the current operation, and the current operation waits for the call, so neither ends. Use `Forget()` there.
+Do not `await` a call inside a method of a screen, such as `OnEnter` or `OnLeave`. The call waits for the current operation, and the current operation waits for the call, so neither ends. Use `Forget()` there. The same goes for `TransitionScene` and `BackScene`, because they close the screens on the way. The handler of a button is not part of an operation, so it can `await` all of them.
 
 ---
 
@@ -469,9 +469,11 @@ The base MonoBehaviour class attached to each dialog Prefab.
 Scenes inheriting from `ScreenStackModuleSceneBase` preserve the stack state across scene transitions.
 
 - **Forward transition**: `Suspend` (saves) the current stack before leaving
-- **Back transition**: `Resume` (restores) the saved stack on entry
+- **Back transition**: closes the current stack without saving it, then `Resume` (restores) the saved stack on entry
 
 This enables a workflow where a dialog remains open when navigating to another scene, and is restored upon returning. Data that is still in the queue is saved too, and is open after the return.
+
+A screen that the next main scene opens in its `OnEnter` belongs to the next scene. On a back transition it opens on top of the restored screens.
 
 A stack is saved per scene history entry (`SceneHistoryEntryId`). Two visits to the same scene keep separate saves, and going back restores the save of the visit you return to. A save is discarded when `ISceneHistory` reports its entry as removed, so saves never outlive the history. The history rules (push, back, trim) live in `SceneManager` only.
 
@@ -485,6 +487,7 @@ A proxy class for accessing the stack API across DI scopes.
 
 - `ScreenStackModuleProxy` (scene scope) holds a reference to `ScreenStackModule` (module scope)
 - The caller injected with `IScreenStackModule` from the scene scope can use the API without worrying about scope differences
+- While the module scene is not loaded, calls do nothing. `Enqueue` and `Open` log a warning
 
 ---
 
