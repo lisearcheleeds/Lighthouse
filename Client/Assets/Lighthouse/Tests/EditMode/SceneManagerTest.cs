@@ -261,7 +261,7 @@ namespace Lighthouse.Tests.EditMode
         });
 
         [UnityTest]
-        public IEnumerator CurrentMainSceneId_DuringTransition_IsPreviousScene() => UniTask.ToCoroutine(async () =>
+        public IEnumerator CurrentMainSceneId_DuringTransition_IsPreviousScene_DisposeCancelsIt() => UniTask.ToCoroutine(async () =>
         {
             var controller = new HoldingStubController();
             var manager = CreateManager(controller);
@@ -272,6 +272,43 @@ namespace Lighthouse.Tests.EditMode
             controller.Complete();
             await transition;
             Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+
+            // The scope ends while the next transition waits: the waiting transition receives the cancellation.
+            var cancelledTransition = manager.TransitionScene(new TestTransitionData(IdB));
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+
+            ((IDisposable)manager).Dispose();
+
+            var cancelled = false;
+            try
+            {
+                await cancelledTransition;
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled = true;
+            }
+
+            Assert.IsTrue(cancelled);
+            Assert.IsFalse(manager.IsTransition);
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+
+            // A second Dispose does nothing.
+            Assert.DoesNotThrow(() => ((IDisposable)manager).Dispose());
+
+            // A request after the scope ended does not start.
+            var rejected = false;
+            try
+            {
+                await manager.TransitionScene(new TestTransitionData(IdC));
+            }
+            catch (OperationCanceledException)
+            {
+                rejected = true;
+            }
+
+            Assert.IsTrue(rejected);
+            Assert.AreEqual(2, controller.CallCount);
         });
 
         [UnityTest]
@@ -656,6 +693,22 @@ namespace Lighthouse.Tests.EditMode
         [UnityTest]
         public IEnumerator BackScene_FailsWithException_NotifiesNothingUntilPreReboot() => UniTask.ToCoroutine(async () =>
         {
+            LogAssert.Expect(LogType.Error, new Regex("Exception during scene transition"));
+            await AssertBackSceneEndsWithoutCompletion(new InvalidOperationException("test failure"));
+        });
+
+        [UnityTest]
+        public IEnumerator BackScene_Cancelled_NotifiesNothingUntilPreRebootWithoutErrorLog() => UniTask.ToCoroutine(async () =>
+        {
+            // No LogAssert.Expect: a cancellation is not a failure and must not log an error.
+            await AssertBackSceneEndsWithoutCompletion(new OperationCanceledException());
+        });
+
+        // Back from B to A ends with the given exception (a failure or a cancellation). Both keep the same history promise:
+        // the scene on screen stays current, the popped Back target is kept for the observers,
+        // and nothing is reported until PreReboot.
+        static async UniTask AssertBackSceneEndsWithoutCompletion(Exception exception)
+        {
             var controller = new RecordingStubController();
             var manager = CreateManager(controller);
             var observer = new RecordingHistoryObserver();
@@ -664,25 +717,26 @@ namespace Lighthouse.Tests.EditMode
             await manager.TransitionScene(new TestTransitionData(IdA));
             await manager.TransitionScene(new TestTransitionData(IdB));
 
-            controller.ThrowOnNextCall(new InvalidOperationException("test failure"));
-            LogAssert.Expect(LogType.Error, new Regex("Exception during scene transition"));
-            var thrown = false;
+            controller.ThrowOnNextCall(exception);
+            Exception thrown = null;
             try
             {
                 await manager.BackScene(TransitionType.Auto);
             }
-            catch (InvalidOperationException)
+            catch (Exception e)
             {
-                thrown = true;
+                thrown = e;
             }
 
-            Assert.IsTrue(thrown);
+            Assert.IsInstanceOf(exception.GetType(), thrown);
+            Assert.IsFalse(manager.IsTransition);
+            Assert.AreEqual(IdB, manager.CurrentMainSceneId);
             Assert.AreEqual(0, observer.Notifications.Count);
 
             await manager.PreReboot();
 
             CollectionAssert.AreEquivalent(controller.NextEntryIds.Take(2), observer.Notifications.Single());
-        });
+        }
 
         [Test]
         public void AddObserver_Twice_Throws()
@@ -804,7 +858,7 @@ namespace Lighthouse.Tests.EditMode
 
         class HoldingStubController : ISceneTransitionController
         {
-            readonly UniTaskCompletionSource tcs = new UniTaskCompletionSource();
+            UniTaskCompletionSource tcs = new UniTaskCompletionSource();
             public int CallCount { get; private set; }
 
             public void Complete() => tcs.TrySetResult();
@@ -819,7 +873,14 @@ namespace Lighthouse.Tests.EditMode
                 CancellationToken cancelToken)
             {
                 CallCount++;
-                await tcs.Task;
+
+                // Each call waits for its own Complete, and stops waiting when the token is cancelled.
+                var completion = new UniTaskCompletionSource();
+                tcs = completion;
+                using (cancelToken.Register(() => completion.TrySetCanceled(cancelToken)))
+                {
+                    await completion.Task;
+                }
             }
         }
 

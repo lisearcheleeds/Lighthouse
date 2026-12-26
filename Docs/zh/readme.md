@@ -255,6 +255,19 @@ await sceneManager.BackScene(TransitionType.Cross);
 
 ---
 
+### 被取消的过渡
+
+过渡被取消时，`TransitionScene` / `BackScene` 会抛出 `OperationCanceledException`。以下情况会取消过渡：应用（在编辑器中为 Play Mode）结束、持有 `SceneManager` 的作用域被销毁，或过渡内部的处理被取消。
+
+- 传给 `LoadSceneState`、`OnEnter`、`OnLeave` 等的 `CancellationToken` 会在应用结束或作用域被销毁时取消。请将它传给在其中 await 的处理
+- 取消不视为失败：不会输出错误日志，`IsTransition` 恢复为 `false`，`CurrentMainSceneId` 仍为过渡前场景的 ID
+- 被取消的 `BackScene` 已经将要离开的条目和返回目标移出历史。observer 会在下一次过渡完成时或 `PreReboot()` 时收到通知
+- 捕获异常并调用 `Reboot()` 时，请排除取消：`catch (Exception e) when (e is not OperationCanceledException)`
+- 如果应用仍在运行，而自己编写的处理被取消（例如以 `TaskCanceledException` 形式报告的超时），场景切换可能停在中途。请在该处抛出其他异常，以便调用方按失败处理
+- 如果自行实现了 `ISceneTransitionController`，请不要吞掉 `OperationCanceledException`。正常返回会被视为过渡已完成
+
+---
+
 ### 启动与重启
 
 `IApplicationLauncher`（实现为 `ApplicationLauncher`）负责应用的启动与重启流程。产品只需实现 `IApplicationLaunchProcess`，编写各个时机的处理。Launcher 场景是 Build Settings 中 index 0 的场景。

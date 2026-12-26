@@ -56,6 +56,9 @@ namespace Lighthouse.Scene
                 throw new InvalidOperationException($"[SceneTransitionWorker] Scene transition is not possible in the current phase. {CurrentTransitionPhase}");
             }
 
+            // Before any side effect (context, input block, loading priority), so a cancelled request leaves nothing behind.
+            cancelToken.ThrowIfCancellationRequested();
+
             CurrentTransitionPhase = null;
 
             var prevPriority = Application.backgroundLoadingPriority;
@@ -87,12 +90,19 @@ namespace Lighthouse.Scene
             {
                 foreach (var transitionPhase in transitionSequence)
                 {
+                    // Steps may complete without observing the token (e.g. scene loading at the end of Play mode).
+                    // Checked between phases so that a cancelled transition does not move on to the next phase.
+                    cancelToken.ThrowIfCancellationRequested();
+
                     CurrentTransitionPhase = transitionPhase;
 
                     var tasks = transitionPhase.Steps.Select(step => step.Run(context, cancelToken));
 
                     await UniTask.WhenAll(tasks);
                 }
+
+                // The last phase may also complete without observing the token. A cancelled transition is never reported as completed.
+                cancelToken.ThrowIfCancellationRequested();
             }
             catch (LHSceneInterceptException) when (CurrentTransitionPhase?.CanTransitionIntercept == true)
             {
@@ -104,9 +114,6 @@ namespace Lighthouse.Scene
                     $"[SceneTransitionController] LHSceneInterceptException was thrown in phase '{CurrentTransitionPhase?.GetType().Name}' " +
                     $"where CanTransitionIntercept is false. " +
                     $"LHSceneInterceptException must only be thrown during interceptable phases (e.g. LoadNextSceneStatePhase).", e);
-            }
-            catch (OperationCanceledException)
-            {
             }
             finally
             {

@@ -6,6 +6,7 @@ using Lighthouse.Input;
 using Lighthouse.Scene;
 using Lighthouse.Scene.SceneCamera;
 using Lighthouse.Scene.SceneTransitionPhase;
+using Lighthouse.Scene.SceneTransitionStep;
 using NUnit.Framework;
 using UnityEngine.TestTools;
 
@@ -114,17 +115,50 @@ namespace Lighthouse.Tests.EditMode
         });
 
         [UnityTest]
-        public IEnumerator InputIsBlockedDuringTransition_UnblockedAfterCompletion() => UniTask.ToCoroutine(async () =>
+        public IEnumerator InputIsBlockedDuringTransition_UnblockedAfterCompletionAndCancellation() => UniTask.ToCoroutine(async () =>
         {
             var diff = new SceneTransitionDiff(null, null, GroupB, IdB);
+            using var cancellationTokenSource = new CancellationTokenSource();
+            var firstStep = new RecordingStep();
+            var secondStep = new RecordingStep();
+            ISceneTransitionController phasedController = new SceneTransitionController(
+                new StubMainSceneManager(),
+                new StubModuleSceneManager(),
+                new StubSceneCameraManager(),
+                new PhasedSequenceProvider(new TestPhase(firstStep), new TestPhase(secondStep)),
+                contextFactory,
+                inputBlocker);
 
-            await controller.StartTransitionSequence(
+            await phasedController.StartTransitionSequence(
                 new TestTransitionData(IdB), diff, null, new SceneHistoryEntryId(1),
-                TransitionDirectionType.Forward, TransitionType.Exclusive, CancellationToken.None);
+                TransitionDirectionType.Forward, TransitionType.Exclusive, cancellationTokenSource.Token);
 
+            Assert.AreEqual(1, firstStep.RunCount);
+            Assert.AreEqual(1, secondStep.RunCount);
             Assert.IsTrue(inputBlocker.WasBlocked, "Block should have been called");
             Assert.IsTrue(inputBlocker.WasUnblocked, "UnBlock should have been called");
             Assert.AreEqual(0, inputBlocker.CurrentBlockCount, "Block and UnBlock calls should be balanced");
+
+            // The first phase completes without observing the cancellation; the transition must not move on to the second phase.
+            firstStep.OnRun = cancellationTokenSource.Cancel;
+
+            var cancelled = false;
+            try
+            {
+                await phasedController.StartTransitionSequence(
+                    new TestTransitionData(IdB), diff, null, new SceneHistoryEntryId(2),
+                    TransitionDirectionType.Forward, TransitionType.Exclusive, cancellationTokenSource.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled = true;
+            }
+
+            Assert.IsTrue(cancelled, "The cancellation should be thrown to the caller");
+            Assert.AreEqual(2, firstStep.RunCount);
+            Assert.AreEqual(1, secondStep.RunCount, "No phase should run after the cancellation");
+            Assert.AreEqual(0, inputBlocker.CurrentBlockCount, "UnBlock should be called on cancellation as well");
+            Assert.IsNull(((SceneTransitionController)phasedController).CurrentTransitionPhase);
         });
 
         // ---- stubs ----
@@ -181,6 +215,43 @@ namespace Lighthouse.Tests.EditMode
             static readonly ISceneTransitionPhase[] Empty = Array.Empty<ISceneTransitionPhase>();
             ISceneTransitionPhase[] ISceneTransitionSequenceProvider.CrossSequence => Empty;
             ISceneTransitionPhase[] ISceneTransitionSequenceProvider.ExclusiveSequence => Empty;
+        }
+
+        class PhasedSequenceProvider : ISceneTransitionSequenceProvider
+        {
+            readonly ISceneTransitionPhase[] phases;
+
+            public PhasedSequenceProvider(params ISceneTransitionPhase[] phases)
+            {
+                this.phases = phases;
+            }
+
+            ISceneTransitionPhase[] ISceneTransitionSequenceProvider.CrossSequence => phases;
+            ISceneTransitionPhase[] ISceneTransitionSequenceProvider.ExclusiveSequence => phases;
+        }
+
+        class TestPhase : ISceneTransitionPhase
+        {
+            public TestPhase(ISceneTransitionStep step)
+            {
+                Steps = new[] { step };
+            }
+
+            public ISceneTransitionStep[] Steps { get; }
+            public bool CanTransitionIntercept => false;
+        }
+
+        class RecordingStep : ISceneTransitionStep
+        {
+            public int RunCount { get; private set; }
+            public Action OnRun { get; set; }
+
+            public UniTask Run(ISceneTransitionContext context, CancellationToken cancelToken)
+            {
+                RunCount++;
+                OnRun?.Invoke();
+                return UniTask.CompletedTask;
+            }
         }
 
         class StubSceneCameraManager : ISceneCameraManager
