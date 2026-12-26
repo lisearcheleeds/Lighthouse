@@ -11,7 +11,7 @@ namespace Lighthouse.Tests.PlayMode
     /// </summary>
     sealed class RuntimeSceneApi : SceneManagerAPI, IDisposable
     {
-        readonly Dictionary<string, Type> rootComponents = new();
+        readonly Dictionary<string, Action<GameObject>> builders = new();
         readonly SceneManagerAPI previousApi;
 
         public RuntimeSceneApi()
@@ -25,26 +25,25 @@ namespace Lighthouse.Tests.PlayMode
             overrideAPI = previousApi;
         }
 
-        // The scene gets one root GameObject. It has the component, or no component when the type is null.
-        public void Register(string sceneName, Type rootComponent)
+        // The scene gets one root GameObject. The action adds the components, and they wake up in their scene.
+        // A later registration replaces the one before.
+        public void Register(string sceneName, Action<GameObject> addComponents)
         {
-            rootComponents.Add(sceneName, rootComponent);
+            builders[sceneName] = addComponents;
         }
 
         protected override AsyncOperation LoadSceneAsyncByNameOrIndex(string sceneName, int sceneBuildIndex, LoadSceneParameters parameters, bool mustCompleteNextFrame)
         {
-            if (sceneName == null || !rootComponents.TryGetValue(sceneName, out var rootComponent))
+            if (sceneName == null || !builders.TryGetValue(sceneName, out var addComponents))
             {
                 return base.LoadSceneAsyncByNameOrIndex(sceneName, sceneBuildIndex, parameters, mustCompleteNextFrame);
             }
 
             var root = new GameObject(sceneName);
-            if (rootComponent != null)
-            {
-                root.AddComponent(rootComponent);
-            }
-
+            root.SetActive(false);
+            addComponents(root);
             SceneManager.MoveGameObjectToScene(root, SceneManager.CreateScene(sceneName));
+            root.SetActive(true);
 
             // The scene is ready. Callers only need some operation that they can wait for.
             return Resources.UnloadUnusedAssets();
