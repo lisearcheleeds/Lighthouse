@@ -11,11 +11,16 @@ namespace Lighthouse.Editor.PostProcess.PlayModeStart
     /// The only writer of EditorSceneManager.playModeStartScene.
     /// Starting Play Mode from an arbitrary open scene builds that scene's scopes before the product starts,
     /// so Play Mode is redirected to PlayModeStartSceneSettings.StartScene.
+    /// While the feature is disabled, a start scene set by the project or another tool is left as it is.
     /// Does not know the Test Framework types; the test run state comes from PlayModeTestRunGuard.
     /// </summary>
     [InitializeOnLoad]
     internal static class PlayModeStartSceneProcessor
     {
+        // Path of the start scene written here. Kept across domain reloads like playModeStartScene itself, so that
+        // disabling the feature takes back this scene only.
+        internal const string WrittenStartSceneKey = "Lighthouse.PlayModeStartSceneProcessor.WrittenStartScene";
+
         static PlayModeStartSceneProcessor()
         {
             // Same as SceneEditProcessor.
@@ -60,38 +65,56 @@ namespace Lighthouse.Editor.PostProcess.PlayModeStart
             Apply(!EditorApplication.isPlayingOrWillChangePlaymode);
         }
 
+        static void Apply(bool canWriteStartScene)
+        {
+            var settings = LighthouseEditor.GetOrCreateSettings<PlayModeStartSceneSettings>();
+            Apply(settings, PlayModeTestRunGuard.IsTestRunActive, canWriteStartScene);
+        }
+
         // null may be written at any time: it never takes over the start of Play Mode, so the result does not depend on
         // whether the guard or this processor handles ExitingEditMode first.
         // The start scene is written only outside Play Mode or on ExitingEditMode. Writing it while playing or while
         // entering Play Mode (including the load after a domain reload) could take over a PlayMode test run.
-        static void Apply(bool canWriteStartScene)
+        internal static void Apply(PlayModeStartSceneSettings settings, bool isTestRunActive, bool canWriteStartScene)
         {
-            var startScene = ResolveStartScene();
+            if (!settings.EnablePlayModeStartScene)
+            {
+                TakeBackStartScene();
+                return;
+            }
+
+            var startScene = isTestRunActive ? null : ResolveStartScene(settings);
             if (startScene == null)
             {
                 EditorSceneManager.playModeStartScene = null;
+                SessionState.EraseString(WrittenStartSceneKey);
                 return;
             }
 
             if (canWriteStartScene)
             {
                 EditorSceneManager.playModeStartScene = startScene;
+                SessionState.SetString(WrittenStartSceneKey, AssetDatabase.GetAssetPath(startScene));
             }
         }
 
-        static SceneAsset ResolveStartScene()
+        static void TakeBackStartScene()
         {
-            if (PlayModeTestRunGuard.IsTestRunActive)
+            var writtenPath = SessionState.GetString(WrittenStartSceneKey, string.Empty);
+            if (writtenPath.Length == 0)
             {
-                return null;
+                return;
             }
 
-            var settings = LighthouseEditor.GetOrCreateSettings<PlayModeStartSceneSettings>();
-            if (!settings.EnablePlayModeStartScene)
+            SessionState.EraseString(WrittenStartSceneKey);
+            if (AssetDatabase.GetAssetPath(EditorSceneManager.playModeStartScene) == writtenPath)
             {
-                return null;
+                EditorSceneManager.playModeStartScene = null;
             }
+        }
 
+        static SceneAsset ResolveStartScene(PlayModeStartSceneSettings settings)
+        {
             var activeScenePath = EditorSceneManager.GetActiveScene().path;
             if (settings.ExcludedScenes.Any(scene => scene != null && AssetDatabase.GetAssetPath(scene) == activeScenePath))
             {

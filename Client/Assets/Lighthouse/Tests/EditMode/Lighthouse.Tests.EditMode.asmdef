@@ -3,6 +3,7 @@
     "rootNamespace": "",
     "references": [
         "Lighthouse.Runtime",
+        "Lighthouse.Editor",
         "UniTask",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

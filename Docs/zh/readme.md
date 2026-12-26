@@ -314,10 +314,19 @@ await applicationLauncher.Reboot();               // 返回标题画面、过渡
 从任意打开的场景（例如模块场景）进入 Play Mode 时，该场景的 LifetimeScope 会在产品启动之前被构建，导致启动失败。使用 `PlayModeStartSceneSettings` 可以让编辑器始终从固定的起始场景进入 Play Mode。
 
 - 设置资源：`Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset`（菜单 `Lighthouse/Settings/PlayModeStartSceneSettings`）。与 `SceneEditSettings` 相同，编辑器加载脚本时无论功能是否启用都会自动创建（batch mode 和构建播放器期间除外），打开菜单时也会创建。默认禁用，因此 Play Mode 不会改变。
-- `enablePlayModeStartScene`：默认禁用，导入包不会改变 Play Mode 的启动方式。
+- `enablePlayModeStartScene`：默认禁用，导入包不会改变 Play Mode 的启动方式。禁用期间，不会改动项目或其他工具通过 `EditorSceneManager.playModeStartScene` 设置的起始场景。
 - `startScene`：Play Mode 的起始场景。启用但未设置起始场景时，会作为错误输出日志，并从当前打开的场景开始 Play Mode。
 - `excludedScenes`：用于单独运行的场景（基准测试、沙盒等）。当其中之一为活动场景时，从该场景开始 Play Mode。
 - 在 Unity Test Framework 的测试运行期间不会切换起始场景。Test Framework 是可选引用（`versionDefines`），没有它时仅通过 PlayMode 测试用场景（`Assets/InitTestScene*`）进行检测。
+
+---
+
+### 进入 Play Mode 时的编译保护（仅限编辑器）
+
+如果禁用了进入 Play Mode 时的域重新加载（Enter Play Mode Options），当脚本编译插入到进入过程中时，域会在中途重新加载，首个场景会在注入之前运行。例如，切换分支后立即按下 Play 就会发生。此时 `PlayModeCompileGuard` 会取消进入 Play Mode，并输出错误日志。
+
+- 请等待编译结束后，再次进入 Play Mode
+- 无需任何设置。启用域重新加载时，它不做任何事
 
 ---
 
