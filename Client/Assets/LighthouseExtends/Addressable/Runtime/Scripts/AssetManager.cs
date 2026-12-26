@@ -4,9 +4,11 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
+using UnityEngine.Scripting;
 
 namespace LighthouseExtends.Addressable
 {
+    [Preserve]
     public sealed class AssetManager : IAssetManager
     {
         class Entry

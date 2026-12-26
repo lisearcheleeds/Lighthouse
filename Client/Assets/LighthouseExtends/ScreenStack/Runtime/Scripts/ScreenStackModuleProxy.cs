@@ -1,9 +1,11 @@
 using System;
 using Cysharp.Threading.Tasks;
 using Lighthouse;
+using UnityEngine.Scripting;
 
 namespace LighthouseExtends.ScreenStack
 {
+    [Preserve]
     public sealed class ScreenStackModuleProxy : IScreenStackModule, IScreenStackModuleProxy
     {
         IScreenStackModuleImpl module;

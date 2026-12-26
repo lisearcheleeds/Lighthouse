@@ -5,6 +5,7 @@
         "Lighthouse.Runtime",
         "Lighthouse.Editor",
         "UniTask",
+        "VContainer",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

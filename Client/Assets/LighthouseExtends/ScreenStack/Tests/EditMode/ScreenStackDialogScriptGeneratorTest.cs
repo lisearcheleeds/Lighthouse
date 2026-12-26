@@ -107,6 +107,19 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
             Assert.AreEqual("First file of Sample\n", File.ReadAllText(FirstFile));
         }
 
+        [TestCase("Product", "using UnityEngine;\nusing Product;\n")]
+        [TestCase("UnityEngine", "using UnityEngine;\n")]
+        [TestCase("", "using UnityEngine;\n")]
+        public void GenerateFiles_WritesEveryUsingOnce(string baseClassNamespace, string expected)
+        {
+            File.WriteAllText(Folder + "/Template/First.txt", "#OUTPUT {{DIALOG_NAME}}First.txt\nusing UnityEngine;\nusing {{BASE_CLASS_NAMESPACE}};\n");
+            var baseClass = new ScreenStackDialogBaseClassInfo { TypeName = "Base", Namespace = baseClassNamespace };
+
+            ScreenStackDialogScriptGenerator.GenerateFiles("Sample", baseClass, settings, template);
+
+            Assert.AreEqual(expected, File.ReadAllText(FirstFile));
+        }
+
         // null: it must not ask.
         void Generate(Func<string[], bool> canOverwrite)
         {

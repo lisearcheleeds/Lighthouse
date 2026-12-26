@@ -6,12 +6,14 @@ using Cysharp.Threading.Tasks;
 using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
 using UnityEngine;
+using UnityEngine.Scripting;
 
 namespace Lighthouse.Scene
 {
     /// <summary>
     /// Implements IMainSceneManager, loading main scenes additively and tracking them in a dictionary keyed by MainSceneId.
     /// </summary>
+    [Preserve]
     public class MainSceneManager : IMainSceneManager
     {
         readonly Dictionary<MainSceneId, MainSceneBase> loadedScenes = new();

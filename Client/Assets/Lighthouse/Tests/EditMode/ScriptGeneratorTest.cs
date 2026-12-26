@@ -98,6 +98,19 @@ namespace Lighthouse.Tests.EditMode
             Assert.AreEqual("First file of Sample\n", File.ReadAllText(FirstFile));
         }
 
+        [TestCase("Product", "using Product;\nusing UnityEngine;\n")]
+        [TestCase("UnityEngine", "using UnityEngine;\n")]
+        [TestCase("", "using UnityEngine;\n")]
+        public void GenerateFiles_WritesEveryUsingOnce(string baseClassNamespace, string expected)
+        {
+            File.WriteAllText(Folder + "/Template/First.txt", "#OUTPUT {{SCENE_NAME}}First.txt\nusing {{BASE_CLASS_NAMESPACE}};\nusing UnityEngine;\n");
+            var baseClass = new GenerateBaseClassInfo { TypeName = "Base", Namespace = baseClassNamespace };
+
+            SceneScriptGenerator.GenerateFiles("Sample", SceneType.MainScene, baseClass, settings, template);
+
+            Assert.AreEqual(expected, File.ReadAllText(FirstFile));
+        }
+
         [Test]
         public void Window_KeepsTheSelectedBaseClass_WhenItGetsTheFocus()
         {

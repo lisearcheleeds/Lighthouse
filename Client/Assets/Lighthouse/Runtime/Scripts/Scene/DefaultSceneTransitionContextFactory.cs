@@ -1,4 +1,5 @@
 using Lighthouse.Scene.SceneCamera;
+using UnityEngine.Scripting;
 
 namespace Lighthouse.Scene
 {
@@ -6,6 +7,7 @@ namespace Lighthouse.Scene
     /// Default implementation of ISceneTransitionContextFactory.
     /// Assembles a SceneTransitionContext from the provided transition data and manager references.
     /// </summary>
+    [Preserve]
     public class DefaultSceneTransitionContextFactory : ISceneTransitionContextFactory
     {
         public ISceneTransitionContext Create(

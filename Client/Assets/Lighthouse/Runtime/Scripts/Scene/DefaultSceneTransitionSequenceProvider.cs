@@ -1,4 +1,5 @@
 using Lighthouse.Scene.SceneTransitionPhase;
+using UnityEngine.Scripting;
 
 namespace Lighthouse.Scene
 {
@@ -6,6 +7,7 @@ namespace Lighthouse.Scene
     /// Default implementation of ISceneTransitionSequenceProvider.
     /// Returns the standard Exclusive and Cross phase sequences used by the built-in transition pipeline.
     /// </summary>
+    [Preserve]
     public sealed class DefaultSceneTransitionSequenceProvider : ISceneTransitionSequenceProvider
     {
         ISceneTransitionPhase[] ISceneTransitionSequenceProvider.CrossSequence { get; } =
