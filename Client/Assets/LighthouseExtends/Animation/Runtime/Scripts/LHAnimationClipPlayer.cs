@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -21,10 +22,23 @@ namespace LighthouseExtends.Animation
 
         CancellationTokenSource playCts;
 
-        public LHAnimationClipPlayer(Animator animator, AnimationClip[] animationClips)
+        public LHAnimationClipPlayer(Animator animator, AnimationClip[] animationClips) : this(animator, animationClips, null)
         {
-            this.animator = animator;
+        }
+
+        /// <summary>
+        /// For a component: takes the Animator on the same GameObject when none is assigned.
+        /// </summary>
+        internal LHAnimationClipPlayer(Animator animator, AnimationClip[] animationClips, Component owner)
+        {
+            this.animator = animator == null && owner != null ? owner.GetComponent<Animator>() : animator;
             this.animationClips = animationClips;
+
+            var clip = animationClips?.FirstOrDefault(x => x != null);
+            if (clip != null && this.animator == null)
+            {
+                Debug.LogError($"[LHAnimationClipPlayer] No Animator to play '{clip.name}' with. Assign an Animator, or add one to the GameObject of the component.", owner);
+            }
         }
 
         public void PlayAnimation(bool isRestart, bool isEndEvaluate, Action onComplete)
@@ -42,7 +56,7 @@ namespace LighthouseExtends.Animation
         {
             SetupContent();
 
-            if (!playableGraph.IsValid())
+            if (!CanPlay())
             {
                 return;
             }
@@ -65,9 +79,14 @@ namespace LighthouseExtends.Animation
 
                 await UniTask.WaitUntil(() => !playableGraph.IsValid() || playableGraph.IsDone(), cancellationToken: token);
 
-                if (isEndEvaluate && !token.IsCancellationRequested && ReferenceEquals(playCts, cts) && playableGraph.IsValid())
+                if (!CanPlay())
                 {
-                    SetTime(ref playableGraph, float.MaxValue);
+                    return;
+                }
+
+                if (isEndEvaluate && !token.IsCancellationRequested && ReferenceEquals(playCts, cts))
+                {
+                    SetToEnd(ref playableGraph);
                     playableGraph.Evaluate();
                 }
                 animator.enabled = false;
@@ -95,6 +114,7 @@ namespace LighthouseExtends.Animation
         public void ResetAnimation()
         {
             SetupContent();
+            Stop();
             ResetAnimationInternal();
         }
 
@@ -113,11 +133,11 @@ namespace LighthouseExtends.Animation
             SetupContent();
             CancelCurrentPlay();
 
-            if (playableGraph.IsValid())
+            if (CanPlay())
             {
                 animator.enabled = true;
 
-                SetTime(ref playableGraph, float.MaxValue);
+                SetToEnd(ref playableGraph);
                 playableGraph.Evaluate();
                 playableGraph.Stop();
 
@@ -154,9 +174,15 @@ namespace LighthouseExtends.Animation
             cts.Cancel();
         }
 
+        // Not without a clip, and not without an Animator. The Animator can also have been destroyed in the meantime.
+        bool CanPlay()
+        {
+            return playableGraph.IsValid() && animator != null;
+        }
+
         void SetupContent()
         {
-            if (!playableGraph.IsValid())
+            if (!playableGraph.IsValid() && animator != null)
             {
                 CreatePlayableGraph(ref playableGraph, animator, animationClips);
             }
@@ -164,7 +190,7 @@ namespace LighthouseExtends.Animation
 
         void ResetAnimationInternal()
         {
-            if (!playableGraph.IsValid())
+            if (!CanPlay())
             {
                 return;
             }
@@ -177,8 +203,10 @@ namespace LighthouseExtends.Animation
             animator.enabled = false;
         }
 
-        static void CreatePlayableGraph(ref PlayableGraph playableGraph ,Animator animator, AnimationClip[] clips)
+        static void CreatePlayableGraph(ref PlayableGraph playableGraph, Animator animator, AnimationClip[] animationClips)
         {
+            // A slot in the Inspector can be empty.
+            var clips = animationClips?.Where(x => x != null).ToArray();
             if (clips == null || clips.Length == 0)
             {
                 return;
@@ -203,6 +231,23 @@ namespace LighthouseExtends.Animation
             mixer.SetDuration(duration);
             AnimationPlayableOutput.Create(playableGraph, "output", animator).SetSourcePlayable(mixer);
             playableGraph.SetTimeUpdateMode(DirectorUpdateMode.UnscaledGameTime);
+        }
+
+        static void SetToEnd(ref PlayableGraph graph)
+        {
+            SetTime(ref graph, float.MaxValue);
+
+            // A clip with Loop Time is at its first frame again when its end is reached. It has to stop just before.
+            var root = graph.GetRootPlayable(0);
+            for (var i = 0; i < root.GetInputCount(); i++)
+            {
+                var playable = root.GetInput(i);
+                var clip = ((AnimationClipPlayable)playable).GetAnimationClip();
+                if (clip != null && clip.isLooping)
+                {
+                    playable.SetTime(clip.length * 0.999999f);
+                }
+            }
         }
 
         static void SetTime(ref PlayableGraph graph, float time)

@@ -268,6 +268,23 @@ Base class for dialogs and overlays.
 
 ---
 
+## Animation
+
+**Files:** `LighthouseExtends/Animation/Runtime/Scripts/`  
+**Namespace:** `LighthouseExtends.Animation`
+
+| Class | Description |
+|---|---|
+| `LHTransitionAnimator` | Component with In and Out `AnimationClip`s and a start delay for each. Call it from the hooks of a scene (`ResetInAnimation`, `InAnimation`, `OutAnimation`) or of a dialog (`ResetInAnimation`, `PlayInAnimation`, `EndInAnimation`, `PlayOutAnimation`, `EndOutAnimation`) |
+| `LHSceneTransitionAnimator`, `LHSceneTransitionAnimatorManager` | For several animated parts of one scene. The manager plays all of them. The settings `invokeResetInAnimation`, `invokeInAnimation` and `invokeOutAnimation` of an animator take it out of one of the calls |
+| `LHAnimationClipPlayer`, `LHAnimationClipPlayerComponent` | Play, reset, stop or skip clips without In and Out |
+
+- The clips of one list are played at the same time. Clips and delays run in real time, whatever `Time.timeScale` is.
+- The last call counts. It ends an animation that is playing or waiting for its delay, and the `UniTask` of that animation completes without an exception.
+- Without an assigned `Animator`, the one on the same GameObject is used.
+
+---
+
 ## TransitionDataBase
 
 **File:** `Lighthouse/Runtime/Scripts/Scene/TransitionDataBase.cs`
