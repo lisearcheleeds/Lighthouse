@@ -36,6 +36,16 @@ Without `ExclusiveInputService`, `LHButton` behaves identically to a standard `B
 
 Places a full-screen input blocker at a configurable canvas sort order. Supports system and normal tiers.
 
+```csharp
+// inputBlocker is IInputBlocker (namespace Lighthouse.Input). Input is blocked while at least one block is held.
+using (inputBlocker.Block<HomePresenter>())
+{
+    await LoadAsync();
+}
+```
+
+`Block<T>()` and `UnBlock<T>()` can also be called in pairs. Each block is released once, by whichever comes first.
+
 ### LHRaycastTargetObject
 
 A transparent `Graphic` that receives raycasts without rendering. Use it to define hit areas without an image asset.
