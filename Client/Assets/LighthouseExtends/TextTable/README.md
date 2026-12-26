@@ -53,7 +53,10 @@ string text = textTableService.GetText(
 
 ### Editor Window
 
-`Window > Lighthouse > TextTable Editor` — view, edit, and validate all keys and translations.
+`Lighthouse > TextTable > Open Editor` — view, edit, and validate all keys and translations.
+
+The **LHTextMeshPro View** tab lists the components of scenes and prefabs. `LHTextMeshPro` appears there when the TextMeshPro package is installed.
+To list a component of your own, implement `ITextKeyComponentProvider` in an editor assembly. The window finds the implementation by itself.
 
 ---
 

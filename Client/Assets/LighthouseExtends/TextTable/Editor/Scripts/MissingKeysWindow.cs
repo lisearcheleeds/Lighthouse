@@ -5,7 +5,7 @@ using UnityEngine;
 namespace LighthouseExtends.TextTable.Editor
 {
     /// <summary>
-    /// EditorWindow that lists LHTextMeshPro components whose TextKey has no matching entry in any TSV.
+    /// EditorWindow that lists the components whose TextKey has no matching entry in any TSV.
     /// Opened by the Check Missing button in TextTableEditorWindow.
     /// </summary>
     public class MissingKeysWindow : EditorWindow
