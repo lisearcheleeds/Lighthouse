@@ -12,6 +12,11 @@ namespace Lighthouse.Scene.SceneBase
     {
         public abstract ModuleSceneId ModuleSceneId { get; }
 
+        private protected override bool IsLeftBy(ISceneTransitionContext context)
+        {
+            return context.SceneTransitionDiff.DeactivateSceneModuleIds.Contains(ModuleSceneId);
+        }
+
         protected override UniTask OnEnter(ISceneTransitionContext context, CancellationToken cancelToken)
         {
             if (context.SceneTransitionDiff.ActivateSceneModuleIds.Contains(ModuleSceneId))

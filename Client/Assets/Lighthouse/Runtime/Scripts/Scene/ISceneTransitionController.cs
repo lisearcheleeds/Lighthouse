@@ -17,5 +17,24 @@ namespace Lighthouse.Scene
             TransitionDirectionType transitionDirectionType,
             TransitionType transitionType,
             CancellationToken cancelToken);
+
+        /// <summary>
+        /// Creates the context for the OnLeave calls of a reboot. When it is null, SceneManager uses a SceneTransitionContext.
+        /// </summary>
+        ISceneTransitionContext CreateRebootContext(SceneTransitionDiff sceneTransitionDiff, SceneHistoryEntryId currentHistoryEntryId)
+        {
+            return null;
+        }
+
+        /// <summary>
+        /// Blocks the input until UnblockInput is called. For a reboot, where the input stays blocked between the transitions.
+        /// </summary>
+        void BlockInput()
+        {
+        }
+
+        void UnblockInput()
+        {
+        }
     }
 }

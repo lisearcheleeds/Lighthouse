@@ -59,7 +59,7 @@ The `guide` variants start from the Universal 3D template, like a reader of the 
   Whatever the guide marks as part of a package that is not installed is left out, as the guide tells its reader.
 - **Menus, fields and values** are used by the names in the guide: a menu item is executed by its path, and a field is set by its label in the Inspector.
   `GuideStages.cs` looks each name up in the text of its section, so a name that the guide does not mention (any more) is an error.
-- **Playing** happens after the sections that say "press Play". Buttons are clicked with a real raycast at the place where they are drawn, texts are compared with
+- **Playing** happens after the sections that say "press Play", and once more with a reboot (section 5-4). Buttons are clicked with a real raycast at the place where they are drawn, texts are compared with
   the tables, and screenshots are written to the `Guide` folder of the project. There must be exactly one camera, one EventSystem and one Audio Listener.
 - **The object for the editor** (section 1-4), which Lighthouse places in open scenes, is off in batch mode. The check turns it on, because it must not get into Play Mode.
 - An error in the log, a compile error, or a section that takes longer than five minutes stops the check.

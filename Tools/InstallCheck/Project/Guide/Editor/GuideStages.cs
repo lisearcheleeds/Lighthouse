@@ -93,6 +93,7 @@ namespace InstallCheck
             HasScreenStack ? new GuideStage("9-6: play", OpenLauncher, GuidePlay.Dialog) : null,
             HasScreenStack && HasInputLayer ? WriteFilesOf("9-7") : null,
             HasScreenStack && HasInputLayer ? new GuideStage("9-7: play", OpenLauncher, GuidePlay.Back) : null,
+            new GuideStage("5-4: play", OpenLauncher, GuidePlay.Reboot),
             new GuideStage("examples", WriteExamples, verify: CompileCheck.Verify)
         }.Where(stage => stage != null).ToArray();
 

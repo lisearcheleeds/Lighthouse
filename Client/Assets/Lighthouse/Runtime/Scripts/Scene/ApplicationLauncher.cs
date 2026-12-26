@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using UnityEngine;
 using VContainer;
 
 namespace Lighthouse.Scene
@@ -104,16 +105,32 @@ namespace Lighthouse.Scene
 
         async UniTask RebootCore(CancellationToken cancellationToken)
         {
-            await UniTask.WaitWhile(() => sceneManager.IsTransition, cancellationToken: cancellationToken);
+            await ReplaceScenesWithLauncher(cancellationToken);
 
-            await launchProcess.OnPreReboot(cancellationToken);
-            await sceneManager.PreReboot();
+            // The token of the caller often belongs to one of the scenes that are gone now. It must not stop the reboot halfway.
+            await RunFirstLaunchIfNeeded(Application.exitCancellationToken);
+            await RunLaunchAndEnter(Application.exitCancellationToken);
+        }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            await launcherSceneLoader.LoadLauncherSceneSingle();
-
-            await RunFirstLaunchIfNeeded(cancellationToken);
-            await RunLaunchAndEnter(cancellationToken);
+        async UniTask ReplaceScenesWithLauncher(CancellationToken cancellationToken)
+        {
+            var rebootHandle = sceneManager.BeginReboot();
+            try
+            {
+                await UniTask.WaitWhile(() => sceneManager.IsTransition, cancellationToken: cancellationToken);
+                await sceneManager.PreReboot(() =>
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return launchProcess.OnPreReboot(cancellationToken);
+                });
+                await launcherSceneLoader.LoadLauncherSceneSingle();
+            }
+            finally
+            {
+                // OnPreReboot may have ended on another thread.
+                await UniTask.SwitchToMainThread();
+                rebootHandle?.Dispose();
+            }
         }
 
         async UniTask RunFirstLaunchIfNeeded(CancellationToken cancellationToken)
@@ -124,12 +141,14 @@ namespace Lighthouse.Scene
             }
 
             await launchProcess.OnFirstLaunch(cancellationToken);
+            await UniTask.SwitchToMainThread();
             firstLaunchCompleted = true;
         }
 
         async UniTask RunLaunchAndEnter(CancellationToken cancellationToken)
         {
             await launchProcess.OnLaunch(cancellationToken);
+            await UniTask.SwitchToMainThread();
 
             var entryTransitionData = launchProcess.GetEntryTransitionData();
             if (entryTransitionData == null)

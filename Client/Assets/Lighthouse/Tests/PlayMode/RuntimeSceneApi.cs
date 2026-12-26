@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityScene = UnityEngine.SceneManagement.Scene;
 
 namespace Lighthouse.Tests.PlayMode
 {
@@ -13,7 +14,11 @@ namespace Lighthouse.Tests.PlayMode
     public sealed class RuntimeSceneApi : SceneManagerAPI, IDisposable
     {
         readonly Dictionary<string, Action<GameObject>> builders = new();
+        readonly List<UnityScene> scenes = new();
         readonly SceneManagerAPI previousApi;
+
+        string launcherSceneName;
+        UnityScene launcherScene;
 
         public RuntimeSceneApi()
         {
@@ -33,31 +38,67 @@ namespace Lighthouse.Tests.PlayMode
             builders[sceneName] = addComponents;
         }
 
+        // Puts the scene at build index 0 as well.
+        public void RegisterLauncher(string sceneName, Action<GameObject> addComponents)
+        {
+            Register(sceneName, addComponents);
+            launcherSceneName = sceneName;
+        }
+
         // The roots of the registered scenes that are loaded now.
         public IReadOnlyList<GameObject> GetRoots()
         {
-            return Enumerable.Range(0, SceneManager.sceneCount)
-                .Select(SceneManager.GetSceneAt)
-                .Where(scene => scene.isLoaded && builders.ContainsKey(scene.name))
+            return scenes
+                .Where(scene => scene.isLoaded)
                 .Select(scene => scene.GetRootGameObjects().Single())
                 .ToArray();
         }
 
+        protected override UnityScene GetSceneByBuildIndex(int buildIndex)
+        {
+            return IsLauncher(buildIndex) ? launcherScene : base.GetSceneByBuildIndex(buildIndex);
+        }
+
         protected override AsyncOperation LoadSceneAsyncByNameOrIndex(string sceneName, int sceneBuildIndex, LoadSceneParameters parameters, bool mustCompleteNextFrame)
         {
-            if (sceneName == null || !builders.TryGetValue(sceneName, out var addComponents))
+            var runtimeSceneName = sceneName == null && IsLauncher(sceneBuildIndex) ? launcherSceneName : sceneName;
+            if (runtimeSceneName == null || !builders.TryGetValue(runtimeSceneName, out var addComponents))
             {
                 return base.LoadSceneAsyncByNameOrIndex(sceneName, sceneBuildIndex, parameters, mustCompleteNextFrame);
             }
 
-            var root = new GameObject(sceneName);
+            var replacedScenes = parameters.loadSceneMode == LoadSceneMode.Single
+                ? GetRoots().Select(replacedRoot => replacedRoot.scene).ToArray()
+                : Array.Empty<UnityScene>();
+
+            // After a reboot that has failed, the next one replaces the Launcher scene by itself. CreateScene cannot use the name twice.
+            var isReplacingItself = replacedScenes.Any(replacedScene => replacedScene.name == runtimeSceneName);
+            var scene = SceneManager.CreateScene(isReplacingItself ? $"{runtimeSceneName} (new)" : runtimeSceneName);
+            scenes.Add(scene);
+            if (runtimeSceneName == launcherSceneName)
+            {
+                launcherScene = scene;
+            }
+
+            var root = new GameObject(runtimeSceneName);
             root.SetActive(false);
             addComponents(root);
-            SceneManager.MoveGameObjectToScene(root, SceneManager.CreateScene(sceneName));
+            SceneManager.MoveGameObjectToScene(root, scene);
             root.SetActive(true);
 
             // The scene is ready. Callers only need some operation that they can wait for. This one finds nothing.
-            return Resources.LoadAsync(sceneName);
+            AsyncOperation operation = Resources.LoadAsync(runtimeSceneName);
+            foreach (var replacedScene in replacedScenes)
+            {
+                operation = SceneManager.UnloadSceneAsync(replacedScene);
+            }
+
+            return operation;
+        }
+
+        bool IsLauncher(int buildIndex)
+        {
+            return launcherSceneName != null && buildIndex == 0;
         }
     }
 }
