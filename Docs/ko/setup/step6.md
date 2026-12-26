@@ -55,7 +55,7 @@ Scene List:
   3: Assets/.../Scene/ModuleScene/Background/Background.unity
 ```
 
-> 이 목록이 변경되면 `SceneIdGenerator`가 `LighthouseGenerated` 폴더의 `YourProductMainSceneId` / `YourProductModuleSceneId` 클래스를 자동으로 재생성합니다. ID의 이름은 씬 파일의 이름과 같습니다.
+> 이 목록이 변경되면 `SceneIdGenerator`가 `LighthouseGenerated` 폴더의 `YourProductMainSceneId` / `YourProductModuleSceneId` 클래스를 자동으로 재생성합니다. ID의 이름은 씬 파일의 이름과 같습니다. 번호는 목록의 순서로 정해지며, 순서를 바꾸면 달라집니다. ID를 저장할 때는 번호가 아니라 `Name`을 사용하세요.
 
 ### 6-3. 수동 생성
 

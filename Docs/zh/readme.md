@@ -87,7 +87,11 @@ new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 });
 ```
 
-属于同一 `SceneGroup` 的场景会被缓存。只有在跨组跳转时才会发生场景的加载与卸载，因此可以通过调整组的粒度来平衡性能与内存占用。
+`SceneGroup` 的主场景会在进入该组时全部加载，并一直保留到离开该组为止。因此可以通过调整组的粒度来平衡性能与内存占用。
+
+模块场景则跟随当前显示的主场景加载。下一个主场景不使用的模块，即使在同一组内也会被卸载，需要时再重新加载。在上面的示例中，每次从 `Detail` 过渡到 `Home` 都会加载 `Footer`。如果希望组内的过渡不加载任何场景，请让各主场景使用相同的模块。
+
+未显示的主场景处于停用状态，因此不会调用 `Update`。而 VContainer 的入口点（`ITickable` 等）不属于任何游戏对象，只要场景处于加载状态就会一直运行。请让它们在 `OnEnter` 之前和 `OnLeave` 之后不做任何事。
 
 ---
 
@@ -148,6 +152,8 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 }
 ```
 
+`OnEnter` 会启用放置该组件的游戏对象，`OnLeave` 会停用它。请把场景要显示的内容全部放在它的下面。场景文件中的其他根对象会一直保持启用，即使正在显示同一组的其他场景。
+
 #### CanvasMainSceneBase\<TTransitionData\>
 
 适用于拥有 UI Canvas 的主场景的基类。自动控制 `CanvasGroup` 的 Alpha 值（加载时=0，进入时=1，离开时=0）。需要 `CanvasGroup` 和 `SceneCanvasInitializer` 组件。
@@ -157,6 +163,40 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 #### ModuleSceneBase
 
 多个主场景共享的模块场景（Header、Footer 等）的基类。根据 `SceneTransitionDiff` 自动切换游戏对象的 Active 状态。
+
+每次过渡都会调用这些钩子，一直显示在画面上的模块也不例外。
+
+- `Cross`：依次为 `OnEnter`、`InAnimation` 与 `OutAnimation`、`OnLeave`。在同一个 `SceneGroup` 内，出现或消失的模块也会被调用全部钩子
+- `Exclusive`：依次为 `OutAnimation`、`OnLeave`、`OnEnter`、`InAnimation`
+
+因此，在 `OnEnter` 中启用、在 `OnLeave` 中停用的内容，在 `Cross` 过渡之后会处于停用状态，即使模块仍然显示在画面上。在 `OnEnter` 中开始的订阅，会在 `OnLeave` 取消之前再开始一次。这类成对的处理请放在 `OnSetup` 和 `OnDestroy` 中。模块是否真的出现或消失，可以通过 `SceneTransitionDiff` 判断。以动画为例：
+
+```csharp
+// 一直显示的 Header 不播放动画
+public override void ResetInAnimation(ISceneTransitionContext context)
+{
+    if (IsNew(context))
+    {
+        animator.ResetInAnimation();
+    }
+}
+
+protected override UniTask InAnimation(ISceneTransitionContext context)
+{
+    return IsNew(context) ? animator.InAnimation() : UniTask.CompletedTask;
+}
+
+protected override UniTask OutAnimation(ISceneTransitionContext context)
+{
+    var isLeaving = context.SceneTransitionDiff.DeactivateSceneModuleIds.Contains(ModuleSceneId);
+    return isLeaving ? animator.OutAnimation() : UniTask.CompletedTask;
+}
+
+bool IsNew(ISceneTransitionContext context)
+{
+    return context.SceneTransitionDiff.ActivateSceneModuleIds.Contains(ModuleSceneId);
+}
+```
 
 #### CanvasModuleSceneBase
 
@@ -177,10 +217,34 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 | `OutAnimation(context)` | 离开动画播放时 | 还有 `OnBeginOutAnimation` / `OnCompleteOutAnimation` |
 | `OnLeave(context, ct)` | 离开时 | 重启前也会调用。此时 `context.SceneTransitionDiff.NextMainSceneId` 为 `null` |
 | `OnUnload()` | 场景组卸载时 | 重启前也会调用 |
-| `OnSceneTransitionFinished(diff)` | 过渡完全完成后 | |
+| `OnSceneTransitionFinished(diff)` | 过渡的最后，动画之后 | `IsTransition` 仍为 `true`。若要从这里开始下一次过渡，请等到它变为 `false` |
 | `ResetInAnimation(context)` | 加载阶段之后以及 `OnEnter` 之后 | 设置 InAnimation 的初始状态。每次过渡都会调用 |
 
 从 `context`（`ISceneTransitionContext`）可以访问 `TransitionData`、`SceneTransitionDiff`、`TransitionDirectionType`、`TransitionType`、`CurrentHistoryEntryId`、`NextHistoryEntryId` 等。
+
+#### 在哪里加载数据
+
+| 位置 | 时机 | 下一个场景的状态 |
+|---|---|---|
+| 过渡数据的 `LoadSceneState` | 每次过渡时，离开当前场景之前 | 如果不在同一组，则尚未加载。过渡数据不会被注入任何对象 |
+| `OnSetup()` | 首次 `OnEnter` 之前 | 不可见 |
+| 重写的 `OnEnter(context, ct)`，在调用基类方法之前 | 每次进入时 | 不可见 |
+| `OnEnter(data, context, ct)` | 在那之后 | 已经可见 |
+
+启用场景的是 `OnEnter(context, ct)` 的基类方法。请在调用它之前加载场景所需的内容：
+
+```csharp
+protected override async UniTask OnEnter(ISceneTransitionContext context, CancellationToken ct)
+{
+    var data = (ShopTransitionData)context.TransitionData;
+    items = await itemRepository.LoadItems(data.ShopId, ct);
+
+    // 场景在这里变为可见
+    await base.OnEnter(context, ct);
+}
+```
+
+如果上一个或下一个场景有自己的摄像机，在此期间用 UI 摄像机显示加载画面需要 `UICameraFallback`（参见 [SceneCameraManager](#scenecameramanager)）。
 
 ---
 

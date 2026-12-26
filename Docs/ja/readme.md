@@ -87,7 +87,11 @@ new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 });
 ```
 
-同じ `SceneGroup` に属するシーンはキャッシュされます。グループをまたぐ遷移でのみシーンのロード・アンロードが発生するため、グループの粒度によってパフォーマンスとメモリのバランスを調整できます。
+`SceneGroup` のメインシーンは、グループに入るときにすべてロードされ、グループを出るまで残ります。そのため、グループの粒度によってパフォーマンスとメモリのバランスを調整できます。
+
+モジュールシーンは、表示中のメインシーンに合わせてロードされます。次のメインシーンが使わないモジュールは、同じグループの中でもアンロードされ、必要になるともう一度ロードされます。上の例では、`Detail` から `Home` への遷移のたびに `Footer` をロードします。グループ内の遷移で何もロードしたくないときは、メインシーンのモジュールの組み合わせをそろえてください。
+
+表示していないメインシーンは無効になっているので、`Update` は呼ばれません。一方、VContainer のエントリポイント（`ITickable` など）はゲームオブジェクトに属さないので、シーンがロードされている間は動き続けます。`OnEnter` の前と `OnLeave` の後は、何もしないようにしてください。
 
 ---
 
@@ -148,6 +152,8 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 }
 ```
 
+`OnEnter` は、このコンポーネントを置いたゲームオブジェクトを有効にし、`OnLeave` は無効にします。シーンに表示するものは、すべてその子にしてください。シーンファイルにある他のルートオブジェクトは、同じグループの別のシーンを表示している間も有効なままです。
+
 #### CanvasMainSceneBase\<TTransitionData\>
 
 UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGroup` のアルファ値を自動制御します（ロード時=0、入場時=1、離脱時=0）。`CanvasGroup` と `SceneCanvasInitializer` コンポーネントが必要です。
@@ -157,6 +163,40 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 #### ModuleSceneBase
 
 複数のメインシーンで共有されるモジュールシーン（ヘッダー・フッター等）の基底クラスです。`SceneTransitionDiff` に基づいてゲームオブジェクトの Active を自動で切り替えます。
+
+フックは、どの遷移でも呼ばれます。表示されたままのモジュールでも同じです。
+
+- `Cross`: `OnEnter`、`InAnimation` と `OutAnimation`、`OnLeave` の順。同じ `SceneGroup` の中では、出入りするモジュールでもすべて呼ばれる
+- `Exclusive`: `OutAnimation`、`OnLeave`、`OnEnter`、`InAnimation` の順
+
+そのため、`OnEnter` で有効にして `OnLeave` で無効にするものは、`Cross` の遷移の後、モジュールが表示されていても無効になります。`OnEnter` で始める購読は、`OnLeave` で解除する前にもう一度始まります。このように対になる処理は、`OnSetup` と `OnDestroy` で行ってください。モジュールが本当に出入りするかどうかは、`SceneTransitionDiff` で分かります。アニメーションの例です。
+
+```csharp
+// 表示されたままのヘッダーは、アニメーションしない
+public override void ResetInAnimation(ISceneTransitionContext context)
+{
+    if (IsNew(context))
+    {
+        animator.ResetInAnimation();
+    }
+}
+
+protected override UniTask InAnimation(ISceneTransitionContext context)
+{
+    return IsNew(context) ? animator.InAnimation() : UniTask.CompletedTask;
+}
+
+protected override UniTask OutAnimation(ISceneTransitionContext context)
+{
+    var isLeaving = context.SceneTransitionDiff.DeactivateSceneModuleIds.Contains(ModuleSceneId);
+    return isLeaving ? animator.OutAnimation() : UniTask.CompletedTask;
+}
+
+bool IsNew(ISceneTransitionContext context)
+{
+    return context.SceneTransitionDiff.ActivateSceneModuleIds.Contains(ModuleSceneId);
+}
+```
 
 #### CanvasModuleSceneBase
 
@@ -177,10 +217,34 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 | `OutAnimation(context)` | 離脱アニメーション再生時 | `OnBeginOutAnimation` / `OnCompleteOutAnimation` もあり |
 | `OnLeave(context, ct)` | 離脱時 | 再起動の前にも呼ばれる。その時の `context.SceneTransitionDiff.NextMainSceneId` は `null` |
 | `OnUnload()` | シーングループのアンロード時 | 再起動の前にも呼ばれる |
-| `OnSceneTransitionFinished(diff)` | 遷移が完全に完了した後 | |
+| `OnSceneTransitionFinished(diff)` | 遷移の最後。アニメーションの後 | `IsTransition` はまだ `true`。ここから次の遷移を始めるときは、`false` になるまで待つ |
 | `ResetInAnimation(context)` | ロードのフェーズの後と `OnEnter` の後 | InAnimation の初期状態にする。どの遷移でも呼ばれる |
 
 `context` (`ISceneTransitionContext`) からは `TransitionData`・`SceneTransitionDiff`・`TransitionDirectionType`・`TransitionType`・`CurrentHistoryEntryId`・`NextHistoryEntryId` などが参照できます。
+
+#### データをロードする場所
+
+| 場所 | タイミング | 次のシーンの状態 |
+|---|---|---|
+| 遷移データの `LoadSceneState` | 遷移のたび。今のシーンを離れる前 | 同じグループでなければ、まだロードされていない。遷移データには何も注入されない |
+| `OnSetup()` | 最初の `OnEnter` の前 | 見えていない |
+| `OnEnter(context, ct)` のオーバーライドで、基底メソッドを呼ぶ前 | 入場のたび | 見えていない |
+| `OnEnter(data, context, ct)` | その後 | もう見えている |
+
+シーンを有効にするのは、`OnEnter(context, ct)` の基底メソッドです。シーンに必要なものは、それを呼ぶ前にロードしてください。
+
+```csharp
+protected override async UniTask OnEnter(ISceneTransitionContext context, CancellationToken ct)
+{
+    var data = (ShopTransitionData)context.TransitionData;
+    items = await itemRepository.LoadItems(data.ShopId, ct);
+
+    // ここでシーンが見えるようになる
+    await base.OnEnter(context, ct);
+}
+```
+
+前のシーンか次のシーンが専用のカメラを持つ場合、その間に UI 用カメラでローディング画面を表示するには `UICameraFallback` が必要です（[SceneCameraManager](#scenecameramanager) を参照）。
 
 ---
 

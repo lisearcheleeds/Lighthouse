@@ -501,3 +501,5 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 
 > `LHSceneInterceptException` is only valid in `LoadNextSceneStatePhase` (`CanTransitionIntercept = true`).  
 > Throwing it in any other phase is reported as an `InvalidOperationException` to alert the developer.
+
+> Do not redirect to the scene that is on screen: that ends with an `InvalidOperationException` too. If the home scene can start this transition, redirect to another scene, or check the expiry before you call `TransitionScene`.

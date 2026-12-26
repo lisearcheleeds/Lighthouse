@@ -87,7 +87,11 @@ new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 });
 ```
 
-같은 `SceneGroup`에 속하는 씬은 캐시됩니다. 그룹을 넘나드는 전환 시에만 씬의 로드·언로드가 발생하므로 그룹의 단위에 따라 성능과 메모리의 균형을 조절할 수 있습니다.
+`SceneGroup`의 메인 씬은 그룹에 들어갈 때 모두 로드되고, 그룹을 벗어날 때까지 남아 있습니다. 따라서 그룹의 단위에 따라 성능과 메모리의 균형을 조절할 수 있습니다.
+
+모듈 씬은 표시 중인 메인 씬에 맞춰 로드됩니다. 다음 메인 씬이 사용하지 않는 모듈은 같은 그룹 안에서도 언로드되고, 필요해지면 다시 로드됩니다. 위의 예에서는 `Detail`에서 `Home`으로 전환할 때마다 `Footer`를 로드합니다. 그룹 안의 전환에서 아무것도 로드하지 않으려면 메인 씬들의 모듈 구성을 같게 하세요.
+
+표시되지 않는 메인 씬은 비활성 상태이므로 `Update`가 호출되지 않습니다. 반면 VContainer의 엔트리 포인트(`ITickable` 등)는 게임오브젝트에 속하지 않으므로, 씬이 로드되어 있는 동안 계속 동작합니다. `OnEnter` 전과 `OnLeave` 후에는 아무것도 하지 않도록 하세요.
 
 ---
 
@@ -148,6 +152,8 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 }
 ```
 
+`OnEnter`는 이 컴포넌트가 놓인 게임오브젝트를 활성화하고, `OnLeave`는 비활성화합니다. 씬에 표시할 것은 모두 그 자식으로 두세요. 씬 파일의 다른 루트 오브젝트는 같은 그룹의 다른 씬이 표시되는 동안에도 활성 상태로 남습니다.
+
 #### CanvasMainSceneBase\<TTransitionData\>
 
 UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup`의 알파값을 자동 제어합니다(로드 시=0, 진입 시=1, 이탈 시=0). `CanvasGroup`과 `SceneCanvasInitializer` 컴포넌트가 필요합니다.
@@ -157,6 +163,40 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 #### ModuleSceneBase
 
 여러 메인 씬에서 공유되는 모듈 씬(헤더·푸터 등)의 기반 클래스입니다. `SceneTransitionDiff`를 기반으로 게임오브젝트의 Active를 자동으로 전환합니다.
+
+훅은 모든 전환에서 호출됩니다. 계속 표시되는 모듈도 마찬가지입니다.
+
+- `Cross`: `OnEnter`, `InAnimation`과 `OutAnimation`, `OnLeave` 순서. 같은 `SceneGroup` 안에서는 들어오거나 나가는 모듈에서도 모두 호출됨
+- `Exclusive`: `OutAnimation`, `OnLeave`, `OnEnter`, `InAnimation` 순서
+
+따라서 `OnEnter`에서 활성화하고 `OnLeave`에서 비활성화하는 것은 `Cross` 전환 후에 모듈이 표시되고 있어도 비활성 상태가 됩니다. `OnEnter`에서 시작하는 구독은 `OnLeave`에서 해제하기 전에 한 번 더 시작됩니다. 이렇게 짝을 이루는 처리는 `OnSetup`과 `OnDestroy`에서 하세요. 모듈이 실제로 들어오거나 나가는지는 `SceneTransitionDiff`로 알 수 있습니다. 애니메이션의 예입니다.
+
+```csharp
+// 계속 표시되는 헤더는 애니메이션하지 않음
+public override void ResetInAnimation(ISceneTransitionContext context)
+{
+    if (IsNew(context))
+    {
+        animator.ResetInAnimation();
+    }
+}
+
+protected override UniTask InAnimation(ISceneTransitionContext context)
+{
+    return IsNew(context) ? animator.InAnimation() : UniTask.CompletedTask;
+}
+
+protected override UniTask OutAnimation(ISceneTransitionContext context)
+{
+    var isLeaving = context.SceneTransitionDiff.DeactivateSceneModuleIds.Contains(ModuleSceneId);
+    return isLeaving ? animator.OutAnimation() : UniTask.CompletedTask;
+}
+
+bool IsNew(ISceneTransitionContext context)
+{
+    return context.SceneTransitionDiff.ActivateSceneModuleIds.Contains(ModuleSceneId);
+}
+```
 
 #### CanvasModuleSceneBase
 
@@ -177,10 +217,34 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 | `OutAnimation(context)` | 이탈 애니메이션 재생 시 | `OnBeginOutAnimation` / `OnCompleteOutAnimation`도 있음 |
 | `OnLeave(context, ct)` | 이탈 시 | 재시작 전에도 호출됨. 이때 `context.SceneTransitionDiff.NextMainSceneId`는 `null` |
 | `OnUnload()` | 씬 그룹 언로드 시 | 재시작 전에도 호출됨 |
-| `OnSceneTransitionFinished(diff)` | 전환이 완전히 완료된 후 | |
+| `OnSceneTransitionFinished(diff)` | 전환의 마지막. 애니메이션 후 | `IsTransition`은 아직 `true`. 여기서 다음 전환을 시작하려면 `false`가 될 때까지 기다림 |
 | `ResetInAnimation(context)` | 로드 페이즈 후와 `OnEnter` 후 | InAnimation의 초기 상태로 설정. 모든 전환에서 호출됨 |
 
 `context` (`ISceneTransitionContext`)에서는 `TransitionData`·`SceneTransitionDiff`·`TransitionDirectionType`·`TransitionType`·`CurrentHistoryEntryId`·`NextHistoryEntryId` 등을 참조할 수 있습니다.
+
+#### 데이터를 로드하는 위치
+
+| 위치 | 타이밍 | 다음 씬의 상태 |
+|---|---|---|
+| 전환 데이터의 `LoadSceneState` | 전환할 때마다. 현재 씬을 떠나기 전 | 같은 그룹이 아니면 아직 로드되지 않음. 전환 데이터에는 아무것도 주입되지 않음 |
+| `OnSetup()` | 첫 `OnEnter` 전 | 보이지 않음 |
+| `OnEnter(context, ct)`의 오버라이드에서 기반 메서드를 호출하기 전 | 진입할 때마다 | 보이지 않음 |
+| `OnEnter(data, context, ct)` | 그 후 | 이미 보임 |
+
+씬을 활성화하는 것은 `OnEnter(context, ct)`의 기반 메서드입니다. 씬에 필요한 것은 그것을 호출하기 전에 로드하세요.
+
+```csharp
+protected override async UniTask OnEnter(ISceneTransitionContext context, CancellationToken ct)
+{
+    var data = (ShopTransitionData)context.TransitionData;
+    items = await itemRepository.LoadItems(data.ShopId, ct);
+
+    // 여기서 씬이 보이게 됨
+    await base.OnEnter(context, ct);
+}
+```
+
+이전 씬이나 다음 씬에 전용 카메라가 있다면 그동안 UI용 카메라로 로딩 화면을 표시하는 데 `UICameraFallback`이 필요합니다([SceneCameraManager](#scenecameramanager) 참조).
 
 ---
 

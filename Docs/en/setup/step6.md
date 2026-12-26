@@ -55,7 +55,7 @@ Scene List:
   3: Assets/.../Scene/ModuleScene/Background/Background.unity
 ```
 
-> When this list changes, `SceneIdGenerator` automatically regenerates the `YourProductMainSceneId` / `YourProductModuleSceneId` classes in the `LighthouseGenerated` folder. The names of the ids are the names of the scene files.
+> When this list changes, `SceneIdGenerator` automatically regenerates the `YourProductMainSceneId` / `YourProductModuleSceneId` classes in the `LighthouseGenerated` folder. The names of the ids are the names of the scene files. Their numbers follow the order in this list and can change, so save the `Name` of an id, not its number.
 
 ### 6-3. Manual Generation
 
