@@ -20,8 +20,6 @@ namespace LighthouseExtends.UIComponent.Editor.RaycastTargetObject
             raycastPaddingProperty = serializedObject.FindProperty("m_RaycastPadding");
 
             raycastTargetObject = (LHRaycastTargetObject)target;
-            raycastTargetObject.color = Color.clear;
-
             raycastTargetRectTransform = raycastTargetObject.GetComponent<RectTransform>();
         }
 

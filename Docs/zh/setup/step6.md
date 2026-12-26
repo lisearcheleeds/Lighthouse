@@ -2,46 +2,60 @@
 
 ## 设置指南 — 目录
 
-- [Step 1: 生成设置资产](./step1.md)
+- [Step 1: 生成设置资源](./step1.md)
 - [Step 2: ScreenStack 设置](./step2.md)
 - [Step 3: TextTable 设置](./step3.md)
 - [Step 4: VContainer LifetimeScope 实现](./step4.md)
-- [Step 5: Launcher 场景及 Launcher 实现](./step5.md)
+- [Step 5: Launcher 场景及启动流程](./step5.md)
 - [Step 6: 创建场景文件并注册到 Build Settings](./step6.md)
 - [Step 7: 生成场景脚本](./step7.md)
 - [Step 8: 场景 LifetimeScope 及基类实现](./step8.md)
+- [Step 9: 对话框（ScreenStack）](./step9.md)
 
 ---
 
-### 场景文件命名规则
+### 6-1. 创建场景文件
 
-Lighthouse 的 `SceneIdGenerator` 通过 Build Settings 中注册的场景路径所含关键字来判断场景类型。
+使用 **Empty** 模板创建三个场景，并保存到 `Assets/YourProduct/Runtime/Scene`：
+
+```
+Scene/
+├── Launcher.unity                       （Step 5）
+├── MainScene/
+│   ├── Title/Title.unity
+│   └── Home/Home.unity
+└── ModuleScene/
+    └── Background/Background.unity
+```
+
+主场景是画面的内容。模块场景是多个画面共用的部分，例如背景或页眉。
+
+> 请务必使用 **Empty** 模板。其他模板会添加不在 Lighthouse 摄像机栈中的摄像机，以及第二个 Audio Listener。为显示 3D 或 2D 世界的场景添加摄像机的方法，请参阅 [SceneCameraManager](../readme.md#scenecameramanager)。
+
+Lighthouse 的 `SceneIdGenerator` 通过场景路径中所含的关键字来判断类型：
 
 | 类型 | 路径中须包含的关键字 | 示例 |
 |---|---|---|
 | 主场景 | `MainScene` | `Assets/.../Scene/MainScene/Home/Home.unity` |
 | 模块场景 | `ModuleScene` | `Assets/.../Scene/ModuleScene/Background/Background.unity` |
 
-> 请确保场景文件名或其父文件夹名称中包含 `MainScene` / `ModuleScene`。
+### 6-2. 注册场景
 
-### 注册到 Build Settings
-
-1. 从 Unity 菜单打开 **File > Build Settings**
-2. 将场景文件拖拽到 **Scenes In Build** 列表中
-3. 将 `Launcher` 场景放置在 **index 0**
+1. 从 Unity 菜单打开 **File > Build Profiles**，选择 **Scene List**。本指南将这个列表称为 Build Settings。
+2. 将场景文件拖拽到列表中。
+3. 将 `Launcher` 场景放置在 **index 0**。
 
 ```
-Scenes In Build:
-  0: Assets/.../Scene/Launcher.unity          ← 必须排在第一位
-  1: Assets/.../Scene/MainScene/Splash/Splash.unity
+Scene List:
+  0: Assets/.../Scene/Launcher.unity          ← 必须放在首位
+  1: Assets/.../Scene/MainScene/Title/Title.unity
   2: Assets/.../Scene/MainScene/Home/Home.unity
   3: Assets/.../Scene/ModuleScene/Background/Background.unity
-  ...
 ```
 
-> 每当 Build Settings 发生变更，`SceneIdGenerator` 将自动重新生成 `MainSceneId` / `ModuleSceneId` 类。
+> 当这个列表发生变更时，`SceneIdGenerator` 会自动重新生成 `LighthouseGenerated` 文件夹中的 `YourProductMainSceneId` / `YourProductModuleSceneId` 类。ID 的名称与场景文件的名称相同。
 
-### 手动生成
+### 6-3. 手动生成
 
 若自动生成未触发，可从以下菜单手动执行：
 

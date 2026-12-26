@@ -19,6 +19,8 @@ Dialog and overlay stack management with system/default layers, input blocking, 
 
 ## Quick Start
 
+Dialogs live in a module scene of their own. The [setup guide (step 9)](https://github.com/lisearcheleeds/Lighthouse/blob/master/Docs/en/setup/step9.md) builds this scene and a first dialog.
+
 ### Define Screen Data
 
 ```csharp
@@ -33,15 +35,22 @@ public class SampleDialogData : IScreenStackData
 
 ### Implement a Dialog
 
+`IScreenStackSetup<TData>` connects the dialog with its data. The generated `ScreenStackEntityFactory` knows only the dialogs that implement it.
+
 ```csharp
-public class SampleDialog : ScreenStackBase
+public class SampleDialog : ScreenStackBase, IScreenStackSetup<SampleDialogData>
 {
-    public override async UniTask OnEnter(bool isResume)
+    [SerializeField] TMP_Text messageText;
+
+    // Called once, before OnInitialize and OnEnter
+    public void Setup(SampleDialogData screenStackData)
     {
-        // Initialize UI
+        messageText.text = screenStackData.Message;
     }
 }
 ```
+
+**Lighthouse > Generate > Open ScreenStack scripts generator** creates both classes, together with a view and a presenter.
 
 ### Usage
 

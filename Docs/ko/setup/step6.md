@@ -6,42 +6,56 @@
 - [Step 2: ScreenStack 설정](./step2.md)
 - [Step 3: TextTable 설정](./step3.md)
 - [Step 4: VContainer LifetimeScope 구현](./step4.md)
-- [Step 5: Launcher 씬 및 Launcher 구현](./step5.md)
+- [Step 5: Launcher 씬 및 시작 처리](./step5.md)
 - [Step 6: 씬 파일 생성 및 Build Settings 등록](./step6.md)
 - [Step 7: 씬 스크립트 생성](./step7.md)
 - [Step 8: 씬 LifetimeScope 및 기반 클래스 구현](./step8.md)
+- [Step 9: 다이얼로그 (ScreenStack)](./step9.md)
 
 ---
 
-### 씬 파일 명명 규칙
+### 6-1. 씬 파일 생성
 
-Lighthouse의 `SceneIdGenerator`는 Build Settings에 등록된 씬 경로에 포함된 키워드로 씬 종류를 판별합니다.
+**Empty** 템플릿으로 씬을 3개 만들어 `Assets/YourProduct/Runtime/Scene`에 저장합니다:
+
+```
+Scene/
+├── Launcher.unity                       (Step 5)
+├── MainScene/
+│   ├── Title/Title.unity
+│   └── Home/Home.unity
+└── ModuleScene/
+    └── Background/Background.unity
+```
+
+메인 씬은 화면의 내용입니다. 모듈 씬은 배경이나 헤더처럼 여러 화면이 공유하는 구성 요소입니다.
+
+> 반드시 **Empty** 템플릿을 사용하세요. 다른 템플릿은 Lighthouse의 카메라 스택에 들어가지 않는 카메라와 두 번째 Audio Listener를 추가합니다. 3D나 2D 월드가 있는 씬에 카메라를 추가하는 방법은 [SceneCameraManager](../readme.md#scenecameramanager)를 참조하세요.
+
+Lighthouse의 `SceneIdGenerator`는 씬 경로에 포함된 키워드로 종류를 판별합니다:
 
 | 종류 | 경로에 포함되어야 할 키워드 | 예시 |
 |---|---|---|
 | 메인 씬 | `MainScene` | `Assets/.../Scene/MainScene/Home/Home.unity` |
 | 모듈 씬 | `ModuleScene` | `Assets/.../Scene/ModuleScene/Background/Background.unity` |
 
-> 씬 파일 이름 또는 부모 폴더 이름에 `MainScene` / `ModuleScene`이 포함되도록 배치하세요.
+### 6-2. 씬 등록
 
-### Build Settings 등록
-
-1. Unity 메뉴에서 **File > Build Settings**를 엽니다
-2. 씬 파일을 **Scenes In Build** 목록에 드래그 앤 드롭합니다
-3. `Launcher` 씬을 **index 0**에 배치합니다
+1. Unity 메뉴에서 **File > Build Profiles** 를 열고 **Scene List** 를 선택합니다. 이 가이드에서는 이 목록을 Build Settings라고 부릅니다.
+2. 씬 파일을 목록에 드래그 앤 드롭합니다.
+3. `Launcher` 씬을 **index 0** 에 배치합니다.
 
 ```
-Scenes In Build:
-  0: Assets/.../Scene/Launcher.unity          ← 반드시 첫 번째
-  1: Assets/.../Scene/MainScene/Splash/Splash.unity
+Scene List:
+  0: Assets/.../Scene/Launcher.unity          ← 반드시 맨 앞에 배치
+  1: Assets/.../Scene/MainScene/Title/Title.unity
   2: Assets/.../Scene/MainScene/Home/Home.unity
   3: Assets/.../Scene/ModuleScene/Background/Background.unity
-  ...
 ```
 
-> Build Settings가 변경되면 `SceneIdGenerator`가 자동으로 `MainSceneId` / `ModuleSceneId` 클래스를 재생성합니다.
+> 이 목록이 변경되면 `SceneIdGenerator`가 `LighthouseGenerated` 폴더의 `YourProductMainSceneId` / `YourProductModuleSceneId` 클래스를 자동으로 재생성합니다. ID의 이름은 씬 파일의 이름과 같습니다.
 
-### 수동 생성
+### 6-3. 수동 생성
 
 자동 생성이 동작하지 않는 경우, 다음 메뉴에서 수동으로 실행할 수 있습니다:
 

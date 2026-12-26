@@ -3,6 +3,7 @@
 ## 목차
 
 - [씬 시스템](#씬-시스템)
+  - [등록](#등록)
   - [SceneGroup](#scenegroup)
   - [TransitionDataBase](#transitiondatabase)
   - [씬 기반 클래스](#씬-기반-클래스)
@@ -12,9 +13,11 @@
   - [씬 인터셉트](#씬-인터셉트)
   - [뒤로 가기 내비게이션](#뒤로-가기-내비게이션)
   - [현재 메인 씬](#현재-메인-씬)
+  - [취소된 전환](#취소된-전환)
   - [실행과 재시작](#실행과-재시작)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode 시작 씬 (에디터 전용)](#play-mode-시작-씬-에디터-전용)
+  - [Play Mode 진입 시의 컴파일 감시 (에디터 전용)](#play-mode-진입-시의-컴파일-감시-에디터-전용)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [IScreenStackData](#iscreenstackdata)
@@ -40,6 +43,34 @@
 
 씬 시스템은 프레임워크의 핵심입니다. 씬을 스택으로 관리하고 전환을 비동기 페이즈 파이프라인으로 실행합니다.
 
+### 등록
+
+씬의 부모가 되는 스코프에 다음을 모두 등록합니다. 빠진 것이 있으면 시작 시 VContainer가 예외로 알려 줍니다.
+
+```csharp
+// Lighthouse의 클래스
+builder.Register<SceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<SceneTransitionController>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<DefaultSceneTransitionContextFactory>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<DefaultSceneTransitionSequenceProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<MainSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<ModuleSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<SceneCameraManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// 프로덕트의 클래스: ISceneGroupProvider와 IApplicationLaunchProcess
+builder.Register<SceneGroupProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// ICanvasSceneObject(UI 카메라)와 IInputBlocker. 이 둘은 UIComponent 패키지의 LHCanvasSceneObject와 LHInputBlocker입니다
+builder.RegisterComponentInNewPrefab(canvasSceneObjectPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();
+builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();
+```
+
+이 클래스와 Prefab은 [세팅 가이드](./setup.md)에서 만듭니다.
+
+---
+
 ### SceneGroup
 
 `SceneGroup`은 동시에 로드·언로드되는 씬의 묶음을 나타내는 클래스입니다. 하나 이상의 **메인 씬**과 각각에 대응하는 **모듈 씬**의 조합으로 구성됩니다.
@@ -48,9 +79,9 @@
 // 예시: SceneGroup 정의 (ISceneGroupProvider를 구현하여 DI에 등록)
 new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 {
-    { SceneIds.Home,     new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Setting,  new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Detail,   new[] { SceneIds.Header } },
+    { YourProductMainSceneId.Home,    new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Setting, new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Detail,  new[] { YourProductModuleSceneId.Header } },
 });
 ```
 
@@ -65,7 +96,7 @@ new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 ```csharp
 public class HomeTransitionData : TransitionDataBase
 {
-    public override MainSceneId MainSceneId => SceneIds.Home;
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
 
     // CanTransition = false 로 하면 이 데이터로의 전환도 돌아가기도 하지 않음(예외 없이 건너뜀)
     // CanBackTransition = false 로 하면 뒤로 가기 스택 대상에서 제외됨
@@ -100,6 +131,9 @@ public class HomeTransitionData : TransitionDataBase
 ```csharp
 public class HomeScene : MainSceneBase<HomeTransitionData>
 {
+    // 이 컴포넌트가 놓인 씬의 ID여야 합니다
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
+
     protected override async UniTask OnEnter(
         HomeTransitionData data, ISceneTransitionContext context, CancellationToken ct)
     {
@@ -107,7 +141,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
     }
 
     // 이탈 전에 상태를 저장하려면 오버라이드
-    // LHSceneInterceptException을 throw하여 다른 씬으로 리다이렉트도 가능
+    // 여기서는 다른 씬으로 리다이렉트할 수 없음 (TransitionDataBase.LoadSceneState에서만 가능)
     public override UniTask SaveSceneState(CancellationToken ct) => UniTask.CompletedTask;
 }
 ```
@@ -173,10 +207,10 @@ OutAnimationPhase           → 현재 씬의 OutAnimation 병렬 실행
 LeaveScenePhase             → 현재 씬의 OnLeave 호출
 LoadSceneGroupPhase         → 다음 씬 그룹을 어디티브 로드
 UnloadSceneGroupPhase       → 불필요한 씬 그룹 언로드
-EnterScenePhase             → 다음 씬의 OnEnter 호출
+EnterScenePhase             → 다음 씬의 OnEnter 호출 및 카메라 스택 재구성
 InAnimationPhase            → 다음 씬의 InAnimation 병렬 실행
 FinishTransitionPhase       → OnSceneTransitionFinished 알림
-CleanupPhase                → 카메라 스택 재구성
+CleanupPhase                → 사용하지 않는 에셋 해제 및 GC
 ```
 
 **Cross 시퀀스 (기본값)**
@@ -299,11 +333,25 @@ await applicationLauncher.Reboot();               // 타이틀로 돌아갈 때,
 
 전환 시마다 URP 카메라 스택을 자동으로 재구성합니다.
 
-- 각 씬의 `GetSceneCameraList()`에서 수집한 카메라를 `SceneCameraType`과 `CameraDefaultDepth`로 정렬
+- 메인 씬이 `GetSceneCameraList()`로 반환한 카메라를 `SceneCameraType`과 `CameraDefaultDepth`로 정렬
 - 첫 번째 카메라를 **Base**, 나머지를 **Overlay**로 설정
 - UI용 카메라(Canvas가 사용)는 항상 마지막 Overlay로 추가
 
-카메라 순서를 제어하려면 `ISceneCamera`를 구현하고 `SceneCameraType`과 `CameraDefaultDepth`를 반환하면 됩니다.
+3D나 2D 월드가 있는 씬에는 전용 카메라가 필요합니다. Camera가 있는 GameObject에 `SceneCamera`를 추가하고 **Scene Camera Type** 과 **Bind Camera** 를 설정한 다음 메인 씬에서 반환합니다. UI는 그 위에 그려집니다. 모듈 씬의 카메라는 수집되지 않습니다.
+
+```csharp
+public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
+{
+    [SerializeField] SceneCamera battleCamera;
+
+    public override ISceneCamera[] GetSceneCameraList()
+    {
+        return new ISceneCamera[] { battleCamera };
+    }
+}
+```
+
+`SceneCamera`는 기본 깊이를 Camera에서 가져옵니다. 다른 순서가 필요하면 `ISceneCamera`를 구현하고 `SceneCameraType`과 `CameraDefaultDepth`를 반환하면 됩니다.
 
 재구성할 때마다 스택은 현재 카메라 목록만으로 다시 구성됩니다. 새 Base 카메라는 Base로 설정한 직후 스택을 비우고, 그 다음 Overlay 카메라를 순서대로 추가합니다. Inspector에서 카메라에 구성한 스택은 사용되지 않습니다. 이전 Base 카메라는 아직 살아 있고 새 Base 카메라와 다를 때만 비웁니다(`Exclusive` 전환으로 이미 파괴되었을 수 있습니다). Overlay 카메라는 비우지 않습니다.
 
@@ -501,7 +549,7 @@ scope.Dispose();
 | `TryLoadAsync(ParallelLoadData data, ct)` | 다양한 타입의 에셋을 병렬 로드. 부분 실패 허용. `ParallelLoadResult` 반환 |
 | `Dispose()` | 스코프가 취득한 모든 핸들 해제 |
 
-`ExistsAsync` / `LoadIfExistsAsync`는 **없는 것이 사양상 올바른 에셋**(예: ID별로 선택적으로 두는 대체 에셋)에만 사용하세요. 반드시 있어야 하는 에셋은 `LoadAsync`로 로드하여, 없으면 에러로 멈추게 합니다. 반드시 있어야 하는 에셋에 사용하면 주소의 오타나 그룹 누락이 에러가 되지 않고 조용히 기본값으로 계속 동작합니다.
+`ExistsAsync` / `LoadIfExistsAsync`는 **사양상 없어도 되는 에셋**(예: ID별로 선택적으로 두는 대체 에셋)에만 사용하세요. 반드시 있어야 하는 에셋은 `LoadAsync`로 로드하여, 없으면 에러로 멈추게 합니다. 반드시 있어야 하는 에셋에 사용하면 주소의 오타나 그룹 누락이 에러가 되지 않고 조용히 기본값으로 계속 동작합니다.
 
 ### IAssetHandle\<T\>
 
@@ -629,7 +677,7 @@ Create > Lighthouse > Language > Supported Language Settings
 ## Font
 
 **패키지:** `com.lisearcheleeds.lighthouse-extends.font`  
-**의존 패키지:** `com.lisearcheleeds.lighthouse-extends.language` · TextMeshPro
+**의존 패키지:** `com.lisearcheleeds.lighthouse-extends.language` · R3 · TextMesh Pro (Unity UI에 포함)
 
 언어에 따라 `TMP_FontAsset`을 자동으로 전환하는 서비스입니다.
 
@@ -688,10 +736,12 @@ public class MyTextTableLoader : ITextTableLoader
     public async UniTask<IReadOnlyDictionary<string, string>> LoadAsync(
         string languageCode, CancellationToken ct)
     {
-        // Resources나 Addressables에서 TSV를 로드하여 파싱 후 반환
+        // 이 언어의 텍스트를 로드하여 키와 텍스트의 쌍으로 반환
     }
 }
 ```
+
+전체 구현은 [세팅 가이드의 Step 3](./setup/step3.md#3-3-itexttableloader-구현)에 있습니다.
 
 ### TextData.CreateTextData (에디터 전용)
 
@@ -705,7 +755,7 @@ var data = TextData.CreateTextData("Home", "HomeTitle", "환영합니다");
 
 ### 에디터 윈도우
 
-`Window > Lighthouse > TextTable Editor`에서 윈도우를 열면:
+**Lighthouse > TextTable > Open Editor** 에서 윈도우를 열면:
 
 - 씬이나 Prefab을 넘어서 모든 키와 번역 텍스트를 일람·편집 가능
 - 중복 키나 미번역 키 검출 윈도우도 제공
@@ -802,9 +852,9 @@ public class HomeInputLayer : IInputLayer
 ## UIComponent
 
 **패키지:** `com.lisearcheleeds.lighthouse-extends.uicomponent`  
-**의존 패키지:** 없음 (코어 패키지 없이 단독 사용 가능)
+**의존 패키지:** `com.lisearcheleeds.lighthouse` (코어)
 
-UI에 관한 범용 컴포넌트 군입니다.
+UI에 관한 범용 컴포넌트 군입니다. `LHCanvasSceneObject`와 `LHInputBlocker`는 [씬 시스템에 필요한](#등록) 구성 요소입니다.
 
 ### LHButton
 
@@ -832,8 +882,19 @@ builder.RegisterExclusiveInput();
 
 ### LHCanvasSceneObject
 
-Canvas와 씬 카메라의 연결을 관리하는 컴포넌트입니다. `CanvasMainSceneBase`와 조합하여 사용합니다.
+`ICanvasSceneObject`의 구현입니다. 모든 씬이 공유하는 UI 카메라와 EventSystem을 가집니다. 씬 시스템은 이 카메라로 씬의 Canvas를 표시하고, 이 카메라를 카메라 스택에 추가합니다.
+
+### LHInputBlocker
+
+`IInputBlocker`의 구현입니다. 차단 요청이 하나라도 남아 있는 동안 화면을 덮어 입력을 막습니다. 씬 시스템은 이것으로 전환 중의 입력을 막습니다. 직접 작성한 처리에서도 사용할 수 있습니다:
+
+```csharp
+using (inputBlocker.Block<HomePresenter>())
+{
+    await LoadAsync();
+}
+```
 
 ### DefaultCanvasSceneEditorOnlyObject
 
-에디터에서만 표시되는 오브젝트를 관리하는 컴포넌트입니다. `IEditorOnlyObjectCanvasScene`을 구현한 컴포넌트와 조합하여 실제 빌드에서 제외하고 싶은 디버그 UI 등에 사용합니다.
+`IEditorOnlyObjectCanvasScene`의 구현입니다. 편집 중에 열려 있는 씬의 Canvas를 UI 카메라로 표시합니다. 에디터는 `SceneEditSettings`에 설정한 Prefab을 열려 있는 씬에 배치합니다. 이 오브젝트는 씬에 저장되지 않으며 Play Mode에는 존재하지 않습니다. 실행 시와 같은 카메라와 Canvas 설정으로 미리 볼 수 있습니다. 이 Prefab은 [세팅 가이드의 Step 1](./setup/step1.md#1-4-canvassceneobject-및-canvassceneeditoronlyobject-prefab-생성)에서 만듭니다.

@@ -2,29 +2,50 @@
 
 ## 设置指南 — 目录
 
-- [Step 1: 生成设置资产](./step1.md)
+- [Step 1: 生成设置资源](./step1.md)
 - [Step 2: ScreenStack 设置](./step2.md)
 - [Step 3: TextTable 设置](./step3.md)
 - [Step 4: VContainer LifetimeScope 实现](./step4.md)
-- [Step 5: Launcher 场景及 Launcher 实现](./step5.md)
+- [Step 5: Launcher 场景及启动流程](./step5.md)
 - [Step 6: 创建场景文件并注册到 Build Settings](./step6.md)
 - [Step 7: 生成场景脚本](./step7.md)
 - [Step 8: 场景 LifetimeScope 及基类实现](./step8.md)
+- [Step 9: 对话框（ScreenStack）](./step9.md)
 
 ---
 
+### 7-1. 生成脚本
+
 Lighthouse 附带了用于生成场景样板代码的编辑器窗口。
 
-打开 **Lighthouse > Generate > Open Scene scripts generator**，配置以下字段后按 **Generate**。
+打开 **Lighthouse > Generate > Open Scene scripts generator**，为以下每个场景点击 **Generate**：
 
-| 字段 | 说明 |
+| Scene Type | Template Preset | Base Class | Scene Name |
+|---|---|---|---|
+| `MainScene` | 主场景用的默认模板 | `CanvasMainSceneBase` | `Title` |
+| `MainScene` | 主场景用的默认模板 | `CanvasMainSceneBase` | `Home` |
+| `ModuleScene` | 模块场景用的默认模板 | `CanvasModuleSceneBase` | `Background` |
+
+场景名称必须与 [Step 6](./step6.md) 中场景文件的名称相同，因为生成的脚本会使用该名称的 ID。
+
+带有 UI 的场景使用 `CanvasMainSceneBase` / `CanvasModuleSceneBase`，不使用 Canvas 的场景使用 `MainSceneBase` / `ModuleSceneBase`。
+
+> 项目存在编译错误时无法使用此窗口，因为它从已编译的脚本中读取基类。
+
+### 7-2. 生成的文件
+
+脚本生成在 **Scene Script Output Directory Asset** 所指定的文件夹中。以场景 `Home` 为例：
+
+| `MainScene/Home/` 中的文件 | 职责 |
 |---|---|
-| Scene Type | `MainScene` 或 `ModuleScene` |
-| Template Preset | 在 `GenerateSettings` 中注册的模板 |
-| Base Class | 要继承的基类（例：`CanvasMainSceneBase`） |
-| Scene Name | 场景名称（例：`Home`） |
+| `HomeScene.cs` | 场景类。持有 ID 和跳转数据（`HomeScene.HomeTransitionData`），并在场景准备时和进入时调用 Presenter |
+| `HomeLifetimeScope.cs` | 场景的 DI 作用域。注册其他三个类 |
+| `HomePresenter.cs`、`IHomePresenter.cs` | 场景的逻辑。`Setup()` 只调用一次，`OnEnter()` 在每次进入场景时调用 |
+| `HomeView.cs`、`IHomeView.cs` | 对场景 UI 的引用 |
 
-场景脚本将生成到 `GenerateSettings` 的 **Scene Script Output Directory** 所指定的文件夹中。
+模块场景的文件构成相同。它的场景类是 `BackgroundModuleScene`，没有跳转数据：模块场景跟随主场景的跳转。
 
-> 通过自定义模板，可以生成继承产品公共基类的脚本。  
+这些文件属于产品，可以随意修改。对于已经修改过的场景，请不要再次点击 **Generate**，否则该场景的文件会被覆盖。
+
+> 通过自定义模板，可以生成继承产品公共基类的脚本，或者采用其他结构的脚本。  
 > 详情请参阅 `GenerateSettings` 的 **Scene Script Templates**。

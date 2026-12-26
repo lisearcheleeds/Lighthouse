@@ -12,11 +12,12 @@ namespace Lighthouse.Editor.PostProcess.SceneEditor
 {
     /// <summary>
     /// This creates a temporary GameObject for use while editing in the Unity Editor.
+    /// It must not exist in Play Mode, where the app has its own camera, EventSystem and AudioListener.
     /// </summary>
     [InitializeOnLoad]
     public static class SceneEditProcessor
     {
-        static readonly SceneEditSettings sceneEditSettings;
+        internal static SceneEditSettings Settings { get; private set; }
 
         static SceneEditProcessor()
         {
@@ -25,109 +26,113 @@ namespace Lighthouse.Editor.PostProcess.SceneEditor
                 return;
             }
 
-            sceneEditSettings = LighthouseEditor.GetOrCreateSettings<SceneEditSettings>();
-            if (sceneEditSettings.EnableSceneEditProcess)
+            Setup(LighthouseEditor.GetOrCreateSettings<SceneEditSettings>());
+        }
+
+        // Tests call this with their own settings, also in batch mode.
+        internal static void Setup(SceneEditSettings settings)
+        {
+            Settings = settings;
+
+            EditorSceneManager.sceneOpened -= OnSceneOpened;
+            EditorSceneManager.sceneClosed -= OnSceneClosed;
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
+            if (settings == null || !settings.EnableSceneEditProcess)
             {
-                SetupSceneEditProcessor();
+                return;
             }
+
+            EditorSceneManager.sceneOpened += OnSceneOpened;
+            EditorSceneManager.sceneClosed += OnSceneClosed;
+            EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+            EditorApplication.delayCall += UpdateEditorOnlyObject;
         }
 
         static void OnSceneOpened(UnityEngine.SceneManagement.Scene scene, OpenSceneMode mode)
         {
-            DestroyEditorOnlyObject();
-            InitEditorOnlyObject();
+            UpdateEditorOnlyObject();
         }
 
+        // Other scenes can still be open.
         static void OnSceneClosed(UnityEngine.SceneManagement.Scene scene)
         {
-            DestroyEditorOnlyObject();
+            UpdateEditorOnlyObject();
         }
 
+        // All changes count: after ExitingEditMode, an entry that is cancelled ends with ExitingPlayMode, not with EnteredEditMode.
         static void OnPlayModeStateChanged(PlayModeStateChange mode)
         {
-            switch (mode)
-            {
-                case PlayModeStateChange.EnteredEditMode:
-                    DestroyEditorOnlyObject();
-                    InitEditorOnlyObject();
-                    break;
-                case PlayModeStateChange.ExitingPlayMode:
-                    DestroyEditorOnlyObject();
-                    break;
-            }
+            UpdateEditorOnlyObject();
         }
 
-        static void SetupSceneEditProcessor()
+        static void UpdateEditorOnlyObject()
         {
-            EditorSceneManager.sceneOpened -= OnSceneOpened;
-            EditorSceneManager.sceneOpened += OnSceneOpened;
+            UpdateEditorOnlyObject(EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode);
+        }
 
-            EditorSceneManager.sceneClosed -= OnSceneClosed;
-            EditorSceneManager.sceneClosed += OnSceneClosed;
-
-            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
-            EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
-
-            if (!EditorApplication.isPlayingOrWillChangePlaymode)
+        // Tests call this instead of entering Play Mode. A cancelled entry would leave Application.exitCancellationToken
+        // cancelled until the next one, and other tests need that token.
+        internal static void UpdateEditorOnlyObject(bool isPlayMode)
+        {
+            DestroyEditorOnlyObject();
+            if (!isPlayMode)
             {
-                EditorApplication.delayCall += () =>
-                {
-                    DestroyEditorOnlyObject();
-                    InitEditorOnlyObject();
-                };
+                InitEditorOnlyObject();
             }
         }
 
         static void InitEditorOnlyObject()
         {
-            if (!sceneEditSettings.EnableSceneEditProcess || sceneEditSettings.CanvasSceneEditorOnlyObject == null)
+            if (Settings == null || !Settings.EnableSceneEditProcess || Settings.CanvasSceneEditorOnlyObject == null)
             {
                 return;
             }
 
-            if (GetSceneRootComponentList<IEditorOnlyObjectCanvasScene>().Any())
-            {
-                return;
-            }
-
-            var canvasSceneBaseList = GetSceneRootComponentList<ICanvasSceneBase>();
+            var canvasSceneBaseList = GetCanvasSceneBaseList();
             if (!canvasSceneBaseList.Any())
             {
                 return;
             }
 
-            var editorOnlyObject = Object.Instantiate(sceneEditSettings.CanvasSceneEditorOnlyObject);
-            editorOnlyObject.name = sceneEditSettings.EditorOnlyObjectName;
+            var editorOnlyObject = Object.Instantiate(Settings.CanvasSceneEditorOnlyObject);
+            editorOnlyObject.name = Settings.EditorOnlyObjectName;
 
             SetHideFlags(editorOnlyObject.transform, HideFlags.DontSave);
 
-            var editorOnlyComponents = editorOnlyObject.GetComponents<MonoBehaviour>().OfType<IEditorOnlyObjectCanvasScene>().ToArray();
-            foreach (var editorOnlyComponent in editorOnlyComponents)
+            foreach (var editorOnlyComponent in editorOnlyObject.GetComponents<IEditorOnlyObjectCanvasScene>())
             {
                 editorOnlyComponent.Apply(canvasSceneBaseList);
             }
         }
 
+        // An object with HideFlags.DontSave stays when its scene is closed or Play Mode starts. Then it belongs to no scene,
+        // so the roots of the loaded scenes are not enough. Objects in Prefab Mode are in a preview scene.
         static void DestroyEditorOnlyObject()
         {
-            var editorOnlyObjectList = GetSceneRootComponentList<IEditorOnlyObjectCanvasScene>();
+            var editorOnlyObjectList = Resources.FindObjectsOfTypeAll<MonoBehaviour>()
+                .Where(x => x is IEditorOnlyObjectCanvasScene && x.transform.parent == null)
+                .Where(x => !EditorUtility.IsPersistent(x) && !EditorSceneManager.IsPreviewSceneObject(x))
+                .Select(x => x.gameObject)
+                .Distinct()
+                .ToArray();
             foreach (var editorOnlyObject in editorOnlyObjectList)
             {
-                var gameObject = editorOnlyObject is MonoBehaviour mono ? mono.gameObject : null;
-                editorOnlyObject.Revoke();
-                if (gameObject != null)
+                foreach (var editorOnlyComponent in editorOnlyObject.GetComponents<IEditorOnlyObjectCanvasScene>())
                 {
-                    Object.DestroyImmediate(gameObject);
+                    editorOnlyComponent.Revoke();
                 }
+
+                Object.DestroyImmediate(editorOnlyObject);
             }
         }
 
-        static T[] GetSceneRootComponentList<T>()
+        static ICanvasSceneBase[] GetCanvasSceneBaseList()
         {
             return Enumerable.Range(0, SceneManager.sceneCount)
                 .Select(SceneManager.GetSceneAt)
                 .Where(scene => scene.IsValid() && scene.isLoaded)
-                .SelectMany(scene => scene.GetRootGameObjects().SelectMany(x => x.GetComponents<MonoBehaviour>().OfType<T>()))
+                .SelectMany(scene => scene.GetRootGameObjects())
+                .SelectMany(x => x.GetComponents<ICanvasSceneBase>())
                 .ToArray();
         }
 

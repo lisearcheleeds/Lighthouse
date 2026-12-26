@@ -3,6 +3,7 @@
 ## 目次
 
 - [シーンシステム](#シーンシステム)
+  - [登録](#登録)
   - [SceneGroup](#scenegroup)
   - [TransitionDataBase](#transitiondatabase)
   - [シーン基底クラス](#シーン基底クラス)
@@ -12,9 +13,11 @@
   - [シーンのインターセプト](#シーンのインターセプト)
   - [戻るナビゲーション](#戻るナビゲーション)
   - [現在のメインシーン](#現在のメインシーン)
+  - [取り消された遷移](#取り消された遷移)
   - [起動と再起動](#起動と再起動)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode の開始シーン（エディター専用）](#play-mode-の開始シーンエディター専用)
+  - [Play Mode 開始時のコンパイルの見張り（エディター専用）](#play-mode-開始時のコンパイルの見張りエディター専用)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [IScreenStackData](#iscreenstackdata)
@@ -40,6 +43,34 @@
 
 シーンシステムはフレームワークのコアです。シーンをスタックで管理し、遷移を非同期フェーズパイプラインで実行します。
 
+### 登録
+
+シーンの親になるスコープに、次のものをすべて登録します。足りないものがあると、起動時に VContainer が例外で知らせます。
+
+```csharp
+// Lighthouse のクラス
+builder.Register<SceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<SceneTransitionController>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<DefaultSceneTransitionContextFactory>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<DefaultSceneTransitionSequenceProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<MainSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<ModuleSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<SceneCameraManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// プロダクトのクラス: ISceneGroupProvider と IApplicationLaunchProcess
+builder.Register<SceneGroupProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// ICanvasSceneObject（UI カメラ）と IInputBlocker。この 2 つは UIComponent パッケージの LHCanvasSceneObject と LHInputBlocker です
+builder.RegisterComponentInNewPrefab(canvasSceneObjectPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();
+builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();
+```
+
+これらのクラスと Prefab は [セットアップガイド](./setup.md) で作成します。
+
+---
+
 ### SceneGroup
 
 `SceneGroup` は、同時にロード・アンロードされるシーンのまとまりを表すクラスです。1 つ以上の **メインシーン** と、それぞれに対応する **モジュールシーン** の組み合わせで構成されます。
@@ -48,9 +79,9 @@
 // 例: SceneGroup の定義 (ISceneGroupProvider を実装してDIに登録)
 new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 {
-    { SceneIds.Home,     new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Setting,  new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Detail,   new[] { SceneIds.Header } },
+    { YourProductMainSceneId.Home,    new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Setting, new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Detail,  new[] { YourProductModuleSceneId.Header } },
 });
 ```
 
@@ -65,7 +96,7 @@ new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 ```csharp
 public class HomeTransitionData : TransitionDataBase
 {
-    public override MainSceneId MainSceneId => SceneIds.Home;
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
 
     // CanTransition = false にすると、このデータへの遷移も戻る遷移も行わない（例外にはならずスキップ）
     // CanBackTransition = false にすると戻る遷移のスタック対象から除外される
@@ -100,6 +131,9 @@ public class HomeTransitionData : TransitionDataBase
 ```csharp
 public class HomeScene : MainSceneBase<HomeTransitionData>
 {
+    // このコンポーネントを置いたシーンの ID にする
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
+
     protected override async UniTask OnEnter(
         HomeTransitionData data, ISceneTransitionContext context, CancellationToken ct)
     {
@@ -107,7 +141,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
     }
 
     // 離脱前に状態を保存したい場合はオーバーライド
-    // LHSceneInterceptException をスローして別シーンへリダイレクトも可能
+    // ここでは別シーンへリダイレクトできない（できるのは TransitionDataBase.LoadSceneState だけ）
     public override UniTask SaveSceneState(CancellationToken ct) => UniTask.CompletedTask;
 }
 ```
@@ -173,10 +207,10 @@ OutAnimationPhase           → 現シーンの OutAnimation を並列実行
 LeaveScenePhase             → 現シーンの OnLeave を呼ぶ
 LoadSceneGroupPhase         → 次シーングループをアディティブロード
 UnloadSceneGroupPhase       → 不要なシーングループをアンロード
-EnterScenePhase             → 次シーンの OnEnter を呼ぶ
+EnterScenePhase             → 次シーンの OnEnter を呼び、カメラスタックを再構築
 InAnimationPhase            → 次シーンの InAnimation を並列実行
 FinishTransitionPhase       → OnSceneTransitionFinished を通知
-CleanupPhase                → カメラスタックの再構築
+CleanupPhase                → 使われていないアセットの解放と GC
 ```
 
 **Cross シーケンス（デフォルト）**
@@ -299,11 +333,25 @@ await applicationLauncher.Reboot();               // タイトルへ戻る、遷
 
 URP のカメラスタックを遷移のたびに自動で再構築します。
 
-- 各シーンの `GetSceneCameraList()` から収集したカメラを `SceneCameraType` と `CameraDefaultDepth` でソート
+- メインシーンが `GetSceneCameraList()` で返したカメラを `SceneCameraType` と `CameraDefaultDepth` でソート
 - 先頭のカメラを **Base**、残りを **Overlay** として設定
 - UI 用カメラ（Canvas が使う）は常に末尾の Overlay として追加
 
-カメラの順序を制御したい場合は `ISceneCamera` を実装し、`SceneCameraType` と `CameraDefaultDepth` を返すようにします。
+3D や 2D の世界を映すシーンには、専用のカメラが必要です。Camera のある GameObject に `SceneCamera` を追加し、**Scene Camera Type** と **Bind Camera** を設定して、メインシーンから返します。UI はその上に描画されます。モジュールシーンのカメラは収集されません。
+
+```csharp
+public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
+{
+    [SerializeField] SceneCamera battleCamera;
+
+    public override ISceneCamera[] GetSceneCameraList()
+    {
+        return new ISceneCamera[] { battleCamera };
+    }
+}
+```
+
+`SceneCamera` は、デフォルトの深度を Camera から取ります。順序を変えたい場合は `ISceneCamera` を実装し、`SceneCameraType` と `CameraDefaultDepth` を返すようにします。
 
 再構築のたびに、スタックは現在のカメラ一覧だけから組み直します。新しい Base カメラは Base として設定した直後にスタックを空にし、その後 Overlay カメラを順に積みます。Inspector でカメラに組んだスタックは使われません。前回の Base カメラは、まだ生きていて新しい Base カメラと別のときだけ空にします（`Exclusive` の遷移で既に破棄されていることがあります）。Overlay カメラは空にしません。
 
@@ -629,7 +677,7 @@ Create > Lighthouse > Language > Supported Language Settings
 ## Font
 
 **パッケージ:** `com.lisearcheleeds.lighthouse-extends.font`  
-**依存パッケージ:** `com.lisearcheleeds.lighthouse-extends.language` · TextMeshPro
+**依存パッケージ:** `com.lisearcheleeds.lighthouse-extends.language` · R3 · TextMesh Pro（Unity UI に含まれる）
 
 言語に応じた `TMP_FontAsset` を自動で切り替えるサービスです。
 
@@ -688,10 +736,12 @@ public class MyTextTableLoader : ITextTableLoader
     public async UniTask<IReadOnlyDictionary<string, string>> LoadAsync(
         string languageCode, CancellationToken ct)
     {
-        // Resources や Addressables から TSV をロードしてパースして返す
+        // この言語のテキストをロードし、キーとテキストの組にして返す
     }
 }
 ```
+
+完全な実装は [セットアップガイドの Step 3](./setup/step3.md#3-3-itexttableloader-の実装) にあります。
 
 ### TextData.CreateTextData（エディター専用）
 
@@ -705,7 +755,7 @@ var data = TextData.CreateTextData("Home", "HomeTitle", "ようこそ");
 
 ### エディターウィンドウ
 
-`Window > Lighthouse > TextTable Editor` からウィンドウを開くと：
+**Lighthouse > TextTable > Open Editor** からウィンドウを開くと：
 
 - シーンや Prefab をまたいで全キーと翻訳テキストを一覧・編集できる
 - 重複キーや未翻訳キーの検出ウィンドウも提供される
@@ -802,9 +852,9 @@ public class HomeInputLayer : IInputLayer
 ## UIComponent
 
 **パッケージ:** `com.lisearcheleeds.lighthouse-extends.uicomponent`  
-**依存パッケージ:** なし（コアパッケージ不要で単体利用可）
+**依存パッケージ:** `com.lisearcheleeds.lighthouse`（コア）
 
-UI に関する汎用コンポーネント群です。
+UI に関する汎用コンポーネント群です。`LHCanvasSceneObject` と `LHInputBlocker` は、[シーンシステムに必要な](#登録)部品です。
 
 ### LHButton
 
@@ -833,11 +883,19 @@ builder.RegisterExclusiveInput();
 
 ### LHCanvasSceneObject
 
-Canvas とシーンカメラの紐付けを管理するコンポーネントです。`CanvasMainSceneBase` と組み合わせて使います。
-下記のUnityEditor編集中にEditorOnly属性で生成される `CanvasSceneEditorOnlyObject`にPrefabとして内包することで、
-Canvas/Cameraそのものはシーンに保存せずにランタイムと同じCanvas/Cameraの設定でプレビューすることが出来ます。
+`ICanvasSceneObject` の実装です。すべてのシーンで共有する UI カメラと EventSystem を持ちます。シーンシステムは、このカメラでシーンの Canvas を表示し、このカメラをカメラスタックに加えます。
+
+### LHInputBlocker
+
+`IInputBlocker` の実装です。ブロックが 1 つでも残っている間、画面を覆って入力を止めます。シーンシステムは、これで遷移中の入力を止めます。自分の処理でも使えます。
+
+```csharp
+using (inputBlocker.Block<HomePresenter>())
+{
+    await LoadAsync();
+}
+```
 
 ### DefaultCanvasSceneEditorOnlyObject
 
-エディター上でのみ表示されるオブジェクトを管理するコンポーネントです。
-`IEditorOnlyObjectCanvasScene` を実装したコンポーネントで、Canvas/Cameraそのものはシーンに保存せずにランタイムと同じCanvas/Cameraの設定でプレビューすることが出来ます。
+`IEditorOnlyObjectCanvasScene` の実装です。編集中に、開いているシーンの Canvas を UI カメラで表示します。エディターは、`SceneEditSettings` に設定した Prefab を、開いているシーンに置きます。このオブジェクトはシーンに保存されず、Play Mode には存在しません。実行時と同じカメラと Canvas の設定でプレビューできます。この Prefab は [セットアップガイドの Step 1](./setup/step1.md#1-4-canvassceneobject-と-canvassceneeditoronlyobject-の-prefab-の作成) で作成します。
