@@ -192,7 +192,7 @@ static readonly ModuleSceneId[] RequireModuleSceneIds =
 };
 ```
 
-> このモジュールシーンが読み込まれていない間は、`IScreenStackModule` を呼んでも何も起きません。
+> このモジュールシーンが読み込まれていない間は、`IScreenStackModule` を呼んでも何も起きません。`Enqueue` と `Open` は Warning を出します。
 
 ### 9-5. ダイアログの作成
 
@@ -406,7 +406,7 @@ namespace YourProduct.View.Base
 
         public override async UniTask OnLeave()
         {
-            // 別のダイアログが上に開いて既に離れたダイアログでも、OnLeave がもう一度呼ばれることがあります。
+            // OnEnter が途中で失敗した場合は、null のままです。
             if (currentInputLayer != null)
             {
                 inputLayerController.PopLayer(currentInputLayer);

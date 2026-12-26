@@ -192,7 +192,7 @@ static readonly ModuleSceneId[] RequireModuleSceneIds =
 };
 ```
 
-> 이 모듈 씬이 로드되어 있지 않은 동안에는 `IScreenStackModule`을 호출해도 아무 일도 일어나지 않습니다.
+> 이 모듈 씬이 로드되어 있지 않은 동안에는 `IScreenStackModule`을 호출해도 아무 일도 일어나지 않습니다. `Enqueue`와 `Open`은 Warning을 출력합니다.
 
 ### 9-5. 다이얼로그 만들기
 
@@ -406,7 +406,7 @@ namespace YourProduct.View.Base
 
         public override async UniTask OnLeave()
         {
-            // 다른 다이얼로그가 위에 열려 이미 떠난 다이얼로그에서도 OnLeave가 다시 호출될 수 있습니다.
+            // OnEnter가 도중에 실패한 경우에는 null 그대로입니다.
             if (currentInputLayer != null)
             {
                 inputLayerController.PopLayer(currentInputLayer);

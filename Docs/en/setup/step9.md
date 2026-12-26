@@ -192,7 +192,7 @@ static readonly ModuleSceneId[] RequireModuleSceneIds =
 };
 ```
 
-> When the module scene is not loaded, calls to `IScreenStackModule` do nothing.
+> When the module scene is not loaded, calls to `IScreenStackModule` do nothing. `Enqueue` and `Open` log a warning.
 
 ### 9-5. Build the Dialog
 
@@ -406,7 +406,7 @@ namespace YourProduct.View.Base
 
         public override async UniTask OnLeave()
         {
-            // OnLeave can be called again for a dialog that was already left for another one.
+            // Still null when OnEnter has failed.
             if (currentInputLayer != null)
             {
                 inputLayerController.PopLayer(currentInputLayer);

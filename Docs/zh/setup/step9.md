@@ -192,7 +192,7 @@ static readonly ModuleSceneId[] RequireModuleSceneIds =
 };
 ```
 
-> 在该模块场景尚未加载时，调用 `IScreenStackModule` 不会产生任何效果。
+> 在该模块场景尚未加载时，调用 `IScreenStackModule` 不会产生任何效果。`Enqueue` 和 `Open` 会输出 Warning。
 
 ### 9-5. 创建对话框
 
@@ -406,7 +406,7 @@ namespace YourProduct.View.Base
 
         public override async UniTask OnLeave()
         {
-            // 对于因其他对话框打开而已经离开的对话框，OnLeave 可能会被再次调用。
+            // OnEnter 中途失败时，它仍为 null。
             if (currentInputLayer != null)
             {
                 inputLayerController.PopLayer(currentInputLayer);
