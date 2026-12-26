@@ -8,7 +8,6 @@ namespace LighthouseExtends.TextTable.Editor
 {
     /// <summary>
     /// Static utility for reading TSV files and detecting available language codes from the TSV folder.
-    /// Shared by TextTableEditorWindow and the CheckMissing operation.
     /// </summary>
     public static class TextTableTsvRepository
     {
@@ -44,47 +43,22 @@ namespace LighthouseExtends.TextTable.Editor
 
             foreach (var file in Directory.GetFiles(folder, "*.tsv"))
             {
+                if (!TextTableTsvFile.TryParseName(file, out var baseName, out var lang))
+                {
+                    continue;
+                }
+
                 try
                 {
-                    var nameNoExt = Path.GetFileNameWithoutExtension(file);
-                    var dot = nameNoExt.LastIndexOf('.');
-                    if (dot < 0)
+                    foreach (var (key, text) in TextTableTsvFile.Read(file).Texts)
                     {
-                        continue;
-                    }
-
-                    var lang = nameNoExt.Substring(dot + 1);
-                    var baseName = nameNoExt.Substring(0, dot);
-
-                    foreach (var line in File.ReadAllLines(file).Skip(1))
-                    {
-                        var trimmed = line.TrimEnd('\r');
-                        if (string.IsNullOrEmpty(trimmed))
-                        {
-                            continue;
-                        }
-
-                        var tab = trimmed.IndexOf('\t');
-                        if (tab < 0)
-                        {
-                            continue;
-                        }
-
-                        var key = trimmed.Substring(0, tab);
-                        var text = trimmed.Substring(tab + 1);
-
                         if (!data.ContainsKey(key))
                         {
                             data[key] = new Dictionary<string, string>();
-                        }
-
-                        data[key][lang] = text;
-
-                        if (!sourceMap.ContainsKey(key))
-                        {
                             sourceMap[key] = new Dictionary<string, string>();
                         }
 
+                        data[key][lang] = text;
                         sourceMap[key][lang] = baseName;
                     }
                 }

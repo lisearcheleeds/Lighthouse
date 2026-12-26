@@ -3,11 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
 namespace LighthouseExtends.TextTable.Editor
@@ -17,6 +15,7 @@ namespace LighthouseExtends.TextTable.Editor
     /// Provides LHTextMeshPro View and TextKey View tabs, language addition, Global/Local key management,
     /// and duplicate and missing key checks.
     /// The components come from ITextKeyComponentProvider. LHTextMeshPro is provided by the TextMeshPro package.
+    /// This class draws and asks. TextTableEditorSession has the data and the unsaved changes.
     /// </summary>
     public class TextTableEditorWindow : EditorWindow
     {
@@ -31,31 +30,17 @@ namespace LighthouseExtends.TextTable.Editor
         const float ActionButtonWidth = 60f;
         const float ScopeColWidth = 64f;
 
-        static readonly ITextKeyComponentProvider[] ComponentProviders =
-            TypeCache.GetTypesDerivedFrom<ITextKeyComponentProvider>()
-                .Where(t => !t.IsAbstract)
-                .Select(t => (ITextKeyComponentProvider)Activator.CreateInstance(t))
-                .ToArray();
-
         readonly List<Rect> colHandleRects = new();
         readonly List<float> langColWidths = new();
 
-        TableViewTab activeTab;
+        [SerializeField] TableViewTab activeTab;
         Rect addLanguageButtonRect;
-        Dictionary<string, Dictionary<string, string>> allTsvData = new();
         string assetListError;
         Vector2 assetListScroll;
         GUIStyle deleteButtonStyle;
-        HashSet<string> deletedGlobalTsvKeys = new();
-        HashSet<string> deletedTsvKeys = new();
-        Dictionary<string, HashSet<string>> deletedOtherTsvKeys = new();
         GUIStyle dirtyTextFieldStyle;
-        bool globalTsvDirty;
-        bool isDirty;
         bool isResizingPanel;
         float keyColWidth = 180f;
-        Dictionary<string, Dictionary<string, string>> keySourceMap = new();
-        List<string> languages = new();
         GUIStyle leftAlignedButtonStyle;
         float leftPanelWidth = LeftPanelDefaultWidth;
         float pathColWidth = 200f;
@@ -63,16 +48,21 @@ namespace LighthouseExtends.TextTable.Editor
         bool autoNewLine = true;
         float placeholderColWidth = 160f;
         List<AssetEntry> prefabEntries = new();
+        bool resetTextFocus;
         float resizeStartColWidth;
         float resizeStartMouseX;
         int resizingColIndex = -1;
-        List<ComponentRow> rows = new();
         List<AssetEntry> sceneEntries = new();
-        AssetEntry selectedEntry;
-        TextTableEditorSettings settings;
+        TextTableEditorSession session = new();
+        [SerializeField] string sessionKey;
+        [SerializeField] TextTableEditorSettings settings;
         string tableLoadError;
         Vector2 tableScroll;
-        List<string> tsvLoadErrors = new();
+
+        internal TextTableEditorSession Session => session;
+
+        IReadOnlyList<string> Languages => session.Document.Languages;
+        string TableFolder => settings != null ? settings.AbsoluteTextTableFolderPath : string.Empty;
 
         // ─────────────────────────────────────────────────────────────────
         // EditorWindow lifecycle
@@ -84,18 +74,62 @@ namespace LighthouseExtends.TextTable.Editor
             GetWindow<TextTableEditorWindow>("TextTable Editor");
         }
 
-        void OnEnable()
+        /// <summary>
+        /// Unity calls this when the user wants to save before the window is closed. The window stays open when that was not possible.
+        /// </summary>
+        public override void SaveChanges()
         {
-            LoadOrCreateSettings();
-            RefreshAssetList();
-            if (selectedEntry != null)
+            hasUnsavedChanges = !Save();
+        }
+
+        public override void DiscardChanges()
+        {
+            session.DiscardChanges();
+            base.DiscardChanges();
+        }
+
+        internal void OnEnable()
+        {
+            saveChangesMessage = "The TextTable window has unsaved changes.";
+            EditorApplication.projectChanged += RefreshAssetList;
+            if (settings == null)
             {
-                LoadTableData();
+                LoadOrCreateSettings();
             }
+
+            // This is also called after Unity has reloaded the scripts. The unsaved changes are still there then.
+            sessionKey = string.IsNullOrEmpty(sessionKey) ? Guid.NewGuid().ToString() : sessionKey;
+            session = JsonUtility.FromJson<TextTableEditorSession>(SessionState.GetString(sessionKey, "{}"));
+            SessionState.EraseString(sessionKey);
+
+            RefreshAssetList();
+            LoadTable(() => session.Document.Load(TableFolder));
+        }
+
+        internal void OnDisable()
+        {
+            // The changes are not a serialized field of the window. They would become a part of the window layouts,
+            // and come back when the user loads such a layout later, maybe in another project.
+            SessionState.SetString(sessionKey, JsonUtility.ToJson(session));
+            EditorApplication.projectChanged -= RefreshAssetList;
         }
 
         void OnGUI()
         {
+            if (Event.current.type == EventType.Layout)
+            {
+                RefreshRows();
+                SyncLangColWidths();
+            }
+
+            if (resetTextFocus)
+            {
+                // A text field that is being edited keeps its own text and would write it into the new table.
+                // Every window has its own keyboardControl, so nobody is interrupted who types in the Inspector.
+                resetTextFocus = false;
+                GUIUtility.keyboardControl = 0;
+            }
+
             EnsureStyles();
             DrawToolbar();
 
@@ -108,6 +142,8 @@ namespace LighthouseExtends.TextTable.Editor
 
             HandlePanelResize();
             HandleColumnResize();
+
+            hasUnsavedChanges = session.HasChanges;
         }
 
         // ─────────────────────────────────────────────────────────────────
@@ -150,11 +186,7 @@ namespace LighthouseExtends.TextTable.Editor
                     settings, typeof(TextTableEditorSettings), false, GUILayout.Width(320));
                 if (next != settings)
                 {
-                    settings = next;
-                    selectedEntry = null;
-                    rows = new List<ComponentRow>();
-                    allTsvData = new Dictionary<string, Dictionary<string, string>>();
-                    RefreshAssetList();
+                    TryChangeSettings(next);
                 }
 
                 using (new EditorGUI.DisabledScope(settings == null))
@@ -166,7 +198,7 @@ namespace LighthouseExtends.TextTable.Editor
 
                     if (GUILayout.Button("Check Missing", EditorStyles.toolbarButton, GUILayout.Width(100)))
                     {
-                        CheckMissingKeys();
+                        CheckMissingTexts();
                     }
 
                     var newAutoNewLine = GUILayout.Toggle(
@@ -197,7 +229,7 @@ namespace LighthouseExtends.TextTable.Editor
                     }
                 }
 
-                using (new EditorGUI.DisabledScope(selectedEntry == null))
+                using (new EditorGUI.DisabledScope(session.Entry == null))
                 {
                     if (GUILayout.Button("Reload", EditorStyles.toolbarButton, GUILayout.Width(60)))
                     {
@@ -205,7 +237,7 @@ namespace LighthouseExtends.TextTable.Editor
                     }
                 }
 
-                using (new EditorGUI.DisabledScope(!isDirty))
+                using (new EditorGUI.DisabledScope(!session.HasChanges))
                 {
                     if (GUILayout.Button("Save", EditorStyles.toolbarButton, GUILayout.Width(60)))
                     {
@@ -267,12 +299,11 @@ namespace LighthouseExtends.TextTable.Editor
 
         void DrawAssetButton(AssetEntry entry)
         {
-            var isSelected = selectedEntry == entry;
+            var isSelected = session.Entry == entry;
             using (new BackgroundColorScope(isSelected ? new Color(0.4f, 0.6f, 1f) : Color.white))
             {
-                if (GUILayout.Button(entry.displayName, leftAlignedButtonStyle))
+                if (GUILayout.Button(entry.displayName, leftAlignedButtonStyle) && TrySelectAsset(entry))
                 {
-                    SelectAsset(entry);
                     var asset = AssetDatabase.LoadAssetAtPath<Object>(entry.assetPath);
                     if (asset != null)
                     {
@@ -393,12 +424,12 @@ namespace LighthouseExtends.TextTable.Editor
 
         void SyncLangColWidths()
         {
-            while (langColWidths.Count < languages.Count)
+            while (langColWidths.Count < Languages.Count)
             {
                 langColWidths.Add(160f);
             }
 
-            while (languages.Count < langColWidths.Count)
+            while (Languages.Count < langColWidths.Count)
             {
                 langColWidths.RemoveAt(langColWidths.Count - 1);
             }
@@ -412,7 +443,7 @@ namespace LighthouseExtends.TextTable.Editor
         {
             using (new EditorGUILayout.VerticalScope())
             {
-                if (selectedEntry == null)
+                if (session.Entry == null)
                 {
                     EditorGUILayout.HelpBox("Select a Scene or Prefab from the list.", MessageType.Info);
                     return;
@@ -420,33 +451,39 @@ namespace LighthouseExtends.TextTable.Editor
 
                 DrawTabBar();
 
-                if (!string.IsNullOrEmpty(tableLoadError))
+                if (!string.IsNullOrEmpty(tableLoadError) || 0 < session.Document.ReadErrors.Count)
                 {
-                    EditorGUILayout.HelpBox(tableLoadError, MessageType.Error);
+                    EditorGUILayout.HelpBox(string.IsNullOrEmpty(tableLoadError) ? GetReadErrorMessage() : tableLoadError, MessageType.Error);
                     if (GUILayout.Button("Retry"))
                     {
-                        LoadTableData();
+                        LoadTable(() => session.Document.Load(TableFolder));
                     }
 
                     return;
                 }
 
-                if (0 < tsvLoadErrors.Count)
+                if (session.Rows == null)
                 {
-                    foreach (var err in tsvLoadErrors)
+                    EditorGUILayout.HelpBox($"The scene {session.Entry.displayName} is not open.", MessageType.Info);
+                    using (new EditorGUI.DisabledScope(EditorApplication.isPlaying))
                     {
-                        EditorGUILayout.HelpBox(err, MessageType.Warning);
+                        if (GUILayout.Button("Open Scene"))
+                        {
+                            TryOpenScene(session.Entry);
+                        }
                     }
+
+                    return;
                 }
 
-                if (languages.Count == 0)
+                if (Languages.Count == 0)
                 {
                     EditorGUILayout.HelpBox(
                         $"No TSV files found.\nFix: Check 'Text Table Folder Path' in Settings, or add a language via Add Language.\nPath: {settings?.TextTableFolderPath}",
                         MessageType.Warning);
                 }
 
-                if (activeTab == TableViewTab.LHTextMeshPro && ComponentProviders.Length == 0)
+                if (activeTab == TableViewTab.LHTextMeshPro && !TextKeyComponentFinder.HasProvider)
                 {
                     EditorGUILayout.HelpBox(
                         "Install the package Lighthouse Extends - TextMeshPro to edit the text keys of LHTextMeshPro here.",
@@ -459,6 +496,7 @@ namespace LighthouseExtends.TextTable.Editor
 
                 if (activeTab == TableViewTab.LHTextMeshPro)
                 {
+                    var rows = session.Rows;
                     for (var i = 0; i < rows.Count; i++)
                     {
                         DrawLHTextMeshProRow(rows[i], i);
@@ -508,9 +546,9 @@ namespace LighthouseExtends.TextTable.Editor
                 DrawHeaderCell("PlaceHolder", 1);
                 DrawHeaderCell("TextKey", 2);
                 EditorGUILayout.LabelField("Scope", EditorStyles.toolbarButton, GUILayout.Width(ScopeColWidth));
-                for (var i = 0; i < languages.Count; i++)
+                for (var i = 0; i < Languages.Count; i++)
                 {
-                    DrawHeaderCell(languages[i], 3 + i);
+                    DrawHeaderCell(Languages[i], 3 + i);
                 }
             }
         }
@@ -537,7 +575,7 @@ namespace LighthouseExtends.TextTable.Editor
             colHandleRects[colIndex] = handleRect;
         }
 
-        void DrawLHTextMeshProRow(ComponentRow row, int rowIndex)
+        void DrawLHTextMeshProRow(TextKeyRow row, int rowIndex)
         {
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -558,20 +596,15 @@ namespace LighthouseExtends.TextTable.Editor
                 // Column 3: TextKey (yellow if unsaved)
                 var controlName = $"TextKeyField_{rowIndex}";
                 GUI.SetNextControlName(controlName);
-                var keyStyle = row.IsTextKeyDirty ? dirtyTextFieldStyle : EditorStyles.textField;
-                var nextKey = EditorGUILayout.TextField(row.textKey, keyStyle, GUILayout.Width(keyColWidth));
-                if (nextKey != row.textKey)
+                var keyStyle = row.IsTextKeyChanged ? dirtyTextFieldStyle : EditorStyles.textField;
+                using (new EditorGUI.DisabledScope(!session.CanChangeTextKeys))
                 {
-                    row.textKey = nextKey;
-                    foreach (var lang in languages)
+                    var nextKey = EditorGUILayout.TextField(row.textKey, keyStyle, GUILayout.Width(keyColWidth));
+                    if (nextKey != row.textKey)
                     {
-                        row.langData[lang] = allTsvData.TryGetValue(nextKey, out var langMap) &&
-                                             langMap.TryGetValue(lang, out var text)
-                            ? text
-                            : string.Empty;
+                        // A cell of a spreadsheet comes with a tab or a line end, and the text field makes a space of the line end.
+                        session.ChangeTextKey(row, nextKey.Replace("\t", string.Empty).Trim());
                     }
-
-                    isDirty = true;
                 }
 
                 // Focus request from TextKey View
@@ -582,26 +615,22 @@ namespace LighthouseExtends.TextTable.Editor
                 }
 
                 // Scope column
-                var isGlobal = IsGlobalKey(row.textKey);
-                var scopeLabel = isGlobal ? "(Global)" : "(Local)";
+                var scope = session.GetScope(row.textKey);
+                var isGlobal = scope == TextTableDocument.GlobalScope;
+                var scopeLabel = isGlobal ? "(Global)" : scope == session.Entry.tsvBaseName ? "(Local)" : "(Other)";
                 var scopeColor = isGlobal ? new Color(0.4f, 0.75f, 1f) : new Color(0.6f, 0.6f, 0.6f);
                 var prevColor = GUI.contentColor;
                 GUI.contentColor = scopeColor;
-                EditorGUILayout.LabelField(scopeLabel, EditorStyles.miniLabel, GUILayout.Width(ScopeColWidth));
+                EditorGUILayout.LabelField(new GUIContent(scopeLabel, $"The texts of this key are in {scope}.*.tsv"), EditorStyles.miniLabel, GUILayout.Width(ScopeColWidth));
                 GUI.contentColor = prevColor;
 
                 // Column 4+: Language text
-                for (var i = 0; i < languages.Count; i++)
+                for (var i = 0; i < Languages.Count; i++)
                 {
-                    var lang = languages[i];
+                    var lang = Languages[i];
                     var colW = i < langColWidths.Count ? langColWidths[i] : 160f;
-                    var current = row.langData.TryGetValue(lang, out var t) ? t : string.Empty;
-                    var hasKey = !string.IsNullOrEmpty(row.textKey);
-                    var isReadOnly = hasKey &&
-                                     keySourceMap.TryGetValue(row.textKey, out var sm) &&
-                                     sm.TryGetValue(lang, out var src) &&
-                                     src != selectedEntry.tsvBaseName &&
-                                     src != "Global";
+                    var hasKey = TextTableTsvFile.IsValidKey(row.textKey);
+                    var current = hasKey ? session.GetText(lang, row.textKey) : string.Empty;
 
                     var langControlName = $"LangField_{rowIndex}_{lang}";
                     GUI.SetNextControlName(langControlName);
@@ -609,28 +638,13 @@ namespace LighthouseExtends.TextTable.Editor
                     var displayValue = autoNewLine ? current.Replace("\\n", "\n") : current;
                     var lineCount = Mathf.Max(1, displayValue.Count(c => c == '\n') + 1);
                     var cellHeight = Mathf.Min(lineCount * EditorGUIUtility.singleLineHeight + 4f, 160f);
-                    string next;
 
-                    using (new EditorGUI.DisabledScope(!hasKey || isReadOnly))
+                    using (new EditorGUI.DisabledScope(!hasKey))
                     {
                         var nextDisplay = EditorGUILayout.TextArea(displayValue, GUILayout.Width(colW), GUILayout.Height(cellHeight));
-                        next = autoNewLine ? nextDisplay.Replace("\n", "\\n") : nextDisplay;
-                    }
-
-                    if (hasKey && !isReadOnly && next != current)
-                    {
-                        foreach (var r in rows)
+                        if (hasKey && nextDisplay != displayValue)
                         {
-                            if (r.textKey == row.textKey)
-                            {
-                                r.langData[lang] = next;
-                            }
-                        }
-
-                        isDirty = true;
-                        if (isGlobal)
-                        {
-                            globalTsvDirty = true;
+                            session.SetText(lang, row.textKey, nextDisplay);
                         }
                     }
                 }
@@ -645,25 +659,10 @@ namespace LighthouseExtends.TextTable.Editor
 
         void DrawTextKeyView()
         {
-            var globalKeys = keySourceMap
-                .Where(kvp => kvp.Value.Values.Any(v => v == "Global") && !deletedGlobalTsvKeys.Contains(kvp.Key))
-                .Select(kvp => kvp.Key)
-                .ToHashSet();
-
-            var localTsvKeys = keySourceMap
-                .Where(kvp =>
-                    kvp.Value.Values.Any(v => v == selectedEntry.tsvBaseName) && !deletedTsvKeys.Contains(kvp.Key))
-                .Select(kvp => kvp.Key)
-                .ToHashSet();
-
-            foreach (var r in rows)
-            {
-                if (!string.IsNullOrEmpty(r.textKey) && !deletedTsvKeys.Contains(r.textKey) &&
-                    !globalKeys.Contains(r.textKey))
-                {
-                    localTsvKeys.Add(r.textKey);
-                }
-            }
+            var rows = session.Rows;
+            var globalKeys = session.Document.GetKeys(TextTableDocument.GlobalScope).ToHashSet();
+            var localTsvKeys = session.Document.GetKeys(session.Entry.tsvBaseName).ToHashSet();
+            localTsvKeys.UnionWith(rows.Select(r => r.textKey).Where(key => !string.IsNullOrEmpty(key) && !globalKeys.Contains(key)));
 
             if (0 < globalKeys.Count)
             {
@@ -673,7 +672,7 @@ namespace LighthouseExtends.TextTable.Editor
                 foreach (var key in globalKeys.OrderBy(k => k))
                 {
                     var refs = rows.Where(r => r.textKey == key).ToList();
-                    DrawTextKeyGroupRow(key, refs, true);
+                    DrawTextKeyGroupRow(key, true);
 
                     foreach (var row in refs)
                     {
@@ -688,13 +687,13 @@ namespace LighthouseExtends.TextTable.Editor
 
             if (0 < localTsvKeys.Count)
             {
-                EditorGUILayout.LabelField(selectedEntry.tsvBaseName, EditorStyles.boldLabel);
+                EditorGUILayout.LabelField(session.Entry.tsvBaseName, EditorStyles.boldLabel);
                 EditorGUILayout.Space(2);
 
                 foreach (var key in localTsvKeys.OrderBy(k => k))
                 {
                     var refs = rows.Where(r => r.textKey == key).ToList();
-                    DrawTextKeyGroupRow(key, refs, false);
+                    DrawTextKeyGroupRow(key, false);
 
                     foreach (var row in refs)
                     {
@@ -706,7 +705,7 @@ namespace LighthouseExtends.TextTable.Editor
             }
         }
 
-        void DrawTextKeyGroupRow(string key, List<ComponentRow> referencingRows, bool isGlobal)
+        void DrawTextKeyGroupRow(string key, bool isGlobal)
         {
             var rowRect = EditorGUILayout.BeginHorizontal();
 
@@ -728,24 +727,13 @@ namespace LighthouseExtends.TextTable.Editor
                 }
             }
 
-            if (GUILayout.Button("×", deleteButtonStyle, GUILayout.Width(DeleteButtonWidth)))
+            // This also takes the key from the components.
+            using (new EditorGUI.DisabledScope(!session.CanChangeTextKeys))
             {
-                if (isGlobal)
+                if (GUILayout.Button("×", deleteButtonStyle, GUILayout.Width(DeleteButtonWidth)))
                 {
-                    deletedGlobalTsvKeys.Add(key);
-                    globalTsvDirty = true;
+                    session.DeleteKey(isGlobal ? TextTableDocument.GlobalScope : session.Entry.tsvBaseName, key);
                 }
-                else
-                {
-                    deletedTsvKeys.Add(key);
-                }
-
-                foreach (var r in referencingRows)
-                {
-                    r.textKey = string.Empty;
-                }
-
-                isDirty = true;
             }
 
             EditorGUILayout.SelectableLabel(key, EditorStyles.boldLabel,
@@ -760,16 +748,18 @@ namespace LighthouseExtends.TextTable.Editor
             EditorGUILayout.EndHorizontal();
         }
 
-        void DrawTextKeyChildRow(ComponentRow row)
+        void DrawTextKeyChildRow(TextKeyRow row)
         {
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.Space(ActionButtonWidth + DeleteButtonWidth);
 
-                if (GUILayout.Button("×", deleteButtonStyle, GUILayout.Width(DeleteButtonWidth)))
+                using (new EditorGUI.DisabledScope(!session.CanChangeTextKeys))
                 {
-                    row.textKey = string.Empty;
-                    isDirty = true;
+                    if (GUILayout.Button("×", deleteButtonStyle, GUILayout.Width(DeleteButtonWidth)))
+                    {
+                        session.RemoveTextKey(row);
+                    }
                 }
 
                 if (GUILayout.Button(row.hierarchyPath, leftAlignedButtonStyle))
@@ -779,9 +769,9 @@ namespace LighthouseExtends.TextTable.Editor
             }
         }
 
-        void SwitchToLHTextMeshProViewAndFocus(ComponentRow row)
+        internal void SwitchToLHTextMeshProViewAndFocus(TextKeyRow row)
         {
-            var rowIndex = rows.IndexOf(row);
+            var rowIndex = session.Rows.IndexOf(row);
             if (rowIndex < 0)
             {
                 return;
@@ -800,15 +790,15 @@ namespace LighthouseExtends.TextTable.Editor
         // GameObject selection
         // ─────────────────────────────────────────────────────────────────
 
-        void SelectGameObject(ComponentRow row)
+        void SelectGameObject(TextKeyRow row)
         {
-            if (selectedEntry.isScene)
+            if (session.Entry.isScene)
             {
                 Selection.activeGameObject = row.component.gameObject;
             }
             else
             {
-                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(selectedEntry.assetPath);
+                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(session.Entry.assetPath);
                 if (prefab == null)
                 {
                     return;
@@ -865,32 +855,22 @@ namespace LighthouseExtends.TextTable.Editor
         // Globalize / Localize
         // ─────────────────────────────────────────────────────────────────
 
-        void GlobalizeKey(string key)
+        internal void GlobalizeKey(string key)
         {
-            if (!keySourceMap.TryGetValue(key, out var sm))
-            {
-                sm = new Dictionary<string, string>();
-                keySourceMap[key] = sm;
-            }
+            var otherScopes = session.Document.GetScopes(key)
+                .Except(new[] { TextTableDocument.GlobalScope, session.Entry.tsvBaseName }, TextTableNameComparer.Names)
+                .ToList();
+            var removeFrom = new List<string>();
 
-            var folder = ToAbsolutePath(settings.TextTableFolderPath);
-            var otherFiles = FindOtherFilesContainingKey(key, folder);
-
-            if (otherFiles.Count > 0)
+            if (0 < otherScopes.Count)
             {
-                var fileList = string.Join("\n", otherFiles.Select(s => $"  • {s}"));
                 var message =
-                    $"The key \"{key}\" also exists in the following TSV files:\n\n{fileList}\n\n" +
+                    $"The key \"{key}\" also exists in the following TSV files:\n\n{TextTableDialog.ToList(otherScopes)}\n\n" +
                     "After globalizing, these files will still define the same key, " +
                     "causing a runtime duplicate (last-loaded file wins).\n\n" +
                     "Remove this key from those files on Save?";
 
-                var choice = EditorUtility.DisplayDialogComplex(
-                    "Duplicate Key Detected",
-                    message,
-                    "Remove on Save",
-                    "Cancel",
-                    "Keep As-Is");
+                var choice = TextTableDialog.Choose("Duplicate Key Detected", message, "Remove on Save", "Keep As-Is");
 
                 if (choice == 1)
                 {
@@ -899,107 +879,33 @@ namespace LighthouseExtends.TextTable.Editor
 
                 if (choice == 0)
                 {
-                    foreach (var baseName in otherFiles)
-                    {
-                        if (!deletedOtherTsvKeys.ContainsKey(baseName))
-                        {
-                            deletedOtherTsvKeys[baseName] = new HashSet<string>();
-                        }
-
-                        deletedOtherTsvKeys[baseName].Add(key);
-                    }
+                    removeFrom = otherScopes;
                 }
             }
 
-            foreach (var lang in languages)
+            if (ConfirmReplacing(key, TextTableDocument.GlobalScope, session.GetShownTexts(key)))
             {
-                sm[lang] = "Global";
+                session.GlobalizeKey(key, removeFrom);
             }
-
-            deletedTsvKeys.Add(key);
-            globalTsvDirty = true;
-            isDirty = true;
-        }
-
-        bool IsGlobalKey(string key)
-        {
-            return !string.IsNullOrEmpty(key) &&
-                   keySourceMap.TryGetValue(key, out var sm) &&
-                   sm.Values.Any(v => v == "Global");
-        }
-
-        List<string> FindOtherFilesContainingKey(string key, string folder)
-        {
-            var result = new List<string>();
-            if (!Directory.Exists(folder))
-            {
-                return result;
-            }
-
-            var seen = new HashSet<string>();
-            foreach (var file in Directory.GetFiles(folder, "*.tsv"))
-            {
-                var nameNoExt = Path.GetFileNameWithoutExtension(file);
-                var dot = nameNoExt.LastIndexOf('.');
-                if (dot < 0)
-                {
-                    continue;
-                }
-
-                var baseName = nameNoExt.Substring(0, dot);
-                if (baseName == "Global" || baseName == selectedEntry.tsvBaseName || !seen.Add(baseName))
-                {
-                    continue;
-                }
-
-                foreach (var line in File.ReadAllLines(file).Skip(1))
-                {
-                    var trimmed = line.TrimEnd('\r');
-                    if (string.IsNullOrEmpty(trimmed))
-                    {
-                        continue;
-                    }
-
-                    var tab = trimmed.IndexOf('\t');
-                    if (tab < 0)
-                    {
-                        continue;
-                    }
-
-                    if (trimmed.Substring(0, tab) == key)
-                    {
-                        result.Add(baseName);
-                        break;
-                    }
-                }
-            }
-
-            return result;
         }
 
         void LocalizeKey(string key)
         {
-            if (selectedEntry == null)
+            if (ConfirmReplacing(key, session.Entry.tsvBaseName, session.Document.GetTexts(TextTableDocument.GlobalScope, key)))
             {
-                return;
+                session.LocalizeKey(key);
             }
+        }
 
-            if (!keySourceMap.TryGetValue(key, out var sm))
-            {
-                return;
-            }
-
-            foreach (var lang in languages)
-            {
-                if (sm.TryGetValue(lang, out var src) && src == "Global")
-                {
-                    sm[lang] = selectedEntry.tsvBaseName;
-                }
-            }
-
-            deletedGlobalTsvKeys.Add(key);
-            globalTsvDirty = true;
-            isDirty = true;
+        bool ConfirmReplacing(string key, string scope, IReadOnlyDictionary<string, string> texts)
+        {
+            var otherTexts = session.Document.FindOtherTexts(scope, key, texts)
+                .Select(lang => $"{lang}: {TextTableDialog.Shorten(session.Document.GetText(scope, lang, key))}")
+                .ToList();
+            return otherTexts.Count == 0 || TextTableDialog.Confirm(
+                "Replace Texts",
+                $"{scope} already has other texts for the key \"{key}\":\n\n{TextTableDialog.ToList(otherTexts)}\n\nReplace them?",
+                "Replace");
         }
 
         // ─────────────────────────────────────────────────────────────────
@@ -1008,322 +914,346 @@ namespace LighthouseExtends.TextTable.Editor
 
         void CheckDuplicateKeys()
         {
-            if (settings == null)
+            if (!TryReadFilesForCheck())
             {
                 return;
             }
 
-            var folder = ToAbsolutePath(settings.TextTableFolderPath);
-            if (!Directory.Exists(folder))
-            {
-                EditorUtility.DisplayDialog("Folder Not Found",
-                    $"TSV folder not found:\n{settings.TextTableFolderPath}", "OK");
-                return;
-            }
-
-            var keyToScopes = new Dictionary<string, HashSet<string>>();
-
-            foreach (var file in Directory.GetFiles(folder, "*.tsv"))
-            {
-                var nameNoExt = Path.GetFileNameWithoutExtension(file);
-                var dot = nameNoExt.LastIndexOf('.');
-                if (dot < 0)
-                {
-                    continue;
-                }
-
-                var baseName = nameNoExt.Substring(0, dot);
-
-                foreach (var line in File.ReadAllLines(file).Skip(1))
-                {
-                    var trimmed = line.TrimEnd('\r');
-                    if (string.IsNullOrEmpty(trimmed))
-                    {
-                        continue;
-                    }
-
-                    var tab = trimmed.IndexOf('\t');
-                    if (tab < 0)
-                    {
-                        continue;
-                    }
-
-                    var key = trimmed.Substring(0, tab);
-                    if (!keyToScopes.ContainsKey(key))
-                    {
-                        keyToScopes[key] = new HashSet<string>();
-                    }
-
-                    keyToScopes[key].Add(baseName);
-                }
-            }
-
-            var duplicates = keyToScopes
-                .Where(kvp => 1 < kvp.Value.Count)
-                .OrderBy(kvp => kvp.Key)
-                .Select(kvp => (kvp.Key, kvp.Value))
+            var document = session.Document;
+            var duplicates = document.Scopes
+                .SelectMany(scope => document.GetKeys(scope).Select(key => (key, scope)))
+                .GroupBy(x => x.key, x => x.scope)
+                .Where(g => 1 < g.Count())
+                .OrderBy(g => g.Key)
+                .Select(g => (g.Key, g.ToHashSet()))
                 .ToList();
 
             if (duplicates.Count == 0)
             {
-                EditorUtility.DisplayDialog("No Duplicates",
-                    "No duplicate TextKeys found across scopes.", "OK");
+                TextTableDialog.Tell("No Duplicates", "No duplicate TextKeys found across scopes.");
                 return;
             }
 
             DuplicateKeysWindow.Show(duplicates);
         }
 
-        void CheckMissingKeys()
+        internal void CheckMissingTexts()
         {
-            if (settings == null)
+            if (!TryReadFilesForCheck())
             {
                 return;
             }
 
-            var folder = ToAbsolutePath(settings.TextTableFolderPath);
-            if (!Directory.Exists(folder))
+            RefreshAssetList();
+            if (!string.IsNullOrEmpty(assetListError))
             {
-                EditorUtility.DisplayDialog("Folder Not Found",
-                    $"TSV folder not found:\n{settings.TextTableFolderPath}", "OK");
+                TextTableDialog.Tell("Check Not Possible", assetListError);
                 return;
             }
 
-            if (!EditorUtility.DisplayDialog(
-                    "Check Missing",
-                    "This will open all scenes to scan components. Your active scene may change.\nContinue?",
-                    "Continue",
-                    "Cancel"))
+            var references = ReadTextKeys(sceneEntries.Concat(prefabEntries).ToList(), out var unreadableAssets);
+            var missing = MissingText.Find(session.Document, references);
+            if (0 < missing.Count)
             {
-                return;
+                MissingKeysWindow.Show(missing);
             }
 
-            var (_, sourceMap, _) = TextTableTsvRepository.LoadAllTsvData(folder);
-
-            var globalKeys = sourceMap
-                .Where(kvp => kvp.Value.Values.Any(v => v == "Global"))
-                .Select(kvp => kvp.Key)
-                .ToHashSet();
-
-            var scopeKeys = new Dictionary<string, HashSet<string>>();
-            foreach (var (key, langSources) in sourceMap)
+            if (0 < unreadableAssets.Count)
             {
-                foreach (var src in langSources.Values.Where(v => v != "Global").Distinct())
-                {
-                    if (!scopeKeys.ContainsKey(src))
-                    {
-                        scopeKeys[src] = new HashSet<string>();
-                    }
-
-                    scopeKeys[src].Add(key);
-                }
+                TextTableDialog.Tell(
+                    "Check Not Complete",
+                    $"These scenes and prefabs cannot be read, so their text keys are not checked:\n\n{TextTableDialog.ToList(unreadableAssets)}\n\nThe Console shows the reasons.");
             }
-
-            var missing = new List<(string scope, string hierarchyPath, string textKey)>();
-
-            foreach (var entry in sceneEntries.Concat(prefabEntries))
+            else if (missing.Count == 0)
             {
-                List<(Component comp, string path, ITextKeyComponentProvider provider)> comps;
-                try
-                {
-                    comps = FindComponents(entry);
-                }
-                catch (Exception e)
-                {
-                    Debug.LogWarning($"[TextTable] CheckMissing: failed to load '{entry.displayName}': {e.Message}");
-                    continue;
-                }
+                TextTableDialog.Tell("Check Missing", "Every text key has a text in every language.");
+            }
+        }
 
-                var available = globalKeys.ToHashSet();
-                if (scopeKeys.TryGetValue(entry.tsvBaseName, out var localKeys))
+        internal List<MissingText.Reference> ReadTextKeys(IReadOnlyList<AssetEntry> entries, out List<string> unreadableAssets)
+        {
+            var references = new List<MissingText.Reference>();
+            unreadableAssets = new List<string>();
+            try
+            {
+                for (var i = 0; i < entries.Count; i++)
                 {
-                    foreach (var k in localKeys)
+                    var entry = entries[i];
+                    EditorUtility.DisplayProgressBar("Check Missing", entry.assetPath, i / (float)entries.Count);
+                    try
                     {
-                        available.Add(k);
+                        var textKeys = entry == session.Entry && session.Rows != null ? session.ReadAllTextKeys() : TextKeyComponentFinder.ReadTextKeys(entry);
+                        references.AddRange(textKeys.Select(k => new MissingText.Reference(entry, k.hierarchyPath, k.textKey)));
                     }
-                }
-
-                foreach (var (comp, path, provider) in comps)
-                {
-                    var key = provider.GetTextKey(comp);
-                    if (string.IsNullOrEmpty(key))
+                    catch (Exception e)
                     {
-                        continue;
-                    }
-
-                    if (!available.Contains(key))
-                    {
-                        missing.Add((entry.displayName, path, key));
+                        unreadableAssets.Add(entry.assetPath);
+                        Debug.LogException(e);
                     }
                 }
             }
-
-            if (missing.Count == 0)
+            finally
             {
-                EditorUtility.DisplayDialog("Check Missing", "No missing TextKey references found.", "OK");
-                return;
+                EditorUtility.ClearProgressBar();
             }
 
-            MissingKeysWindow.Show(missing);
+            return references;
+        }
+
+        bool TryReadFilesForCheck()
+        {
+            LoadTable(() => session.Document.Load(TableFolder));
+            if (!Directory.Exists(session.Document.Folder))
+            {
+                TextTableDialog.Tell("Folder Not Found", $"TSV folder not found:\n{session.Document.Folder}");
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(tableLoadError) && session.Document.ReadErrors.Count == 0)
+            {
+                return true;
+            }
+
+            TextTableDialog.Tell("Check Not Possible", tableLoadError ?? GetReadErrorMessage());
+            return false;
         }
 
         // ─────────────────────────────────────────────────────────────────
         // Data management
         // ─────────────────────────────────────────────────────────────────
 
-        void SelectAsset(AssetEntry entry)
+        internal bool TryChangeSettings(TextTableEditorSettings next)
         {
-            if (isDirty)
+            if (!TryLeaveChanges())
             {
-                var choice = EditorUtility.DisplayDialogComplex(
-                    "Unsaved Changes",
-                    "There are unsaved changes.",
-                    "Save",
-                    "Cancel",
-                    "Discard");
-
-                if (choice == 1)
-                {
-                    return;
-                }
-
-                if (choice == 0)
-                {
-                    Save();
-                }
+                return false;
             }
 
-            selectedEntry = entry;
-            LoadTableData();
-            Repaint();
+            settings = next;
+            RefreshAssetList();
+            LoadTable(() =>
+            {
+                session.Select(null);
+                session.Document.Load(TableFolder);
+            });
+            return true;
         }
 
-        void LoadTableData()
+        internal bool TrySelectAsset(AssetEntry entry)
         {
-            rows = new List<ComponentRow>();
-            allTsvData = new Dictionary<string, Dictionary<string, string>>();
-            keySourceMap = new Dictionary<string, Dictionary<string, string>>();
-            deletedTsvKeys = new HashSet<string>();
-            deletedGlobalTsvKeys = new HashSet<string>();
-            deletedOtherTsvKeys = new Dictionary<string, HashSet<string>>();
-            globalTsvDirty = false;
-            isDirty = false;
-            tableLoadError = null;
-            tsvLoadErrors = new List<string>();
-
-            if (selectedEntry == null || settings == null)
+            if (!TryLeaveChanges() || !TryOpenScene(entry))
             {
-                return;
+                return false;
             }
 
-            var folder = ToAbsolutePath(settings.TextTableFolderPath);
+            LoadTable(() =>
+            {
+                session.Select(entry);
+                session.Document.Load(TableFolder);
+            });
+            return true;
+        }
 
-            try
+        /// <summary>
+        /// Opens a scene in the editor. An open scene stays as it is, and Unity asks before it closes a scene with unsaved changes.
+        /// </summary>
+        bool TryOpenScene(AssetEntry entry)
+        {
+            // Unity cannot open a scene in Play Mode. The table says that the scene is not open.
+            if (TextKeyComponentFinder.IsOpen(entry) || EditorApplication.isPlaying)
             {
-                languages = TextTableTsvRepository.DetectLanguages(folder);
-            }
-            catch (Exception e)
-            {
-                tableLoadError = "Failed to read the TSV folder.\n" +
-                                 $"Fix: Check 'Text Table Folder Path' in Settings. Current value: {settings.TextTableFolderPath}\n" +
-                                 $"Detail: {e.Message}";
-                Debug.LogException(e);
-                return;
-            }
-
-            SyncLangColWidths();
-
-            try
-            {
-                var (loaded, loadedSourceMap, errors) = TextTableTsvRepository.LoadAllTsvData(folder);
-                allTsvData = loaded;
-                keySourceMap = loadedSourceMap;
-                tsvLoadErrors = errors;
-            }
-            catch (Exception e)
-            {
-                tableLoadError = "Failed to load TSV files.\n" +
-                                 $"Fix: Verify the TSV files in '{settings.TextTableFolderPath}' are correctly formatted.\n" +
-                                 $"Detail: {e.Message}";
-                Debug.LogException(e);
-                return;
+                return true;
             }
 
-            List<(Component comp, string path, ITextKeyComponentProvider provider)> componentList;
-            try
+            if (!TextTableDialog.TrySaveOpenScenes())
             {
-                componentList = FindComponents(selectedEntry);
-            }
-            catch (Exception e)
-            {
-                tableLoadError = $"Failed to load components from '{selectedEntry.displayName}'.\n" +
-                                 $"Fix: Check the file is not corrupted. Path: {selectedEntry.assetPath}\n" +
-                                 $"Detail: {e.Message}";
-                Debug.LogException(e);
-                return;
+                return false;
             }
 
-            foreach (var (comp, path, provider) in componentList)
+            LoadTable(() => EditorSceneManager.OpenScene(entry.assetPath, OpenSceneMode.Single));
+            return string.IsNullOrEmpty(tableLoadError);
+        }
+
+        /// <summary>
+        /// Asks what to do with unsaved changes. Returns false when the user wants to stay, or when the changes could not be saved.
+        /// Changes that the user wants to discard are still there, because the next question may be cancelled.
+        /// </summary>
+        bool TryLeaveChanges()
+        {
+            if (!session.HasChanges)
             {
-                var key = provider.GetTextKey(comp);
-                var langData = new Dictionary<string, string>();
-                foreach (var lang in languages)
+                return true;
+            }
+
+            var choice = TextTableDialog.Choose("Unsaved Changes", "There are unsaved changes.", "Save", "Discard");
+            return choice == 0 ? Save() : choice == 2;
+        }
+
+        internal bool Save()
+        {
+            string error;
+            while (!TrySave(out error) && 0 < session.Document.Conflicts.Count)
+            {
+                if (!TryResolveConflicts())
                 {
-                    langData[lang] = allTsvData.TryGetValue(key, out var langMap) &&
-                                     langMap.TryGetValue(lang, out var text)
-                        ? text
-                        : string.Empty;
+                    return false;
                 }
-
-                var placeholder = provider.GetPlaceholderText(comp);
-                rows.Add(new ComponentRow(path, key, placeholder, comp, provider, langData));
             }
+
+            // The save also reads what others wrote. A text field that is being edited would write its old text back.
+            resetTextFocus = true;
+            AssetDatabase.Refresh();
+            if (error != null)
+            {
+                TextTableDialog.Tell("Not Saved", $"{error}\n\nThe changes that are not saved are still in the window.");
+            }
+
+            return error == null;
+        }
+
+        bool TrySave(out string error)
+        {
+            try
+            {
+                FollowFolder();
+                return session.TrySave(out error);
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                error = e.Message;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Asks about the texts that somebody else has changed since the window read them. Returns false when the user cancels.
+        /// </summary>
+        bool TryResolveConflicts()
+        {
+            var conflicts = session.Document.Conflicts
+                .Select(c =>
+                {
+                    var change = string.IsNullOrEmpty(c.text) ? "removed" : $"\"{TextTableDialog.Shorten(c.text)}\"";
+                    return $"{c.FileName}, {c.target.key}: \"{TextTableDialog.Shorten(c.savedText)}\" → {change}";
+                })
+                .ToList();
+
+            var choice = TextTableDialog.Choose(
+                "Texts Changed in the Files",
+                "Somebody else has changed these texts in the files, and there are unsaved changes for them here:\n\n" +
+                $"{TextTableDialog.ToList(conflicts)}\n\nReplace them with your changes?",
+                "Replace",
+                "Keep Them");
+
+            if (choice == 1)
+            {
+                return false;
+            }
+
+            session.Document.ResolveConflicts(choice == 0);
+            return true;
         }
 
         void ReloadTableData()
         {
-            if (isDirty && !EditorUtility.DisplayDialog(
-                    "Unsaved Changes",
-                    "There are unsaved changes. Discard and reload?",
-                    "Reload",
-                    "Cancel"))
+            if (session.HasChanges && !TextTableDialog.Confirm("Unsaved Changes", "There are unsaved changes. Discard and reload?", "Reload"))
             {
                 return;
             }
 
-            LoadTableData();
-            Repaint();
+            LoadTable(() =>
+            {
+                session.DiscardChanges();
+                session.Document.Load(TableFolder);
+            });
         }
 
-        void AddLanguage(string langCode)
+        internal void AddLanguage(string langCode)
         {
             if (settings == null)
             {
                 return;
             }
 
-            var folder = ToAbsolutePath(settings.TextTableFolderPath);
-            if (!Directory.Exists(folder))
+            LoadTable(FollowFolder);
+            var error = tableLoadError;
+            if (string.IsNullOrEmpty(error))
             {
-                Directory.CreateDirectory(folder);
+                session.Document.TryAddLanguage(langCode, out error);
             }
 
-            var baseName = selectedEntry != null ? selectedEntry.tsvBaseName : "TextTable";
-            var filePath = Path.Combine(folder, $"{baseName}.{langCode}.tsv");
-
-            if (File.Exists(filePath))
+            if (!string.IsNullOrEmpty(error))
             {
-                EditorUtility.DisplayDialog(
-                    "Already Exists",
-                    $"A file for language \"{langCode}\" already exists.",
-                    "OK");
-                return;
+                TextTableDialog.Tell("Add Language", error);
             }
 
-            File.WriteAllText(filePath, "key\ttext\n", Encoding.UTF8);
             AssetDatabase.Refresh();
-            LoadTableData();
+        }
+
+        /// <summary>
+        /// The folder of the settings can be changed in the Inspector at any time. The unsaved texts go along.
+        /// </summary>
+        void FollowFolder()
+        {
+            if (settings != null && session.Document.Folder != TableFolder)
+            {
+                session.Document.Load(TableFolder);
+                resetTextFocus = true;
+            }
+        }
+
+        /// <summary>
+        /// Runs something that replaces the table, and shows the error when it fails.
+        /// </summary>
+        void LoadTable(Action load)
+        {
+            tableLoadError = null;
+            resetTextFocus = true;
+            try
+            {
+                load();
+            }
+            catch (Exception e)
+            {
+                SetTableLoadError(e);
+            }
+
             Repaint();
+        }
+
+        /// <summary>
+        /// The scene may have been opened, closed or loaded again since the last event.
+        /// </summary>
+        void RefreshRows()
+        {
+            if (string.IsNullOrEmpty(tableLoadError))
+            {
+                try
+                {
+                    FollowFolder();
+                    resetTextFocus |= session.RefreshRows();
+                }
+                catch (Exception e)
+                {
+                    SetTableLoadError(e);
+                }
+            }
+        }
+
+        void SetTableLoadError(Exception e)
+        {
+            tableLoadError = "Failed to load the TSV files or the components.\n" +
+                             $"Fix: Check 'Text Table Folder Path' in Settings, and that the scene or prefab is not corrupted. Current folder: {session.Document.Folder}\n" +
+                             $"Detail: {e.Message}";
+            Debug.LogException(e);
+        }
+
+        string GetReadErrorMessage()
+        {
+            return "These TSV files cannot be read. The texts can be edited again when all files can be read, so that nothing gets lost.\n" +
+                   "Fix: Close other applications that use the files, and make sure that the files are encoded as UTF-8.\n\n" +
+                   string.Join("\n", session.Document.ReadErrors);
         }
 
         // ─────────────────────────────────────────────────────────────────
@@ -1358,7 +1288,7 @@ namespace LighthouseExtends.TextTable.Editor
         // Asset discovery
         // ─────────────────────────────────────────────────────────────────
 
-        void RefreshAssetList()
+        internal void RefreshAssetList()
         {
             assetListError = null;
             try
@@ -1388,6 +1318,10 @@ namespace LighthouseExtends.TextTable.Editor
                 prefabEntries = new List<AssetEntry>();
                 Debug.LogException(e);
             }
+
+            // The scene or prefab may have been renamed or moved.
+            session.UpdateEntry(sceneEntries.Concat(prefabEntries));
+            Repaint();
         }
 
         static List<string> ComputePrefabBaseNames(List<string> paths)
@@ -1433,259 +1367,15 @@ namespace LighthouseExtends.TextTable.Editor
         }
 
         // ─────────────────────────────────────────────────────────────────
-        // Component discovery
-        // ─────────────────────────────────────────────────────────────────
-
-        static List<(Component comp, string path, ITextKeyComponentProvider provider)> FindComponents(AssetEntry entry)
-        {
-            GameObject[] roots;
-            if (entry.isScene)
-            {
-                EditorSceneManager.OpenScene(entry.assetPath, OpenSceneMode.Single);
-                roots = SceneManager.GetActiveScene().GetRootGameObjects();
-            }
-            else
-            {
-                var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(entry.assetPath);
-                roots = prefab != null ? new[] { prefab } : Array.Empty<GameObject>();
-            }
-
-            return ComponentProviders
-                .SelectMany(provider => roots
-                    .SelectMany(provider.FindComponents)
-                    .Select(c => (c, GetHierarchyPath(c.gameObject), provider)))
-                .ToList();
-        }
-
-        // ─────────────────────────────────────────────────────────────────
-        // Save
-        // ─────────────────────────────────────────────────────────────────
-
-        void Save()
-        {
-            if (selectedEntry == null || settings == null)
-            {
-                return;
-            }
-
-            if (rows.Any(r => r.IsTextKeyDirty))
-            {
-                foreach (var row in rows)
-                {
-                    if (!row.IsTextKeyDirty)
-                    {
-                        continue;
-                    }
-
-                    row.provider.SetTextKey(row.component, row.textKey);
-                }
-
-                if (selectedEntry.isScene)
-                {
-                    EditorSceneManager.SaveScene(SceneManager.GetActiveScene());
-                }
-                else
-                {
-                    AssetDatabase.SaveAssets();
-                }
-            }
-
-            var folder = ToAbsolutePath(settings.TextTableFolderPath);
-            if (!Directory.Exists(folder))
-            {
-                Directory.CreateDirectory(folder);
-            }
-
-            foreach (var lang in languages)
-            {
-                var filePath = Path.Combine(folder, $"{selectedEntry.tsvBaseName}.{lang}.tsv");
-
-                var existing = new Dictionary<string, string>();
-                if (File.Exists(filePath))
-                {
-                    foreach (var line in File.ReadAllLines(filePath).Skip(1))
-                    {
-                        var trimmed = line.TrimEnd('\r');
-                        if (string.IsNullOrEmpty(trimmed))
-                        {
-                            continue;
-                        }
-
-                        var tab = trimmed.IndexOf('\t');
-                        if (tab < 0)
-                        {
-                            continue;
-                        }
-
-                        existing[trimmed.Substring(0, tab)] = trimmed.Substring(tab + 1);
-                    }
-                }
-
-                foreach (var deleted in deletedTsvKeys)
-                {
-                    existing.Remove(deleted);
-                }
-
-                var writtenKeys = new HashSet<string>();
-                foreach (var row in rows)
-                {
-                    var key = row.textKey;
-                    if (string.IsNullOrEmpty(key) || !writtenKeys.Add(key))
-                    {
-                        continue;
-                    }
-
-                    if (keySourceMap.TryGetValue(key, out var sm) &&
-                        sm.TryGetValue(lang, out var src) &&
-                        src != selectedEntry.tsvBaseName)
-                    {
-                        continue;
-                    }
-
-                    if (row.langData.TryGetValue(lang, out var text))
-                    {
-                        existing[key] = text;
-                    }
-                }
-
-                var sb = new StringBuilder("key\ttext\n");
-                foreach (var (key, text) in existing)
-                {
-                    sb.Append($"{key}\t{SanitizeTsvValue(text)}\n");
-                }
-
-                File.WriteAllText(filePath, sb.ToString(), Encoding.UTF8);
-            }
-
-            if (globalTsvDirty)
-            {
-                SaveGlobalTsv(folder);
-                deletedGlobalTsvKeys.Clear();
-                globalTsvDirty = false;
-            }
-
-            foreach (var (baseName, keysToDelete) in deletedOtherTsvKeys)
-            {
-                foreach (var lang in languages)
-                {
-                    var otherFilePath = Path.Combine(folder, $"{baseName}.{lang}.tsv");
-                    if (!File.Exists(otherFilePath))
-                    {
-                        continue;
-                    }
-
-                    var existing = new Dictionary<string, string>();
-                    foreach (var line in File.ReadAllLines(otherFilePath).Skip(1))
-                    {
-                        var trimmed = line.TrimEnd('\r');
-                        if (string.IsNullOrEmpty(trimmed))
-                        {
-                            continue;
-                        }
-
-                        var tab = trimmed.IndexOf('\t');
-                        if (tab < 0)
-                        {
-                            continue;
-                        }
-
-                        existing[trimmed.Substring(0, tab)] = trimmed.Substring(tab + 1);
-                    }
-
-                    foreach (var k in keysToDelete)
-                    {
-                        existing.Remove(k);
-                    }
-
-                    var otherSb = new StringBuilder("key\ttext\n");
-                    foreach (var (k, v) in existing)
-                    {
-                        otherSb.Append($"{k}\t{SanitizeTsvValue(v)}\n");
-                    }
-
-                    File.WriteAllText(otherFilePath, otherSb.ToString(), Encoding.UTF8);
-                }
-            }
-
-            deletedOtherTsvKeys.Clear();
-
-            AssetDatabase.Refresh();
-
-            foreach (var row in rows)
-            {
-                row.MarkSaved();
-            }
-
-            isDirty = false;
-        }
-
-        void SaveGlobalTsv(string folder)
-        {
-            foreach (var lang in languages)
-            {
-                var filePath = Path.Combine(folder, $"Global.{lang}.tsv");
-                var sb = new StringBuilder("key\ttext\n");
-                var writtenKeys = new HashSet<string>();
-
-                foreach (var (key, langSources) in keySourceMap)
-                {
-                    if (deletedGlobalTsvKeys.Contains(key))
-                    {
-                        continue;
-                    }
-
-                    if (!langSources.TryGetValue(lang, out var src) || src != "Global")
-                    {
-                        continue;
-                    }
-
-                    if (!writtenKeys.Add(key))
-                    {
-                        continue;
-                    }
-
-                    var text = string.Empty;
-                    var refRow = rows.FirstOrDefault(r => r.textKey == key);
-                    if (refRow != null && refRow.langData.TryGetValue(lang, out var rowText))
-                    {
-                        text = rowText;
-                    }
-                    else if (allTsvData.TryGetValue(key, out var langMap) && langMap.TryGetValue(lang, out var tsvText))
-                    {
-                        text = tsvText;
-                    }
-
-                    sb.Append($"{key}\t{SanitizeTsvValue(text)}\n");
-                }
-
-                File.WriteAllText(filePath, sb.ToString(), Encoding.UTF8);
-            }
-        }
-
-        // ─────────────────────────────────────────────────────────────────
         // Helpers
         // ─────────────────────────────────────────────────────────────────
 
         string GetTextKeyPreview(string key)
         {
-            if (!allTsvData.TryGetValue(key, out var langMap) || langMap.Count == 0)
-            {
-                return null;
-            }
-
             var userLang = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
-            if (langMap.TryGetValue(userLang, out var userText) && !string.IsNullOrEmpty(userText))
+            foreach (var lang in new[] { userLang, "en" }.Where(Languages.Contains).Concat(Languages))
             {
-                return $"({userLang}: {userText})";
-            }
-
-            if (langMap.TryGetValue("en", out var enText) && !string.IsNullOrEmpty(enText))
-            {
-                return $"(en: {enText})";
-            }
-
-            foreach (var (lang, text) in langMap)
-            {
+                var text = session.GetText(lang, key);
                 if (!string.IsNullOrEmpty(text))
                 {
                     return $"({lang}: {text})";
@@ -1693,30 +1383,6 @@ namespace LighthouseExtends.TextTable.Editor
             }
 
             return null;
-        }
-
-        static string GetHierarchyPath(GameObject go)
-        {
-            var parts = new List<string>();
-            var t = go.transform;
-            while (t != null)
-            {
-                parts.Insert(0, t.name);
-                t = t.parent;
-            }
-
-            return string.Join("/", parts);
-        }
-
-        static string SanitizeTsvValue(string value)
-        {
-            return value.Replace("\r\n", "\\n").Replace("\r", "\\n").Replace("\n", "\\n");
-        }
-
-        static string ToAbsolutePath(string unityPath)
-        {
-            return Path.GetFullPath(Path.Combine(Application.dataPath, "..", unityPath))
-                .Replace('\\', '/');
         }
 
         // ─────────────────────────────────────────────────────────────────

@@ -21,11 +21,10 @@ namespace LighthouseExtends.TextMeshPro.Tests.EditMode
         {
             root = new GameObject("Root", typeof(Canvas));
 
-            // Found the same way as in the window.
-            provider = TypeCache.GetTypesDerivedFrom<ITextKeyComponentProvider>()
-                .Where(t => !t.IsAbstract)
-                .Select(t => (ITextKeyComponentProvider)Activator.CreateInstance(t))
-                .Single(p => p.GetType().Assembly.GetName().Name == "LighthouseExtends.TextMeshPro.Editor");
+            // The window also finds it by its interface, and creates it without arguments.
+            var type = TypeCache.GetTypesDerivedFrom<ITextKeyComponentProvider>()
+                .Single(t => t.Assembly.GetName().Name == "LighthouseExtends.TextMeshPro.Editor");
+            provider = (ITextKeyComponentProvider)Activator.CreateInstance(type);
         }
 
         [TearDown]

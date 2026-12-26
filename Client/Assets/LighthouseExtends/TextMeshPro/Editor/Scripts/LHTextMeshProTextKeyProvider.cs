@@ -20,19 +20,21 @@ namespace LighthouseExtends.TextMeshPro.Editor
 
         public string GetTextKey(Component component)
         {
-            return new SerializedObject(component).FindProperty(TextKeyProperty).stringValue;
+            using var serializedObject = new SerializedObject(component);
+            return serializedObject.FindProperty(TextKeyProperty).stringValue;
         }
 
         public void SetTextKey(Component component, string textKey)
         {
-            var serializedObject = new SerializedObject(component);
+            using var serializedObject = new SerializedObject(component);
             serializedObject.FindProperty(TextKeyProperty).stringValue = textKey;
             serializedObject.ApplyModifiedProperties();
         }
 
         public string GetPlaceholderText(Component component)
         {
-            return new SerializedObject(component).FindProperty(TextProperty).stringValue;
+            using var serializedObject = new SerializedObject(component);
+            return serializedObject.FindProperty(TextProperty).stringValue;
         }
     }
 }
