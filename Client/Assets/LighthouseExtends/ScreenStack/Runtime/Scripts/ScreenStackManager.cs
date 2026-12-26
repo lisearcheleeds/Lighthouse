@@ -46,6 +46,9 @@ namespace LighthouseExtends.ScreenStack
 
         protected bool IsProcessing { get; set; }
 
+        // Set by RunBeforeNextCommand.
+        Action beforeNextCommand;
+
         // The last exception of the factory. The open screen stacks are as they were before that command.
         Exception factoryException;
 
@@ -161,6 +164,11 @@ namespace LighthouseExtends.ScreenStack
             });
         }
 
+        void IScreenStackManager.RunBeforeNextCommand(Action action)
+        {
+            beforeNextCommand = action;
+        }
+
         /// <summary>
         /// Runs the commands one after another. Every caller gets the result of its own command, whatever happens to the others.
         /// The check runs right before its command, and throws when the call was wrong. Nothing has changed then.
@@ -171,6 +179,10 @@ namespace LighthouseExtends.ScreenStack
             {
                 return UniTask.FromCanceled(lifetimeCancellationToken);
             }
+
+            var before = beforeNextCommand;
+            beforeNextCommand = null;
+            before?.Invoke();
 
             var tcs = new UniTaskCompletionSource();
 
@@ -281,11 +293,14 @@ namespace LighthouseExtends.ScreenStack
             return OpenScreenStackCore(true);
         }
 
+        /// <summary>
+        /// Opens what is in ScreenStackDataList and not open yet.
+        /// </summary>
         protected virtual async UniTask ResumeOpenScreenStacksCore(bool isPlayInAnimation)
         {
             try
             {
-                for (var i = 0; i < ScreenStackDataList.Count; i++)
+                for (var i = ScreenStackEntityList.Count; i < ScreenStackDataList.Count; i++)
                 {
                     var screenStackData = ScreenStackDataList[i];
                     var shouldPlayAnimation = isPlayInAnimation && i == ScreenStackDataList.Count - 1;
@@ -460,32 +475,58 @@ namespace LighthouseExtends.ScreenStack
 
         async UniTask CloseEntity(ScreenStackEntity target)
         {
-            var isLast = ReferenceEquals(target, ScreenStackEntityList[^1]);
+            var index = ScreenStackEntityList.IndexOf(target);
+            var below = 0 < index ? ScreenStackEntityList[index - 1] : null;
+            var wasBelowOnScreen = below != null && IsOnScreen(below);
 
-            await RunToEnd(target.ScreenStack.PlayOutAnimation);
+            if (IsOnScreen(target))
+            {
+                await RunToEnd(target.ScreenStack.PlayOutAnimation);
+            }
+
             await Remove(target);
             await UniTask.DelayFrame(1, cancellationToken: lifetimeCancellationToken);
 
-            if (!isLast)
-            {
-                return;
-            }
-
-            var prevScreenStack = ScreenStackEntityList.LastOrDefault();
-            if (prevScreenStack == null)
+            if (ScreenStackEntityList.Count == 0)
             {
                 ScreenStackBackgroundInputBlocker.UnBlock();
                 return;
             }
 
-            await RunToEnd(() => Enter(prevScreenStack, true));
-
-            if (!target.ScreenStackData.IsOverlayOpen && !await RunToEnd(prevScreenStack.ScreenStack.PlayInAnimation))
+            if (below == null)
             {
-                prevScreenStack.ScreenStack.EndInAnimation();
+                return;
             }
 
-            ScreenStackBackgroundInputBlocker.BlockScreenStackBackground(prevScreenStack.ScreenStackData.IsSystem);
+            var isBelowOnTop = ReferenceEquals(below, ScreenStackEntityList[^1]);
+            if (isBelowOnTop)
+            {
+                await RunToEnd(() => Enter(below, true));
+            }
+
+            // It has another neighbour above it now, or none.
+            var isBelowOnScreen = IsOnScreen(below);
+            if (isBelowOnScreen && !wasBelowOnScreen && !await RunToEnd(below.ScreenStack.PlayInAnimation))
+            {
+                below.ScreenStack.EndInAnimation();
+            }
+
+            if (!isBelowOnScreen && wasBelowOnScreen && !await RunToEnd(below.ScreenStack.PlayOutAnimation))
+            {
+                below.ScreenStack.EndOutAnimation();
+            }
+
+            if (isBelowOnTop)
+            {
+                ScreenStackBackgroundInputBlocker.BlockScreenStackBackground(below.ScreenStackData.IsSystem);
+            }
+        }
+
+        // The one on top is on screen, and so is one whose neighbour above it was opened as an overlay.
+        bool IsOnScreen(ScreenStackEntity screenStackEntity)
+        {
+            var above = ScreenStackEntityList.IndexOf(screenStackEntity) + 1;
+            return above == ScreenStackEntityList.Count || ScreenStackEntityList[above].ScreenStackData.IsOverlayOpen;
         }
 
         protected virtual UniTask ClearAllScreenStackCore()
@@ -499,16 +540,12 @@ namespace LighthouseExtends.ScreenStack
             ScreenStackDataList?.Clear();
             WaitingScreenStackDataList.Clear();
 
-            var lastTarget = ScreenStackEntityList.LastOrDefault();
+            // All that are on screen go out together.
+            await UniTask.WhenAll(ScreenStackEntityList.Where(IsOnScreen).Select(x => RunToEnd(x.ScreenStack.PlayOutAnimation)).ToArray());
+
             while (0 < ScreenStackEntityList.Count)
             {
-                var target = ScreenStackEntityList[^1];
-                if (ReferenceEquals(target, lastTarget) || target.ScreenStackData.IsOverlayOpen)
-                {
-                    await RunToEnd(target.ScreenStack.PlayOutAnimation);
-                }
-
-                await Remove(target);
+                await Remove(ScreenStackEntityList[^1]);
             }
 
             ScreenStackBackgroundInputBlocker.UnBlock();
@@ -524,7 +561,8 @@ namespace LighthouseExtends.ScreenStack
                 return;
             }
 
-            ScreenStackDataList = suspendedScreenStackDataList;
+            ScreenStackDataList ??= new List<IScreenStackData>();
+            ScreenStackDataList.AddRange(suspendedScreenStackDataList);
         }
 
         /// <summary>
@@ -555,10 +593,16 @@ namespace LighthouseExtends.ScreenStack
         protected virtual void SuspendScreenStackCore(SceneHistoryEntryId historyEntryId)
         {
             // One save per history entry. It lives until ISceneHistory reports the entry as removed or it is resumed.
+            // It exists already when a transition from this entry has failed before.
+            if (!SuspendedScreenStackDataMap.TryGetValue(historyEntryId, out var suspendedScreenStackDataList))
+            {
+                suspendedScreenStackDataList = new List<IScreenStackData>();
+                SuspendedScreenStackDataMap.Add(historyEntryId, suspendedScreenStackDataList);
+            }
+
             // Resume also opens what is still waiting now.
-            SuspendedScreenStackDataMap.Add(
-                historyEntryId,
-                (ScreenStackDataList ?? Enumerable.Empty<IScreenStackData>()).Concat(WaitingScreenStackDataList).ToList());
+            suspendedScreenStackDataList.AddRange(ScreenStackDataList ?? Enumerable.Empty<IScreenStackData>());
+            suspendedScreenStackDataList.AddRange(WaitingScreenStackDataList);
         }
 
         // Records with the same values are equal, but only one of them belongs to the screen stack that is meant.

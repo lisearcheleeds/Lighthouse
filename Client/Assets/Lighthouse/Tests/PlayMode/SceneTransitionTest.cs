@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -12,22 +11,16 @@ using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.TestTools;
 using VContainer;
-using VContainer.Unity;
-using Object = UnityEngine.Object;
-using SceneManager = Lighthouse.Scene.SceneManager;
-using UnitySceneManager = UnityEngine.SceneManagement.SceneManager;
 
 namespace Lighthouse.Tests.PlayMode
 {
     /// <summary>
-    /// Runs whole transitions with the real classes, registered as in the setup guide.
-    /// Only the scenes are built by code, and they write down every call in the order in which it ends.
+    /// Runs whole transitions. The scenes write down every call in the order in which it ends.
     /// </summary>
-    public class SceneTransitionTest
+    public class SceneTransitionTest : SceneTransitionTestBase
     {
         static readonly MainSceneId Title = new(1, "Title");
         static readonly MainSceneId Home = new(2, "Home");
@@ -52,11 +45,6 @@ namespace Lighthouse.Tests.PlayMode
         static readonly Dictionary<string, Action> Actions = new();
         static ISceneTransitionContext enteredContext;
 
-        ISceneCamera uiCamera;
-        LifetimeScope productScope;
-        RuntimeSceneApi sceneApi;
-        ISceneManager sceneManager;
-
         [SetUp]
         public void SetUp()
         {
@@ -64,7 +52,6 @@ namespace Lighthouse.Tests.PlayMode
             Actions.Clear();
             enteredContext = null;
 
-            sceneApi = new RuntimeSceneApi();
             foreach (var name in MainSceneIds.Select(id => id.Name))
             {
                 sceneApi.Register(name, root => AddScene(root, typeof(MainScene)));
@@ -74,43 +61,12 @@ namespace Lighthouse.Tests.PlayMode
             {
                 sceneApi.Register(name, root => AddScene(root, typeof(ModuleScene)));
             }
-
-            uiCamera = AddCamera(new GameObject("UICamera"), SceneCameraType.CameraUI);
-            productScope = LifetimeScope.Create(builder =>
-            {
-                builder.Register<SceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
-                builder.Register<SceneTransitionController>(Lifetime.Singleton).AsImplementedInterfaces();
-                builder.Register<DefaultSceneTransitionContextFactory>(Lifetime.Singleton).AsImplementedInterfaces();
-                builder.Register<DefaultSceneTransitionSequenceProvider>(Lifetime.Singleton).AsImplementedInterfaces();
-                builder.Register<MainSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
-                builder.Register<ModuleSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
-                builder.Register<SceneCameraManager>(Lifetime.Singleton).AsImplementedInterfaces();
-                builder.RegisterInstance<ISceneGroupProvider>(new SceneGroupProvider());
-                builder.RegisterInstance<ICanvasSceneObject>(new CanvasSceneObject(uiCamera));
-                builder.RegisterInstance<IInputBlocker>(new InputBlocker());
-            });
-            var container = productScope.Container;
-            container.Resolve<IMainSceneManager>().SetEnqueueParentLifetimeScope(() => LifetimeScope.EnqueueParent(productScope));
-            container.Resolve<IModuleSceneManager>().SetEnqueueParentLifetimeScope(() => LifetimeScope.EnqueueParent(productScope));
-            sceneManager = container.Resolve<ISceneManager>();
         }
 
-        [UnityTearDown]
-        public IEnumerator TearDown()
+        [TearDown]
+        public void TearDown()
         {
             Actions.Clear();
-            foreach (var root in GetRoots())
-            {
-                yield return UnitySceneManager.UnloadSceneAsync(root.scene);
-            }
-
-            if (productScope != null)
-            {
-                productScope.Dispose();
-            }
-
-            Object.Destroy(uiCamera.GetCamera().gameObject);
-            sceneApi.Dispose();
         }
 
         [UnityTest]
@@ -220,7 +176,7 @@ namespace Lighthouse.Tests.PlayMode
         public IEnumerator ModuleOfBothScenes_StaysAsItIs() => UniTask.ToCoroutine(async () =>
         {
             await TransitionTo(Title);
-            var background = GetRoots().Single(r => r.name == Background.Name);
+            var background = sceneApi.GetRoots().Single(r => r.name == Background.Name);
             var wasInactive = false;
             foreach (var hook in new[] { "OutAnimation", "OnLeave", "OnEnter", "InAnimation" })
             {
@@ -229,7 +185,7 @@ namespace Lighthouse.Tests.PlayMode
 
             await TransitionTo(Home);
 
-            Assert.AreSame(background, GetRoots().Single(r => r.name == Background.Name));
+            Assert.AreSame(background, sceneApi.GetRoots().Single(r => r.name == Background.Name));
             Assert.AreEqual(1, Calls.Count(c => c == "Background.OnSetup"));
             CollectionAssert.DoesNotContain(Calls, "Background.OnUnload");
             Assert.IsFalse(wasInactive);
@@ -351,7 +307,7 @@ namespace Lighthouse.Tests.PlayMode
 
             await TransitionTo(Title);
 
-            foreach (var root in GetRoots().Where(r => r.name == Title.Name || r.name == Logo.Name))
+            foreach (var root in sceneApi.GetRoots().Where(r => r.name == Title.Name || r.name == Logo.Name))
             {
                 var canvas = root.GetComponentInChildren<Canvas>();
                 Assert.IsTrue(canvas.enabled, root.name);
@@ -359,6 +315,16 @@ namespace Lighthouse.Tests.PlayMode
                 Assert.AreEqual(1f, root.GetComponent<CanvasGroup>().alpha, root.name);
             }
         });
+
+        protected override SceneGroup GetSceneGroup(MainSceneId mainSceneId)
+        {
+            return Groups.FirstOrDefault(group => group.MainSceneIds.Contains(mainSceneId));
+        }
+
+        protected override void Configure(IContainerBuilder builder)
+        {
+            builder.RegisterInstance<IInputBlocker>(new InputBlocker());
+        }
 
         UniTask TransitionTo(MainSceneId mainSceneId)
         {
@@ -383,12 +349,6 @@ namespace Lighthouse.Tests.PlayMode
             return new SceneGroup(scenes.ToDictionary(s => s.mainSceneId, s => s.moduleSceneIds));
         }
 
-        static void AddScene(GameObject root, Type sceneType)
-        {
-            root.AddComponent(sceneType);
-            root.AddComponent<SceneScope>();
-        }
-
         static void AddCanvasScene(GameObject root, Type sceneType)
         {
             var canvas = AddChild(root).AddComponent<Canvas>();
@@ -400,63 +360,22 @@ namespace Lighthouse.Tests.PlayMode
             SetField(scene, "canvasInitializer", root.GetComponent<SceneCanvasInitializer>());
         }
 
-        static ISceneCamera AddCamera(GameObject gameObject, SceneCameraType type)
+        T GetScene<T>(string sceneName)
         {
-            var sceneCamera = gameObject.AddComponent<SceneCamera>();
-            SetField(sceneCamera, "bindCamera", gameObject.GetComponent<Camera>());
-            SetField(sceneCamera, "sceneCameraType", type);
-            return sceneCamera;
+            return sceneApi.GetRoots().Single(r => r.name == sceneName).GetComponent<T>();
         }
 
-        static GameObject AddChild(GameObject root)
+        ISceneCamera[] GetCameras(string sceneName)
         {
-            var child = new GameObject("Child");
-            child.transform.SetParent(root.transform);
-            return child;
+            return sceneApi.GetRoots().Single(r => r.name == sceneName).GetComponentsInChildren<ISceneCamera>(true);
         }
 
-        // What a user sets in the Inspector.
-        static void SetField(Component component, string fieldName, object value)
+        string GetNames(bool isActive)
         {
-            for (var type = component.GetType(); type != null; type = type.BaseType)
-            {
-                var field = type.GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-                if (field != null)
-                {
-                    field.SetValue(component, value);
-                    return;
-                }
-            }
-
-            Assert.Fail($"{component.GetType().Name} has no field {fieldName}.");
+            return string.Join(" ", sceneApi.GetRoots().Where(r => r.activeInHierarchy == isActive).Select(r => r.name).OrderBy(name => name));
         }
 
-        static IReadOnlyList<GameObject> GetRoots()
-        {
-            var names = MainSceneIds.Select(id => id.Name).Concat(ModuleSceneIds.Select(id => id.Name)).ToArray();
-            return Enumerable.Range(0, UnitySceneManager.sceneCount)
-                .Select(UnitySceneManager.GetSceneAt)
-                .Where(scene => scene.isLoaded && names.Contains(scene.name))
-                .Select(scene => scene.GetRootGameObjects().Single())
-                .ToArray();
-        }
-
-        static T GetScene<T>(string sceneName)
-        {
-            return GetRoots().Single(r => r.name == sceneName).GetComponent<T>();
-        }
-
-        static ISceneCamera[] GetCameras(string sceneName)
-        {
-            return GetRoots().Single(r => r.name == sceneName).GetComponentsInChildren<ISceneCamera>(true);
-        }
-
-        static string GetNames(bool isActive)
-        {
-            return string.Join(" ", GetRoots().Where(r => r.activeInHierarchy == isActive).Select(r => r.name).OrderBy(name => name));
-        }
-
-        static void AssertScenes(string active, string inactive = "")
+        void AssertScenes(string active, string inactive = "")
         {
             Assert.AreEqual(active, GetNames(true));
             Assert.AreEqual(inactive, GetNames(false));
@@ -643,34 +562,6 @@ namespace Lighthouse.Tests.PlayMode
         class CanvasModuleScene : CanvasModuleSceneBase
         {
             public override ModuleSceneId ModuleSceneId => ModuleSceneIds.Single(id => id.Name == name);
-        }
-
-        class SceneScope : LifetimeScope
-        {
-            protected override void Configure(IContainerBuilder builder)
-            {
-                builder.RegisterComponent(GetComponent<SceneBase>());
-            }
-        }
-
-        class SceneGroupProvider : ISceneGroupProvider
-        {
-            public SceneGroup GetSceneGroup(MainSceneId mainSceneId)
-            {
-                return Groups.FirstOrDefault(group => group.MainSceneIds.Contains(mainSceneId));
-            }
-        }
-
-        class CanvasSceneObject : ICanvasSceneObject
-        {
-            public ISceneCamera UICamera { get; }
-
-            public EventSystem UIEventSystem => null;
-
-            public CanvasSceneObject(ISceneCamera uiCamera)
-            {
-                UICamera = uiCamera;
-            }
         }
 
         class InputBlocker : IInputBlocker

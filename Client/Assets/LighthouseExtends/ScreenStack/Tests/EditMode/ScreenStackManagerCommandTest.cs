@@ -135,6 +135,90 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
         });
 
         [UnityTest]
+        public IEnumerator Close_ShowsTheOthersAsIfItHadNeverBeenOpen(
+            [Values] bool isOverlayB, [Values] bool isOverlayC, [Values("A", "B", "C")] string closed) => UniTask.ToCoroutine(async () =>
+        {
+            var all = new[] { a, new Data("B", isOverlayB), new Data("C", isOverlayC) };
+            await OpenAll(all.Where(data => data.ToString() != closed));
+            var expected = NamesOnScreen;
+            await manager.ClearAll();
+            Calls.Clear();
+            await OpenAll(all);
+            var outAnimations = Count($"{closed}.PlayOutAnimation") + (NamesOnScreen.Contains(closed) ? 1 : 0);
+
+            await manager.Close(all.Single(data => data.ToString() == closed));
+
+            CollectionAssert.AreEqual(expected, NamesOnScreen);
+            Assert.AreEqual(outAnimations, Count($"{closed}.PlayOutAnimation"));
+            AssertLeftAndDisposed(closed);
+            Assert.AreEqual("Background.Block", LastBackgroundCall);
+
+            // Only the one on top is entered.
+            foreach (var name in inspectable.OpenNames)
+            {
+                Assert.AreEqual(name == inspectable.OpenNames.Last() ? 1 : 0, Count($"{name}.OnEnter") - Count($"{name}.OnLeave"), name);
+            }
+        });
+
+        [UnityTest]
+        public IEnumerator ClearAll_LetsAllThatAreOnScreenGoOutTogether() => UniTask.ToCoroutine(async () =>
+        {
+            await OpenAll(new[] { a, new Data("B", true), c });
+            CollectionAssert.AreEqual(new[] { "A", "C" }, NamesOnScreen);
+            Calls.Clear();
+            Steps["A.PlayOutAnimation"] = () => UniTask.WaitUntil(() => Calls.Contains("C.PlayOutAnimation"));
+            Steps["C.PlayOutAnimation"] = () => UniTask.WaitUntil(() => Calls.Contains("A.PlayOutAnimation"));
+
+            Assert.IsNull(await GetException(manager.ClearAll()));
+
+            Assert.AreEqual(0, Count("B.PlayOutAnimation"));
+        });
+
+        [UnityTest]
+        public IEnumerator Suspend_Again_AddsToTheSave() => UniTask.ToCoroutine(async () =>
+        {
+            await manager.Open(a);
+            await manager.Suspend(Visit);
+            await manager.Open(b);
+
+            await manager.Suspend(Visit);
+
+            AssertOpen();
+            await manager.Resume(Visit, false);
+            AssertOpen("A", "B");
+        });
+
+        [UnityTest]
+        public IEnumerator Resume_LeavesTheOpenOnesBelow([Values] bool hasSave) => UniTask.ToCoroutine(async () =>
+        {
+            if (hasSave)
+            {
+                await manager.Open(a);
+                await manager.Suspend(Visit);
+            }
+
+            await manager.Open(b);
+
+            await manager.Resume(Visit, true);
+
+            AssertOpen(hasSave ? new[] { "B", "A" } : new[] { "B" });
+            Assert.AreEqual(1, Count("B.OnInitialize"));
+        });
+
+        [UnityTest]
+        public IEnumerator RunBeforeNextCommand_PutsTheCommandsOfTheActionInFront() => UniTask.ToCoroutine(async () =>
+        {
+            manager.RunBeforeNextCommand(() => Assert.Fail("It was replaced."));
+            manager.RunBeforeNextCommand(() => manager.Open(a).Forget());
+
+            await manager.Open(b);
+            AssertOpen("A", "B");
+
+            await manager.Open(c);
+            AssertOpen("A", "B", "C");
+        });
+
+        [UnityTest]
         public IEnumerator WrongCall_ChangesNothing() => UniTask.ToCoroutine(async () =>
         {
             await manager.Open(b);
@@ -438,6 +522,19 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
 
         static string LastBackgroundCall => Calls.Last(call => call.StartsWith("Background."));
 
+        // Those whose last animation was an in-animation.
+        string[] NamesOnScreen => inspectable.OpenNames
+            .Where(name => Calls.Last(call => call.StartsWith($"{name}.") && call.EndsWith("Animation")).Contains("InAnimation"))
+            .ToArray();
+
+        async UniTask OpenAll(IEnumerable<IScreenStackData> all)
+        {
+            foreach (var data in all)
+            {
+                await manager.Open(data);
+            }
+        }
+
         void AssertOpen(params string[] names)
         {
             CollectionAssert.AreEqual(names, inspectable.OpenNames);
@@ -555,6 +652,7 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
 
             public void EndOutAnimation()
             {
+                Record($"{name}.EndOutAnimation").Forget();
             }
 
             public void Dispose()

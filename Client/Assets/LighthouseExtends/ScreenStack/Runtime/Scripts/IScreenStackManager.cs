@@ -1,3 +1,4 @@
+using System;
 using Cysharp.Threading.Tasks;
 using Lighthouse.Scene;
 
@@ -20,7 +21,13 @@ namespace LighthouseExtends.ScreenStack
         // Saves the open stack under the scene history entry being left, and closes it.
         UniTask Suspend(SceneHistoryEntryId historyEntryId);
 
-        // Reopens the stack saved under the scene history entry being entered. Does nothing when no save exists.
+        // Reopens the stack saved under the scene history entry being entered, on top of what is open. Opens nothing when no save exists.
         UniTask Resume(SceneHistoryEntryId historyEntryId, bool isPlayInAnimation);
+
+        // Calls the action right before the next command, so that the commands of the action come first.
+        // An action that has not been called yet is replaced. Without an implementation the action is never called.
+        void RunBeforeNextCommand(Action action)
+        {
+        }
     }
 }

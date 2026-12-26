@@ -1,5 +1,6 @@
 using System;
 using Cysharp.Threading.Tasks;
+using Lighthouse;
 
 namespace LighthouseExtends.ScreenStack
 {
@@ -9,17 +10,17 @@ namespace LighthouseExtends.ScreenStack
 
         UniTask IScreenStackModule.Enqueue(IScreenStackData screenStackData)
         {
-            return module?.Enqueue(screenStackData) ?? UniTask.CompletedTask;
+            return module?.Enqueue(screenStackData) ?? IgnoreWithoutModule(nameof(IScreenStackModule.Enqueue));
         }
 
         UniTask IScreenStackModule.Open()
         {
-            return module?.Open() ?? UniTask.CompletedTask;
+            return module?.Open() ?? IgnoreWithoutModule(nameof(IScreenStackModule.Open));
         }
 
         UniTask IScreenStackModule.Open(IScreenStackData screenStackData)
         {
-            return module?.Open(screenStackData) ?? UniTask.CompletedTask;
+            return module?.Open(screenStackData) ?? IgnoreWithoutModule(nameof(IScreenStackModule.Open));
         }
 
         UniTask IScreenStackModule.Close()
@@ -40,6 +41,15 @@ namespace LighthouseExtends.ScreenStack
         UniTask IScreenStackModule.ClearCurrentAll()
         {
             return module?.ClearCurrentAll() ?? UniTask.CompletedTask;
+        }
+
+        // Close and Clear stay silent: without the module scene there is nothing to close.
+        static UniTask IgnoreWithoutModule(string call)
+        {
+            LHLogger.LogWarning(
+                $"[ScreenStackModuleProxy] {call} did nothing, because the module scene of ScreenStack is not loaded. " +
+                "Add its ModuleSceneId to the SceneGroup of this main scene.");
+            return UniTask.CompletedTask;
         }
 
         void IScreenStackModuleProxy.RegisterModule(IScreenStackModuleImpl module)
