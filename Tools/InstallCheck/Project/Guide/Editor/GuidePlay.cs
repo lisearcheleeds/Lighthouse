@@ -22,6 +22,8 @@ namespace InstallCheck
     /// </summary>
     static class GuidePlay
     {
+        public const float AnimatedLogoHeight = 150;
+
         const double TimeLimitSeconds = 30;
 
         public static async UniTask TitleAndHome()
@@ -43,6 +45,17 @@ namespace InstallCheck
             CoreCheck.Check(IsLoaded("Background"), "The module scene of the home scene is not loaded.");
             CoreCheck.Check(!IsLoaded("Title"), "The title scene is still loaded.");
             SaveScreenshot("home");
+        }
+
+        // The logo is at 0 in the scene. Only the clip moves it to the other height.
+        public static async UniTask Animation()
+        {
+            await WaitForScene("Title");
+            var height = ((RectTransform)Find("Logo").transform).anchoredPosition.y;
+            CoreCheck.Check(Mathf.Approximately(height, AnimatedLogoHeight), $"The in-animation ended at {height}.");
+
+            Click("StartButton");
+            await WaitForScene("Home");
         }
 
         public static async UniTask Dialog()
