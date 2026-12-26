@@ -32,17 +32,18 @@ The product implements `IApplicationLaunchProcess` and only writes what to do at
 ```
 Launch()                                   Reboot()
   ├── OnFirstLaunch()  * first time only     ├── Wait for any running scene transition to complete
-  ├── OnLaunch()                             ├── OnPreReboot()
-  ├── Transition to the first scene          ├── ISceneManager.PreReboot()
-  │     (GetEntryTransitionData)             ├── Load the Launcher scene with Single
-  └── Unload the Launcher scene              ├── OnFirstLaunch()  * only if it has never succeeded
+  ├── OnLaunch()                             ├── SaveSceneState() of the scene on screen
+  ├── Transition to the first scene          ├── OnPreReboot()
+  │     (GetEntryTransitionData)             ├── OnLeave() and OnUnload() of the scenes
+  └── Unload the Launcher scene              ├── Load the Launcher scene with Single
+                                             ├── OnFirstLaunch()  * only if it has never succeeded
                                              ├── OnLaunch()
                                              ├── Transition to the first scene
                                              └── Unload the Launcher scene
 ```
 
 - `Launch()` / `Reboot()` complete only **after** the transition to the first scene and the unloading of the Launcher scene have finished.
-- Exceptions from each step propagate to the caller as they are. There is no automatic retry.
+- Exceptions from `IApplicationLaunchProcess` and from the first transition propagate to the caller as they are. There is no automatic retry.
 - `Reboot()` does not recreate the Root / Product LifetimeScopes (they remain under `DontDestroyOnLoad`).
 
 `IApplicationLaunchProcess` has these methods:
@@ -100,7 +101,7 @@ try
 {
     await sceneManager.TransitionScene(new HomeScene.HomeTransitionData());
 }
-catch (Exception e) when (e is not OperationCanceledException)
+catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))
 {
     // After an exception during a transition, scene and data consistency is not guaranteed, so reboot
     await applicationLauncher.Reboot();
@@ -108,8 +109,13 @@ catch (Exception e) when (e is not OperationCanceledException)
 ```
 
 - When the app (or Play Mode in the Editor) ends during a transition, the transition throws `OperationCanceledException`. This is not a failure, so leave it out of the reboot as in the example above.
+- A request that cannot start, for example during another transition or a reboot, is refused with an `LHSceneTransitionRefusedException` (see [the list](../readme.md#refused-requests)). Nothing has changed then, so leave it out too.
 - If called during a scene transition, it waits for the transition to finish before rebooting. For this reason, **do not await** `Reboot()` from inside scene transition processing such as `OnEnter` (it would wait forever because the transition never finishes). When calling it from there, use `Reboot().Forget()`.
 - Calling `Reboot()` again while a reboot is in progress waits for the running reboot to complete. Two reboots never run at the same time.
+- From the call of `Reboot()` until the Launcher scene is loaded, the input is blocked and new transitions are refused.
+- Write the cleanup of a scene in `OnLeave` and `OnUnload`. They are also called before a reboot, as in a transition. Disconnect from the server in `OnPreReboot`, which is called after the scene has been saved.
+- When a scene throws while it is saved or left, the exception is logged and the reboot goes on. It waits at most 5 seconds in total for `OnLeave` and `OnUnload`.
+- A `CancellationToken` passed to `Reboot()` works until `OnPreReboot` has ended. After that it is ignored, so even the `destroyCancellationToken` of a scene does not stop the reboot halfway.
 - Calling `Reboot()` while `Launch()` is running throws `InvalidOperationException`. Once `Launch()` has ended with an exception, `Reboot()` can be called.
 - Calling `Launch()` twice throws `InvalidOperationException`.
 - There is no need to call `ISceneManager.PreReboot()` directly. Calling it during a scene transition throws `InvalidOperationException`.

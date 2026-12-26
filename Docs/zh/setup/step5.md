@@ -32,17 +32,18 @@ Lighthouse **将 Build Settings 中 index 0 的场景视为 Launcher 场景**（
 ```
 Launch()                                   Reboot()
   ├── OnFirstLaunch()  * 仅首次              ├── 等待正在执行的场景跳转完成
-  ├── OnLaunch()                             ├── OnPreReboot()
-  ├── 跳转到第一个场景                       ├── ISceneManager.PreReboot()
-  │     (GetEntryTransitionData)             ├── 以 Single 方式加载 Launcher 场景
-  └── 卸载 Launcher 场景                     ├── OnFirstLaunch()  * 仅在尚未成功过时
+  ├── OnLaunch()                             ├── 画面上场景的 SaveSceneState()
+  ├── 跳转到第一个场景                       ├── OnPreReboot()
+  │     (GetEntryTransitionData)             ├── 场景的 OnLeave() 和 OnUnload()
+  └── 卸载 Launcher 场景                     ├── 以 Single 方式加载 Launcher 场景
+                                             ├── OnFirstLaunch()  * 仅在尚未成功过时
                                              ├── OnLaunch()
                                              ├── 跳转到第一个场景
                                              └── 卸载 Launcher 场景
 ```
 
 - `Launch()` / `Reboot()` 会在跳转到第一个场景以及卸载 Launcher 场景**完成之后**才结束。
-- 各步骤抛出的异常会原样传递给调用方。不会自动重试。
+- `IApplicationLaunchProcess` 的各步骤和首次跳转抛出的异常会原样传递给调用方。不会自动重试。
 - `Reboot()` 不会重新创建 Root / Product 的 LifetimeScope（它们保持 `DontDestroyOnLoad` 状态）。
 
 `IApplicationLaunchProcess` 包含以下方法：
@@ -100,7 +101,7 @@ try
 {
     await sceneManager.TransitionScene(new HomeScene.HomeTransitionData());
 }
-catch (Exception e) when (e is not OperationCanceledException)
+catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))
 {
     // 跳转过程中发生异常后，无法保证场景与数据的一致性，因此重启
     await applicationLauncher.Reboot();
@@ -108,8 +109,13 @@ catch (Exception e) when (e is not OperationCanceledException)
 ```
 
 - 跳转途中应用（在编辑器中为 Play Mode）结束时，跳转会抛出 `OperationCanceledException`。这不是失败，请像上面的示例那样把它排除在重启之外。
+- 无法开始的请求（例如在其他跳转或重启执行过程中的调用）会以 `LHSceneTransitionRefusedException` 被拒绝（参见[列表](../readme.md#被拒绝的请求)）。此时什么都没有改变，因此也请把它排除。
 - 在场景跳转过程中调用时，会等待跳转结束后再重启。因此，请**不要**在 `OnEnter` 等场景跳转处理内部 await `Reboot()`（跳转无法结束，会一直等待）。从这些地方调用时，请使用 `Reboot().Forget()`。
 - 在重启过程中再次调用 `Reboot()`，会一同等待正在执行的重启完成。重启不会重复执行。
+- 从调用 `Reboot()` 到 Launcher 场景加载完成为止，输入会被阻止，新的跳转会被拒绝。
+- 场景的清理写在 `OnLeave` 和 `OnUnload` 中。重启前也会像跳转时一样调用它们。断开与服务器的连接请放在 `OnPreReboot` 中，它在场景保存完成后调用。
+- 场景在保存或离开时抛出异常，会输出到日志并继续重启。`OnLeave` 和 `OnUnload` 合计最多等待 5 秒。
+- 传给 `Reboot()` 的 `CancellationToken` 在 `OnPreReboot` 结束之前有效，之后会被忽略。因此即使传入场景的 `destroyCancellationToken`，重启也不会中途停止。
 - 在 `Launch()` 执行过程中调用 `Reboot()` 会抛出 `InvalidOperationException`。`Launch()` 因异常结束后可以调用 `Reboot()`。
 - 调用两次 `Launch()` 会抛出 `InvalidOperationException`。
 - 无需直接调用 `ISceneManager.PreReboot()`。在场景跳转过程中调用会抛出 `InvalidOperationException`。

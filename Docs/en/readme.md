@@ -13,6 +13,7 @@
   - [Scene Interception](#scene-interception)
   - [Back Navigation](#back-navigation)
   - [Current Main Scene](#current-main-scene)
+  - [Refused Requests](#refused-requests)
   - [Cancelled Transitions](#cancelled-transitions)
   - [Launch and Reboot](#launch-and-reboot)
   - [SceneCameraManager](#scenecameramanager)
@@ -172,8 +173,8 @@ Lifecycle hooks available in all scene base classes.
 | `OnEnter(context, ct)` | On every entry | Called every time. Receive TransitionData here |
 | `InAnimation(context)` | When playing the in-animation | `OnBeginInAnimation` / `OnCompleteInAnimation` also available |
 | `OutAnimation(context)` | When playing the out-animation | `OnBeginOutAnimation` / `OnCompleteOutAnimation` also available |
-| `OnLeave(context, ct)` | On leave | |
-| `OnUnload()` | When the scene group is unloaded | |
+| `OnLeave(context, ct)` | On leave | Also called before a reboot. `context.SceneTransitionDiff.NextMainSceneId` is `null` then |
+| `OnUnload()` | When the scene group is unloaded | Also called before a reboot |
 | `OnSceneTransitionFinished(diff)` | After the transition fully completes | |
 | `ResetInAnimation(context)` | After the load phase and after `OnEnter` | Sets the initial state of InAnimation. Called in every transition |
 
@@ -191,7 +192,7 @@ Specified via the `transitionType` argument of `ISceneManager.TransitionScene`.
 | `Exclusive` | Sequentially: OutAnimation → old scene leave → load/unload → new scene enter → InAnimation |
 | `Cross` | Swaps old and new scenes in parallel. Use when you want a crossfade animation |
 
-A transition to the same `MainSceneId` as the current main scene throws `InvalidOperationException` and does not start. It would be treated as a transition within the same group, so the scene would not be loaded again and would be left deactivated. The same applies when an interception redirect target is the current scene. `BackScene` never picks the current scene as its target.
+A transition to the same `MainSceneId` as the current main scene is refused with an `LHSceneTransitionRefusedException` and does not start. It would be treated as a transition within the same group, so the scene would not be loaded again and would be left deactivated. When an interception redirects to the current scene, `InvalidOperationException` is thrown. `BackScene` never picks the current scene as its target.
 
 ---
 
@@ -255,7 +256,7 @@ Calling `ISceneManager.BackScene()` walks back through the transition history st
 - Entries with `CanTransition = false` or `CanBackTransition = false` are skipped
 - Entries with the same `MainSceneId` as the current scene are not used as the destination either
 - If no destination is found, it does nothing and the stack is unchanged (for example, Back after A → B (`CanBackTransition = false`) → A)
-- Calling `TransitionScene` / `BackScene` during a transition (`IsTransition` is `true`) throws `InvalidOperationException` instead of dropping the request silently. Check `IsTransition` before calling
+- A call during a transition (`IsTransition` is `true`) throws (see [Refused Requests](#refused-requests)). Check `IsTransition` before calling
 
 ```csharp
 // Go back to the previous scene
@@ -265,7 +266,7 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the stack down to a specified scene after transitioning, so that `BackScene` from the new scene returns to that scene (useful for shortcut navigation to a specific scene). For example, with the stack A → B → C, transitioning to D with `backMainSceneId: A` leaves the stack as A → D. If the specified scene is not in the stack, `InvalidOperationException` is thrown before the transition starts (no transition happens and the stack is unchanged). If you specify the destination scene itself, its existing entry and everything above it are replaced by the new entry.
+You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the stack down to a specified scene after transitioning, so that `BackScene` from the new scene returns to that scene (useful for shortcut navigation to a specific scene). For example, with the stack A → B → C, transitioning to D with `backMainSceneId: A` leaves the stack as A → D. If the specified scene is not in the stack, `LHSceneTransitionRefusedException` is thrown before the transition starts (no transition happens and the stack is unchanged). If you specify the destination scene itself, its existing entry and everything above it are replaced by the new entry.
 
 #### History entries and ISceneHistory
 
@@ -275,6 +276,7 @@ You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the 
 - An extension that follows the history registers an `ISceneHistoryObserver` with `ISceneHistory.AddObserver`. It is told the id of each entry that left the history, once per entry. Registering the same observer twice, or removing an unregistered one, throws
 - Reported entries: the entry left by Back, entries skipped while looking for the Back target, the target of an intercepted Back, and entries trimmed by `backMainSceneId`. They are reported together when the transition completes
 - `PreReboot()` reports every remaining entry. Entries of a transition that ended with an exception are reported then
+- An observer that throws does not make the transition fail. The exception is logged, and the other observers are still told
 
 If you implement `ISceneTransitionContextFactory` or `ISceneTransitionController` yourself, add the `currentHistoryEntryId` and `nextHistoryEntryId` parameters.
 
@@ -290,14 +292,27 @@ If you implement `ISceneTransitionContextFactory` or `ISceneTransitionController
 
 ---
 
+### Refused Requests
+
+`TransitionScene` / `BackScene` do not drop these requests silently. They refuse them with an `LHSceneTransitionRefusedException`. The transition does not start, and the scenes and the history stay as they are.
+
+- A call during another transition (`IsTransition` is `true`)
+- A call during a reboot, from `Reboot()` until the Launcher scene is loaded
+- `TransitionScene` to the current main scene
+- `TransitionScene` with a `backMainSceneId` that is not in the history
+
+`LHSceneTransitionRefusedException` derives from `InvalidOperationException`. A refused request breaks nothing, so there is no need to call `Reboot()`.
+
+---
+
 ### Cancelled Transitions
 
 `TransitionScene` / `BackScene` throw `OperationCanceledException` when the transition is cancelled: when the app (or Play Mode in the Editor) ends, when the scope that owns `SceneManager` is disposed, or when processing inside the transition is cancelled.
 
-- The `CancellationToken` passed to `LoadSceneState`, `OnEnter`, `OnLeave` and so on is cancelled when the app ends or the scope is disposed. Pass it to whatever you await there
+- The `CancellationToken` passed to `LoadSceneState`, `OnEnter`, `OnLeave` and so on is cancelled when the app ends, when the scope is disposed, and when another part of the same transition fails. Pass it to whatever you await there. Leaving the scene does not cancel it, so use `destroyCancellationToken` for work that goes on after the transition
 - A cancellation is not treated as a failure: no error is logged, `IsTransition` returns to `false`, and `CurrentMainSceneId` keeps the ID of the scene before the transition
 - A cancelled `BackScene` has already taken the entries it was leaving and its target out of the history. Observers are told about them when the next transition completes, or by `PreReboot()`
-- When you catch exceptions to call `Reboot()`, leave the cancellation out: `catch (Exception e) when (e is not OperationCanceledException)`
+- When you catch exceptions to call `Reboot()`, leave out the cancellation and the [refused requests](#refused-requests): `catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))`
 - If your own processing is cancelled while the app keeps running (for example a timeout reported as `TaskCanceledException`), the scenes may be left half switched. Throw another exception there so that the caller handles it as a failure
 - If you implement `ISceneTransitionController` yourself, let `OperationCanceledException` out. A normal return counts as a completed transition
 
@@ -310,7 +325,7 @@ If you implement `ISceneTransitionContextFactory` or `ISceneTransitionController
 | Method | Order of execution |
 |---|---|
 | `Launch()` | `OnFirstLaunch` → `OnLaunch` → transition to the scene from `GetEntryTransitionData` → unload the Launcher scene |
-| `Reboot()` | Wait for the transition to complete → `OnPreReboot` → `ISceneManager.PreReboot` → load the Launcher scene with Single → `OnLaunch` → transition → unload the Launcher scene |
+| `Reboot()` | Wait for the transition to complete → `SaveSceneState` of the scene on screen → `OnPreReboot` → `OnLeave` and `OnUnload` of the loaded scenes → load the Launcher scene with Single → `OnLaunch` → transition → unload the Launcher scene |
 
 ```csharp
 builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
@@ -324,7 +339,12 @@ await applicationLauncher.Reboot();               // returning to the title, aft
 - `OnFirstLaunch` is re-run on every `Reboot` until it succeeds once.
 - `Reboot()` during a reboot joins the running reboot. `Reboot()` while `Launch()` is running, and a second `Launch()`, throw `InvalidOperationException`.
 - `Reboot()` waits for the scene transition to complete, so do not await it from inside scene transition processing such as `OnEnter` (call it with `Forget()`).
+- From the call of `Reboot()` until the Launcher scene is loaded, the input is blocked and new transitions are refused, also inside `OnPreReboot`. A dialog that waits for the user there needs `IsSystem` set to `true`.
+- A scene that has not been entered completely is not saved. A scene whose `OnEnter` was called gets its `OnLeave`, even when `OnEnter` failed.
+- When a scene throws while it is saved or left, the exception is logged and the reboot goes on. It waits at most 5 seconds in total for `OnLeave` and `OnUnload`. There is no limit for `SaveSceneState`, so set your own time limit when you communicate with a server there.
+- When `OnPreReboot` throws, the reboot ends there and the scene on screen stays. The `CancellationToken` passed to `Reboot()` can also stop the reboot only until `OnPreReboot` has ended. After that it is ignored.
 - `ISceneManager.PreReboot()` throws `InvalidOperationException` when called during a scene transition.
+- If you implement `ISceneManager`, `IMainSceneManager`, `IModuleSceneManager` or `ISceneTransitionController` yourself, implement `BeginReboot`, `GetLoadedScenes`, `BlockInput` and `UnblockInput` too. With the default implementations, a reboot does not call `OnLeave` and `OnUnload`, and blocks neither the input nor new transitions.
 
 See [Setup Guide Step 5](./setup/step5.md) for details.
 
@@ -421,7 +441,7 @@ Every call gets its own result, and the calls behind a failed one still run.
 - **Failed creation:** when the factory throws, for example because an asset could not be loaded, the new screen is not opened. The open screens stay as they are, and the caller gets the exception.
 - **Exception in a screen:** when a method of a screen throws, all screens are removed, because their state is unknown. The saves of other scenes are discarded too. The caller gets the exception.
 - **Cancellation:** a screen that throws an `OperationCanceledException` before it is open is removed again, and the screen below stays open. The caller of `Open` gets the exception. While a screen closes, a cancellation stops nothing: the screen is closed.
-- **End of the scope:** when the app (or Play Mode in the Editor) ends, or the module scene is unloaded, the `CancellationToken` passed to `CreateScreenStackInstance` is cancelled. All calls that have not finished throw an `OperationCanceledException`.
+- **End of the scope:** when the app (or Play Mode in the Editor) ends, or the module scene is unloaded, the `CancellationToken` passed to `CreateScreenStackInstance` is cancelled. All calls that have not finished throw an `OperationCanceledException`. The same happens at a reboot.
 
 Do not `await` a call inside a method of a screen, such as `OnEnter` or `OnLeave`. The call waits for the current operation, and the current operation waits for the call, so neither ends. Use `Forget()` there. The same goes for `TransitionScene` and `BackScene`, because they close the screens on the way. The handler of a button is not part of an operation, so it can `await` all of them.
 
@@ -470,6 +490,7 @@ Scenes inheriting from `ScreenStackModuleSceneBase` preserve the stack state acr
 
 - **Forward transition**: `Suspend` (saves) the current stack before leaving
 - **Back transition**: closes the current stack without saving it, then `Resume` (restores) the saved stack on entry
+- **Reboot**: calls `OnLeave` of the open screens and closes all of them without an animation. The saved stacks are discarded too
 
 This enables a workflow where a dialog remains open when navigating to another scene, and is restored upon returning. Data that is still in the queue is saved too, and is open after the return.
 

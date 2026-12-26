@@ -239,7 +239,7 @@ namespace YourProduct.Core
 
         UniTask IApplicationLaunchProcess.OnPreReboot(CancellationToken cancellationToken)
         {
-            // 재시작 전 정리 (통신 연결 해제, 게임 상태 폐기 등)
+            // 재시작 전 정리 (통신 연결 해제, 게임 상태 폐기 등). 화면에 있는 씬을 저장한 뒤에 호출된다
             return UniTask.CompletedTask;
         }
 
@@ -479,7 +479,7 @@ Animation을 사용한다면 씬의 일부가 나타나거나 사라질 때 애�
 
 ### 8-8. SaveSceneState와 전환 리다이렉트
 
-`MainSceneBase`에서는 `SaveSceneState`를 오버라이드할 수 있습니다. 이 메서드는 씬을 떠나기 전(`SaveCurrentSceneStatePhase`)에 호출되며, 서버 통신이나 도메인 데이터 저장에 사용합니다.
+`MainSceneBase`에서는 `SaveSceneState`를 오버라이드할 수 있습니다. 이 메서드는 씬을 떠나기 전(`SaveCurrentSceneStatePhase`)에 호출되며, 서버 통신이나 도메인 데이터 저장에 사용합니다. 재시작 전에도 호출됩니다. 둘 다 저장이 끝날 때까지 기다리므로, 통신을 할 때는 시간 제한을 두세요.
 
 ```csharp
 public override async UniTask SaveSceneState(CancellationToken cancelToken)

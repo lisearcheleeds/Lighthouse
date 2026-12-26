@@ -239,7 +239,7 @@ namespace YourProduct.Core
 
         UniTask IApplicationLaunchProcess.OnPreReboot(CancellationToken cancellationToken)
         {
-            // 再起動前の後片付け（通信の切断、ゲーム状態の破棄など）
+            // 再起動前の後片付け（通信の切断、ゲーム状態の破棄など）。表示中のシーンを保存した後に呼ばれる
             return UniTask.CompletedTask;
         }
 
@@ -479,7 +479,7 @@ Animation を使う場合は、シーンの一部を表示時と非表示時に�
 
 ### 8-8. SaveSceneState と遷移のリダイレクト
 
-`MainSceneBase` では `SaveSceneState` をオーバーライドできます。このメソッドはシーンを離れる前（`SaveCurrentSceneStatePhase`）に呼ばれ、サーバー通信やドメインデータの保存に使います。
+`MainSceneBase` では `SaveSceneState` をオーバーライドできます。このメソッドはシーンを離れる前（`SaveCurrentSceneStatePhase`）に呼ばれ、サーバー通信やドメインデータの保存に使います。再起動の前にも呼ばれます。どちらも保存が終わるまで待つので、通信をするときは時間の上限を付けてください。
 
 ```csharp
 public override async UniTask SaveSceneState(CancellationToken cancelToken)

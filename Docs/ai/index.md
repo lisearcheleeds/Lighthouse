@@ -68,12 +68,14 @@ UniTask TransitionScene(TransitionDataBase nextTransitionData,
     TransitionType transitionType = TransitionType.Auto,
     MainSceneId backMainSceneId = null);
 UniTask BackScene(TransitionType transitionType = TransitionType.Auto);
-UniTask PreReboot();
+IDisposable BeginReboot();                      // blocks input and refuses transitions until disposed. Called by IApplicationLauncher
+UniTask PreReboot();                            // SaveSceneState → OnLeave → OnUnload of the loaded scenes, then clears the history
+UniTask PreReboot(Func<UniTask> beforeLeave);   // the same, with beforeLeave between SaveSceneState and OnLeave. Called by IApplicationLauncher
 ```
 
-`TransitionScene` / `BackScene` / `PreReboot` throw `InvalidOperationException` while `IsTransition` is true (requests are never dropped silently).
+`TransitionScene` / `BackScene` refuse a request with `LHSceneTransitionRefusedException` (derives from `InvalidOperationException`) while `IsTransition` is true, during a reboot, for the current main scene, and for a `backMainSceneId` that is not in the history. Nothing changes then, so no reboot is needed. `PreReboot` throws `InvalidOperationException` while `IsTransition` is true. To reboot, call `IApplicationLauncher.Reboot`, not `PreReboot`.
 
-`TransitionScene` / `BackScene` throw `OperationCanceledException` when cancelled: the app (or Play Mode) ends, the scope that owns `SceneManager` is disposed, or processing inside the transition is cancelled. The token passed to the scene hooks (`LoadSceneState`, `OnEnter`, `OnLeave`, ...) is cancelled in the first two cases. A cancellation logs no error, `IsTransition` returns to false and `CurrentMainSceneId` is unchanged. It is not a failure: a `catch` that calls `Reboot` must leave it out (`catch (Exception e) when (e is not OperationCanceledException)`). A custom `ISceneTransitionController` must let it out, because a normal return counts as completed.
+`TransitionScene` / `BackScene` throw `OperationCanceledException` when cancelled: the app (or Play Mode) ends, the scope that owns `SceneManager` is disposed, or processing inside the transition is cancelled. The token passed to the scene hooks (`LoadSceneState`, `OnEnter`, `OnLeave`, ...) is cancelled in the first two cases, and when another part of the same transition fails. Leaving the scene does not cancel it: use `destroyCancellationToken` for work that goes on after the transition. A cancellation logs no error, `IsTransition` returns to false and `CurrentMainSceneId` is unchanged. It is not a failure: a `catch` that calls `Reboot` must leave it out, like a refused request (`catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))`). A custom `ISceneTransitionController` must let it out, because a normal return counts as completed.
 
 ### ISceneHistory
 **File:** `Lighthouse/Runtime/Scripts/Scene/ISceneHistory.cs`  
@@ -100,8 +102,10 @@ Owns the launch / reboot sequence. The Launcher scene is the scene at build inde
 ```csharp
 bool IsLaunching { get; }
 UniTask Launch(CancellationToken cancellationToken = default);   // OnFirstLaunch → OnLaunch → entry transition → unload Launcher. Once only.
-UniTask Reboot(CancellationToken cancellationToken = default);   // wait transition → OnPreReboot → PreReboot → load Launcher (Single) → OnLaunch → entry transition → unload Launcher
+UniTask Reboot(CancellationToken cancellationToken = default);   // wait transition → SaveSceneState → OnPreReboot → OnLeave and OnUnload → load Launcher (Single) → OnLaunch → entry transition → unload Launcher
 ```
+
+From the call of `Reboot` until the Launcher scene is loaded, input is blocked and transitions are refused, also inside `OnPreReboot` (only system dialogs work there). An exception in `SaveSceneState`, `OnLeave` or `OnUnload` is logged and the reboot goes on. It waits at most 5 seconds in total for `OnLeave` and `OnUnload`, but without a limit for `SaveSceneState`. A scene whose `OnEnter` failed is not saved, but gets its `OnLeave`. The token of the caller is ignored once `OnPreReboot` has ended. Never await `Reboot` inside a transition (`OnEnter`, ...): it waits for the end of the transition.
 
 ### IApplicationLaunchProcess (implemented by the product)
 **File:** `Lighthouse/Runtime/Scripts/Scene/IApplicationLaunchProcess.cs`  
@@ -110,7 +114,7 @@ Do not inject `IApplicationLauncher` into the implementation (circular dependenc
 ```csharp
 UniTask OnFirstLaunch(CancellationToken cancellationToken);   // reruns on Reboot until it has succeeded once
 UniTask OnLaunch(CancellationToken cancellationToken);
-UniTask OnPreReboot(CancellationToken cancellationToken);
+UniTask OnPreReboot(CancellationToken cancellationToken);     // the scene on screen has been saved and is still there. An exception ends the reboot here
 TransitionDataBase GetEntryTransitionData();
 ```
 
@@ -120,6 +124,7 @@ TransitionDataBase GetEntryTransitionData();
 
 ```csharp
 void SetEnqueueParentLifetimeScope(Func<IDisposable> factory);
+IReadOnlyList<MainSceneBase> GetLoadedScenes();   // the scenes that a reboot saves and leaves. Your own implementation or wrapper must return them
 ```
 
 ### IModuleSceneManager
@@ -128,6 +133,7 @@ void SetEnqueueParentLifetimeScope(Func<IDisposable> factory);
 
 ```csharp
 void SetEnqueueParentLifetimeScope(Func<IDisposable> factory);
+IReadOnlyList<ModuleSceneBase> GetLoadedScenes();   // the scenes that a reboot leaves. Your own implementation or wrapper must return them
 ```
 
 ### ISceneGroupProvider
@@ -153,7 +159,7 @@ UniTask ClearAll();
 UniTask ClearCurrentAll();
 ```
 
-Calls run one after another, and each one gets its own result. `Open()` opens the data that was enqueued first, `Open(data)` opens its data now. A wrong call (`Open()` with an empty queue, `Open(data)` for the screen on top) throws `InvalidOperationException` and changes nothing. A factory that throws changes nothing either. An exception in a method of a screen removes all screens and saves. Never `await` a call inside a method of a screen (`OnEnter`, `OnLeave`, ...): it waits for itself. The same goes for `TransitionScene` / `BackScene`. Use `Forget()` there. The handler of a button can await all of them. A forward transition saves the open screens for the scene being left, a back transition closes them and restores the saved ones. A screen that the next main scene opens in its `OnEnter` belongs to the next scene.
+Calls run one after another, and each one gets its own result. `Open()` opens the data that was enqueued first, `Open(data)` opens its data now. A wrong call (`Open()` with an empty queue, `Open(data)` for the screen on top) throws `InvalidOperationException` and changes nothing. A factory that throws changes nothing either. An exception in a method of a screen removes all screens and saves. Never `await` a call inside a method of a screen (`OnEnter`, `OnLeave`, ...): it waits for itself. The same goes for `TransitionScene` / `BackScene`. Use `Forget()` there. The handler of a button can await all of them. A forward transition saves the open screens for the scene being left, a back transition closes them and restores the saved ones. A screen that the next main scene opens in its `OnEnter` belongs to the next scene. A reboot calls `OnLeave` of the open screens, removes all screens and saves without an animation, and cancels the calls that have not finished.
 
 ### IAssetScope
 **File:** `LighthouseExtends/Addressable/Runtime/Scripts/IAssetScope.cs`
@@ -230,9 +236,9 @@ Events go from the top layer down and stop at the first layer that returns true 
 | Override point | Description |
 |---|---|
 | `MainSceneId MainSceneId` | Returns this scene's ID (required) |
-| `SaveSceneState(CancellationToken)` | Called before leaving this scene. Persist state or call server here. The transition cannot be redirected here, only in `TransitionDataBase.LoadSceneState`. |
+| `SaveSceneState(CancellationToken)` | Called before leaving this scene. Persist state or call server here. Also called before a reboot. There is no time limit, so set one for a server call. The transition cannot be redirected here, only in `TransitionDataBase.LoadSceneState`. |
 | `OnEnter(TTransitionData, ISceneTransitionContext, CancellationToken)` | Called when the scene is entered |
-| `OnLeave(ISceneTransitionContext, CancellationToken)` | Called when the scene is left |
+| `OnLeave(ISceneTransitionContext, CancellationToken)` | Called when the scene is left, also before a reboot (`context.SceneTransitionDiff.NextMainSceneId` is null then) |
 | `OnSceneTransitionFinished(SceneTransitionDiff)` | Called after the full transition completes |
 
 ### CanvasMainSceneBase\<TTransitionData\>
@@ -296,9 +302,9 @@ public class HomeScene : CanvasMainSceneBase<HomeScene.HomeTransitionData>
 | `Exclusive` | Out animation → In animation swap |
 | `Cross` | Crossfade |
 
-A transition (forward or interception redirect) to the current `MainSceneId` throws `InvalidOperationException` before it starts. `BackScene` never picks the current scene; when no valid target exists it does nothing and leaves the stack unchanged.
+A transition to the current `MainSceneId` is refused with `LHSceneTransitionRefusedException`. An interception redirect to it throws `InvalidOperationException`. `BackScene` never picks the current scene; when no valid target exists it does nothing and leaves the stack unchanged.
 
-`backMainSceneId` trims the history below the new entry, so Back from it returns to that scene (A, B, C → D with `backMainSceneId: A` gives A, D). If it is the destination's own scene, the older entry of that scene and everything above it are replaced by the new entry. If it is not in the history, `TransitionScene` throws `InvalidOperationException` before the transition starts. Trimmed entries are reported to `ISceneHistoryObserver`.
+`backMainSceneId` trims the history below the new entry, so Back from it returns to that scene (A, B, C → D with `backMainSceneId: A` gives A, D). If it is the destination's own scene, the older entry of that scene and everything above it are replaced by the new entry. If it is not in the history, the request is refused with `LHSceneTransitionRefusedException`. Trimmed entries are reported to `ISceneHistoryObserver`.
 
 ---
 
@@ -320,6 +326,13 @@ static void LogError(object message);
 ```
 
 All Lighthouse internal `Debug.Log/LogWarning/LogError` calls go through `LHLogger`. The Unity Console tag is `"Lighthouse"`.
+
+## LHSceneTransitionRefusedException
+
+**File:** `Lighthouse/Runtime/Scripts/Scene/LHSceneTransitionRefusedException.cs`  
+**Namespace:** `Lighthouse.Scene`
+
+Thrown by `TransitionScene` / `BackScene` for a request that cannot start (see `ISceneManager`). Derives from `InvalidOperationException`. The scenes and the history are unchanged.
 
 ## LHSceneInterceptException
 

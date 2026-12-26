@@ -13,6 +13,7 @@
   - [场景拦截](#场景拦截)
   - [返回导航](#返回导航)
   - [当前主场景](#当前主场景)
+  - [被拒绝的请求](#被拒绝的请求)
   - [被取消的过渡](#被取消的过渡)
   - [启动与重启](#启动与重启)
   - [SceneCameraManager](#scenecameramanager)
@@ -172,8 +173,8 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 | `OnEnter(context, ct)` | 进入时 | 每次都会调用。在此处接收 TransitionData |
 | `InAnimation(context)` | 进入动画播放时 | 还有 `OnBeginInAnimation` / `OnCompleteInAnimation` |
 | `OutAnimation(context)` | 离开动画播放时 | 还有 `OnBeginOutAnimation` / `OnCompleteOutAnimation` |
-| `OnLeave(context, ct)` | 离开时 | |
-| `OnUnload()` | 场景组卸载时 | |
+| `OnLeave(context, ct)` | 离开时 | 重启前也会调用。此时 `context.SceneTransitionDiff.NextMainSceneId` 为 `null` |
+| `OnUnload()` | 场景组卸载时 | 重启前也会调用 |
 | `OnSceneTransitionFinished(diff)` | 过渡完全完成后 | |
 | `ResetInAnimation(context)` | 加载阶段之后以及 `OnEnter` 之后 | 设置 InAnimation 的初始状态。每次过渡都会调用 |
 
@@ -191,7 +192,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 | `Exclusive` | 按顺序执行：OutAnimation → 旧场景离开 → 场景加载/卸载 → 新场景进入 → InAnimation |
 | `Cross` | 并行交换旧场景和新场景。用于交叉淡入淡出动画 |
 
-过渡到与当前主场景相同的 `MainSceneId` 会抛出 `InvalidOperationException`，过渡不会开始。因为这会被当作同一组内的过渡处理，场景不会重新加载，并在停用状态下结束。拦截的重定向目标为当前场景时也同样如此。`BackScene` 不会把当前场景选作返回目标。
+过渡到与当前主场景相同的 `MainSceneId` 会以 `LHSceneTransitionRefusedException` 被拒绝，不会开始。因为这会被当作同一组内的过渡处理，场景不会重新加载，并在停用状态下结束。拦截的重定向目标为当前场景时，会抛出 `InvalidOperationException`。`BackScene` 不会把当前场景选作返回目标。
 
 ---
 
@@ -255,7 +256,7 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 - `CanTransition = false` 或 `CanBackTransition = false` 的条目会被跳过
 - 与当前场景 `MainSceneId` 相同的条目也不会作为返回目标
 - 找不到返回目标时不做任何操作，栈也不变（例如 A → B（`CanBackTransition = false`）→ A 之后的 Back）
-- 在过渡中（`IsTransition` 为 `true`）调用 `TransitionScene` / `BackScene` 时，不会静默丢弃请求，而是抛出 `InvalidOperationException`。调用前请检查 `IsTransition`
+- 在过渡中（`IsTransition` 为 `true`）调用会抛出异常（参见[被拒绝的请求](#被拒绝的请求)）。调用前请检查 `IsTransition`
 
 ```csharp
 // 返回上一个场景
@@ -265,7 +266,7 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-另外，通过为 `TransitionScene` 指定 `backMainSceneId` 参数，可以在过渡后将栈截断到指定场景，使从新场景调用 `BackScene` 时返回到该场景（适用于跳转到特定场景的快捷导航）。例如栈为 A → B → C 时，以 `backMainSceneId: A` 过渡到 D 后，栈变为 A → D。指定的场景不在栈中时，会在过渡开始前抛出 `InvalidOperationException`（不会发生过渡，栈也不变）。如果指定过渡目标场景本身，则会用新条目替换栈中该场景的条目及其之上的历史。
+另外，通过为 `TransitionScene` 指定 `backMainSceneId` 参数，可以在过渡后将栈截断到指定场景，使从新场景调用 `BackScene` 时返回到该场景（适用于跳转到特定场景的快捷导航）。例如栈为 A → B → C 时，以 `backMainSceneId: A` 过渡到 D 后，栈变为 A → D。指定的场景不在栈中时，会在过渡开始前抛出 `LHSceneTransitionRefusedException`（不会发生过渡，栈也不变）。如果指定过渡目标场景本身，则会用新条目替换栈中该场景的条目及其之上的历史。
 
 #### 历史条目与 ISceneHistory
 
@@ -275,6 +276,7 @@ await sceneManager.BackScene(TransitionType.Cross);
 - 需要跟随历史的扩展通过 `ISceneHistory.AddObserver` 注册 `ISceneHistoryObserver`。从历史中移除的条目 ID 会按条目各通知一次。重复注册同一个 observer，或注销未注册的 observer，都会抛出异常
 - 通知的对象是：Back 离开的条目、查找返回目标时跳过的条目、被拦截的 Back 的目标、通过 `backMainSceneId` 截断的条目。在过渡完成时一并通知
 - `PreReboot()` 会通知所有剩余条目。以异常结束的过渡所涉及的条目，也在此时通知
+- observer 抛出异常不会使过渡失败。异常会输出到日志，其余 observer 仍会收到通知
 
 如果自行实现了 `ISceneTransitionContextFactory` 或 `ISceneTransitionController`，请添加 `currentHistoryEntryId` 和 `nextHistoryEntryId` 参数。
 
@@ -290,14 +292,27 @@ await sceneManager.BackScene(TransitionType.Cross);
 
 ---
 
+### 被拒绝的请求
+
+`TransitionScene` / `BackScene` 不会静默丢弃以下请求，而是以 `LHSceneTransitionRefusedException` 拒绝。过渡不会开始，场景和历史都不变。
+
+- 在其他过渡执行过程中（`IsTransition` 为 `true`）的调用
+- 在重启过程中的调用（从调用 `Reboot()` 到 Launcher 场景加载完成为止）
+- 过渡到当前主场景的 `TransitionScene`
+- `backMainSceneId` 指定的场景不在历史中的 `TransitionScene`
+
+`LHSceneTransitionRefusedException` 是 `InvalidOperationException` 的派生类。被拒绝的请求不会破坏任何东西，因此无需调用 `Reboot()`。
+
+---
+
 ### 被取消的过渡
 
 过渡被取消时，`TransitionScene` / `BackScene` 会抛出 `OperationCanceledException`。以下情况会取消过渡：应用（在编辑器中为 Play Mode）结束、持有 `SceneManager` 的作用域被销毁，或过渡内部的处理被取消。
 
-- 传给 `LoadSceneState`、`OnEnter`、`OnLeave` 等的 `CancellationToken` 会在应用结束或作用域被销毁时取消。请将它传给在其中 await 的处理
+- 传给 `LoadSceneState`、`OnEnter`、`OnLeave` 等的 `CancellationToken` 会在应用结束、作用域被销毁，或同一过渡中的其他处理失败时取消。请将它传给在其中 await 的处理。离开场景不会取消它，因此对于过渡之后仍要继续的处理，请使用 `destroyCancellationToken`
 - 取消不视为失败：不会输出错误日志，`IsTransition` 恢复为 `false`，`CurrentMainSceneId` 仍为过渡前场景的 ID
 - 被取消的 `BackScene` 已经将要离开的条目和返回目标移出历史。observer 会在下一次过渡完成时或 `PreReboot()` 时收到通知
-- 捕获异常并调用 `Reboot()` 时，请排除取消：`catch (Exception e) when (e is not OperationCanceledException)`
+- 捕获异常并调用 `Reboot()` 时，请排除取消和[被拒绝的请求](#被拒绝的请求)：`catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))`
 - 如果应用仍在运行，而自己编写的处理被取消（例如以 `TaskCanceledException` 形式报告的超时），场景切换可能停在中途。请在该处抛出其他异常，以便调用方按失败处理
 - 如果自行实现了 `ISceneTransitionController`，请不要吞掉 `OperationCanceledException`。正常返回会被视为过渡已完成
 
@@ -310,7 +325,7 @@ await sceneManager.BackScene(TransitionType.Cross);
 | 方法 | 处理顺序 |
 |---|---|
 | `Launch()` | `OnFirstLaunch` → `OnLaunch` → 过渡到 `GetEntryTransitionData` 指定的场景 → 卸载 Launcher 场景 |
-| `Reboot()` | 等待过渡完成 → `OnPreReboot` → `ISceneManager.PreReboot` → 以 Single 方式加载 Launcher 场景 → `OnLaunch` → 过渡 → 卸载 Launcher 场景 |
+| `Reboot()` | 等待过渡完成 → 画面上场景的 `SaveSceneState` → `OnPreReboot` → 已加载场景的 `OnLeave` 和 `OnUnload` → 以 Single 方式加载 Launcher 场景 → `OnLaunch` → 过渡 → 卸载 Launcher 场景 |
 
 ```csharp
 builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
@@ -324,7 +339,12 @@ await applicationLauncher.Reboot();               // 返回标题画面、过渡
 - `OnFirstLaunch` 在成功一次之前，每次 `Reboot` 都会重新执行。
 - 重启过程中调用 `Reboot()` 会合并到正在执行的重启中。在 `Launch()` 执行过程中调用 `Reboot()`，以及第二次调用 `Launch()`，都会抛出 `InvalidOperationException`。
 - `Reboot()` 会等待场景过渡完成，因此不要在 `OnEnter` 等场景过渡处理内部 await 它（请用 `Forget()` 调用）。
+- 从调用 `Reboot()` 到 Launcher 场景加载完成为止，输入会被阻止，新的过渡会被拒绝。在 `OnPreReboot` 中也不能进行过渡。在那里等待用户操作的对话框，请将 `IsSystem` 设为 `true`。
+- 尚未完全进入的场景不会被保存。只要调用过场景的 `OnEnter`，即使它失败了，也会调用该场景的 `OnLeave`。
+- 场景在保存或离开时抛出异常，会输出到日志并继续重启。`OnLeave` 和 `OnUnload` 合计最多等待 5 秒。`SaveSceneState` 没有时间上限，因此在其中进行通信时请自行设置时限。
+- `OnPreReboot` 抛出异常时，重启就此结束，画面上的场景保持不变。传给 `Reboot()` 的 `CancellationToken` 也只能在 `OnPreReboot` 结束之前停止重启，之后会被忽略。
 - 在场景过渡过程中调用 `ISceneManager.PreReboot()` 会抛出 `InvalidOperationException`。
+- 如果自行实现了 `ISceneManager`、`IMainSceneManager`、`IModuleSceneManager` 或 `ISceneTransitionController`，请同时实现 `BeginReboot`、`GetLoadedScenes`、`BlockInput` 和 `UnblockInput`。如果沿用默认实现，重启时不会调用 `OnLeave` 和 `OnUnload`，输入和新的过渡也不会被阻止。
 
 详情请参见 [设置指南 Step 5](./setup/step5.md)。
 
@@ -421,7 +441,7 @@ await screenStackModule.ClearAll();
 - **创建失败：** 工厂抛出异常时（例如资源加载失败），新的屏幕不会打开。已打开的屏幕保持原样，异常会传给调用方。
 - **屏幕中的异常：** 屏幕的方法抛出异常时，由于状态未知，所有屏幕都会被移除，其他场景的保存也会被丢弃。异常会传给调用方。
 - **取消：** 尚未完全打开的屏幕抛出 `OperationCanceledException` 时，只移除该屏幕，下方的屏幕保持打开。该异常会传给 `Open` 的调用方。关闭过程中的取消不会中断任何处理，屏幕照常关闭。
-- **作用域结束：** 应用（在编辑器中为 Play Mode）结束或模块场景被卸载时，传给 `CreateScreenStackInstance` 的 `CancellationToken` 会被取消。所有未完成的调用都会抛出 `OperationCanceledException`。
+- **作用域结束：** 应用（在编辑器中为 Play Mode）结束或模块场景被卸载时，传给 `CreateScreenStackInstance` 的 `CancellationToken` 会被取消。所有未完成的调用都会抛出 `OperationCanceledException`。重启时也是如此。
 
 请勿在 `OnEnter`、`OnLeave` 等屏幕的方法中 `await` 调用。调用要等当前操作结束，而当前操作又在等调用结束，两者都不会结束。请在那里使用 `Forget()`。`TransitionScene` 和 `BackScene` 会在途中关闭屏幕，因此同样请勿在那里 `await`。点击按钮时的处理不属于操作过程，因此可以 `await` 它们。
 
@@ -470,6 +490,7 @@ public class SampleDialogData : IScreenStackData
 
 - **Forward 过渡（前进）**: 离开前 `Suspend`（保存）当前栈
 - **Back 过渡（返回）**: 不保存并关闭当前栈，进入时 `Resume`（恢复）已保存的栈
+- **重启**: 调用已打开屏幕的 `OnLeave`，不播放动画并全部关闭。已保存的栈也会被丢弃
 
 这样可以实现「打开对话框后跳转到其他场景，返回时对话框恢复显示」的效果。仍在队列中的数据也会一起保存，返回时处于打开状态。
 
