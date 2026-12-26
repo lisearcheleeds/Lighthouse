@@ -39,6 +39,8 @@ Lighthouse の `SceneIdGenerator` は、シーンのパスに含まれるキー�
 | メインシーン | `MainScene` | `Assets/.../Scene/MainScene/Home/Home.unity` |
 | モジュールシーン | `ModuleScene` | `Assets/.../Scene/ModuleScene/Background/Background.unity` |
 
+キーワードはパスのどこにあってもかまいません。両方のキーワードがパスにあるシーンは、両方の種類の ID を持ちます。使わないほうの ID があっても害はありません。
+
 ### 6-2. シーンの登録
 
 1. Unity メニューから **File > Build Profiles** を開き、**Scene List** を選択します。このガイドでは、この一覧を Build Settings と呼びます。

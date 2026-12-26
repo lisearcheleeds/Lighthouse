@@ -33,7 +33,7 @@ Client/Assets/
 ├── Lighthouse/
 │   ├── Runtime/Scripts/Scene/          # Core scene management
 │   │   ├── SceneBase/                  # Scene base classes
-│   │   ├── SceneCamera/                # URP camera stack management
+│   │   ├── SceneCamera/                # URP camera stack management; UICameraFallback for the UI camera
 │   │   ├── SceneTransitionPhase/       # Transition phase definitions
 │   │   └── SceneTransitionStep/        # Transition step definitions
 │   └── Editor/Scripts/
@@ -383,7 +383,7 @@ Thrown by `TransitionScene` / `BackScene` for a request that cannot start (see `
 **File:** `Lighthouse/Runtime/Scripts/Scene/LHSceneInterceptException.cs`  
 **Namespace:** `Lighthouse.Scene`
 
-Throw inside `TransitionDataBase.LoadSceneState` to redirect the transition to a different scene. Only valid in `LoadNextSceneStatePhase` (`CanTransitionIntercept = true`). Throwing in any other phase is a developer error and is reported as `InvalidOperationException`.
+Throw inside `TransitionDataBase.LoadSceneState` to redirect the transition to a different scene. Only valid in `LoadNextSceneStatePhase` (`CanTransitionIntercept = true`). Throwing in any other phase is a developer error and is reported as `InvalidOperationException`. More than 10 redirects in a row are reported in the same way, because two scenes that redirect to each other would never end.
 
 ```csharp
 public LHSceneInterceptException(TransitionDataBase redirectTo)
@@ -412,12 +412,12 @@ Runs automatically on `EditorBuildSettings.sceneListChanged`. Can also be trigge
 
 - **Menu:** `Lighthouse > Generate > Auto > Generate "MainSceneId" manually`
 - **Menu:** `Lighthouse > Generate > Auto > Generate "ModuleSceneId" manually`
-- **How it works:** Scans Build Settings scene paths for entries containing `MainScene` or `ModuleScene` and generates the corresponding SceneId class.
+- **How it works:** Scans Build Settings scene paths for entries containing `MainScene` or `ModuleScene` and generates the corresponding SceneId class. A scene with both keywords anywhere in its path gets an id in both classes.
 - **Before setup:** writes nothing and logs one warning until `Generated File Directory` is set in `GenerateSettings`.
 
 ### SceneScriptGenerator
 **File:** `Lighthouse/Editor/Scripts/ScriptGenerator/SceneScriptGenerator.cs`  
-**Menu:** `Lighthouse > Generate > Open Scene scripts generator`
+**Menu:** `Lighthouse > Generate > Open Scene scripts generator`. The window asks before it overwrites files that exist with another content. A script that calls `GenerateFiles` overwrites them.
 
 > **For AI agents generating scene scripts:**  
 > You do not need to invoke `SceneScriptGenerator` directly.  
@@ -485,6 +485,8 @@ Runs after every script reload when `ScreenStackGenerateSettings` has an output 
 | `TextTableEditorSettings.asset` | `Assets/Settings/Lighthouse/` | Auto-created when the TextTable editor window is opened |
 | `PlayModeStartSceneSettings.asset` | `Assets/Settings/Lighthouse/` | `Lighthouse > Settings > PlayModeStartSceneSettings` or auto-created when the editor loads scripts (except in batch mode and while building a player) |
 
+A file at one of these locations that Unity cannot read, for example with merge conflict markers in it, is not replaced with default settings. An error in the Console names it. Repair the file, or delete it to get the default settings.
+
 ### PlayModeStartSceneSettings
 **File:** `Lighthouse/Editor/Scripts/ScriptableObject/PlayModeStartSceneSettings.cs` (`Lighthouse.Editor.ScriptableObject`)  
 Fixes the scene the Editor enters Play Mode from. Applied by the internal `PlayModeStartSceneProcessor`; ignored during Test Framework runs.
@@ -520,7 +522,9 @@ builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterface
 builder.Register<SceneGroupProvider>(Lifetime.Singleton).AsImplementedInterfaces(); // ISceneGroupProvider
 builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();      // IApplicationLaunchProcess
 
-// Required: ICanvasSceneObject (UI camera) and IInputBlocker. UIComponent has implementations for both, used as Prefabs
+// Required: ICanvasSceneObject (UI camera) and IInputBlocker. UIComponent has implementations for both, used as Prefabs.
+// Add UICameraFallback to the UI camera. Without it, nothing is rendered between two scenes when one of them has a camera of its own.
+// With it, another Base camera that has to stay in front of the UI needs a higher depth than the UI camera
 builder.RegisterComponentInNewPrefab(canvasSceneObjectPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces(); // LHCanvasSceneObject
 builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();      // LHInputBlocker
 

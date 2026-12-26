@@ -39,6 +39,8 @@ Lighthouse's `SceneIdGenerator` determines the type of a scene from its path:
 | Main scene | `MainScene` | `Assets/.../Scene/MainScene/Home/Home.unity` |
 | Module scene | `ModuleScene` | `Assets/.../Scene/ModuleScene/Background/Background.unity` |
 
+The keyword can be anywhere in the path. A scene with both keywords in its path gets an id of both types. The one that you do not need does no harm.
+
 ### 6-2. Register the Scenes
 
 1. Open **File > Build Profiles** from the Unity menu and select **Scene List**. This list is what this guide calls Build Settings.

@@ -103,7 +103,7 @@ UI 카메라와 EventSystem은 앱에 하나씩 있으며 모든 씬이 공유�
 
 ```
 CanvasSceneObject        LHCanvasSceneObject
-├── SceneCamera          Camera, SceneCamera
+├── SceneCamera          Camera, SceneCamera, UICameraFallback
 └── EventSystem          EventSystem, InputSystemUIInputModule
 ```
 
@@ -114,6 +114,7 @@ CanvasSceneObject        LHCanvasSceneObject
 | Camera | Culling Mask | `UI`. 다른 레이어를 포함하면 3D 오브젝트가 두 번 그려집니다 |
 | SceneCamera | Scene Camera Type | `CameraUI` |
 | SceneCamera | Bind Camera | 같은 GameObject의 Camera |
+| UICameraFallback | Background Color | 검은색. 두 씬 중 하나에 전용 카메라가 있으면, 씬이 바뀌는 동안 UI는 이 색 위에 그려집니다 |
 | LHCanvasSceneObject | Ui Camera | `SceneCamera` |
 | LHCanvasSceneObject | Ui Event System | `EventSystem` |
 

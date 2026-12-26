@@ -39,6 +39,8 @@ Lighthouse의 `SceneIdGenerator`는 씬 경로에 포함된 키워드로 종류�
 | 메인 씬 | `MainScene` | `Assets/.../Scene/MainScene/Home/Home.unity` |
 | 모듈 씬 | `ModuleScene` | `Assets/.../Scene/ModuleScene/Background/Background.unity` |
 
+키워드는 경로의 어디에 있어도 됩니다. 경로에 두 키워드가 모두 있는 씬은 두 종류의 ID를 모두 가집니다. 사용하지 않는 쪽의 ID가 있어도 문제는 없습니다.
+
 ### 6-2. 씬 등록
 
 1. Unity 메뉴에서 **File > Build Profiles** 를 열고 **Scene List** 를 선택합니다. 이 가이드에서는 이 목록을 Build Settings라고 부릅니다.

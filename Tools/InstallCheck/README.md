@@ -48,7 +48,7 @@ The exit code is 0 when every variant passed. The projects are kept, so that a f
   R3 itself (`org.nuget.r3`) is the exception: `com.cysharp.r3` does not declare it.
 - The packages are installed as archives. They are read-only like an installed release, and nothing may be written to `Packages`.
 - With Lighthouse installed: settings, scene ids, and a scene or dialog for every base class that the generator windows offer,
-  with the default templates.
+  with the default templates. One dialog has a template of the project, which contains a `LifetimeScope`.
 - The result compiles in the editor and for a player.
 
 ## How the guide is checked

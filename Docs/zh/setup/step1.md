@@ -103,7 +103,7 @@ Assets/
 
 ```
 CanvasSceneObject        LHCanvasSceneObject
-├── SceneCamera          Camera, SceneCamera
+├── SceneCamera          Camera, SceneCamera, UICameraFallback
 └── EventSystem          EventSystem, InputSystemUIInputModule
 ```
 
@@ -114,6 +114,7 @@ CanvasSceneObject        LHCanvasSceneObject
 | Camera | Culling Mask | `UI`。如果包含其他图层，3D 对象会被绘制两次 |
 | SceneCamera | Scene Camera Type | `CameraUI` |
 | SceneCamera | Bind Camera | 同一 GameObject 上的 Camera |
+| UICameraFallback | Background Color | 黑色。两个场景中任意一个拥有专用摄像机时，在场景跳转期间 UI 会绘制在该颜色之上 |
 | LHCanvasSceneObject | Ui Camera | `SceneCamera` |
 | LHCanvasSceneObject | Ui Event System | `EventSystem` |
 

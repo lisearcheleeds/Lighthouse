@@ -152,6 +152,8 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 
 适用于拥有 UI Canvas 的主场景的基类。自动控制 `CanvasGroup` 的 Alpha 值（加载时=0，进入时=1，离开时=0）。需要 `CanvasGroup` 和 `SceneCanvasInitializer` 组件。
 
+`SceneCanvasInitializer` 会把 UI 摄像机分配给列表中的 Canvas。**Plane Distance** 是这些 Canvas 与该摄像机的距离，对列表中的所有 Canvas 生效。为 `0` 时，每个 Canvas 保持自己的值。
+
 #### ModuleSceneBase
 
 多个主场景共享的模块场景（Header、Footer 等）的基类。根据 `SceneTransitionDiff` 自动切换游戏对象的 Active 状态。
@@ -169,7 +171,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 | 方法 | 时机 | 备注 |
 |---|---|---|
 | `OnSetup()` | 仅首次进入时 | 一次性初始化。可以使用已注入的对象 |
-| `OnLoad()` | 场景组加载时 | 默认调用 `gameObject.SetActive(false)` |
+| `OnLoad()` | Unity 加载场景之后、渲染之前 | 默认调用 `gameObject.SetActive(false)` |
 | `OnEnter(context, ct)` | 进入时 | 每次都会调用。在此处接收 TransitionData |
 | `InAnimation(context)` | 进入动画播放时 | 还有 `OnBeginInAnimation` / `OnCompleteInAnimation` |
 | `OutAnimation(context)` | 离开动画播放时 | 还有 `OnBeginOutAnimation` / `OnCompleteOutAnimation` |
@@ -246,6 +248,8 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 ```
 
 拦截仅在 `LoadNextSceneStatePhase` 执行期间有效。在其他阶段抛出会导致 `InvalidOperationException`。
+
+重定向到的场景也可以再次重定向。连续超过 10 次时，过渡会以 `InvalidOperationException` 失败，因为互相重定向的场景永远不会结束。
 
 ---
 
@@ -373,6 +377,10 @@ public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
 ```
 
 `SceneCamera` 的默认深度取自 Camera。若需要其他顺序，实现 `ISceneCamera` 并返回对应的 `SceneCameraType` 和 `CameraDefaultDepth` 即可。
+
+这样的场景的摄像机只在场景可见期间启用，而 URP 只会将 Overlay 摄像机与 Base 摄像机一起渲染。因此，从离开这样的场景到下一个场景可见为止，什么都不会绘制；这样的场景在可见之前加载内容期间也是如此。连 **Screen Space - Overlay** 的 Canvas 也不会绘制，屏幕上会保留最后的画面。重启过程中以及过渡失败之后同样如此。
+
+如果需要在此期间显示加载画面或错误对话框，请在 UI 摄像机所在的 GameObject 上添加 `UICameraFallback`。当没有任何启用的 Base 摄像机在其栈中包含 UI 摄像机时，该组件会渲染 UI 摄像机。如果产品还有其他深度为 0 或更小的 Base 摄像机，UI 会绘制在它之上；否则单独绘制在 **Background Color** 的颜色之上，不会保留最后的画面。如果两个摄像机的 **Viewport Rect** 或渲染器类型不同，URP 无法将它们叠加，UI 同样会单独绘制。如果产品中有需要始终显示在 UI 前面的 Base 摄像机，请将其深度设为大于 UI 摄像机的值，例如 100。
 
 每次重建时，栈只根据当前的摄像机列表重新组建：新的 Base 摄像机在被设为 Base 后立即清空其栈，然后按顺序添加 Overlay 摄像机。在 Inspector 中为摄像机配置的栈不会被使用。上一个 Base 摄像机仅在其仍然存活且与新的 Base 摄像机不同时才会被清空（它可能已在 `Exclusive` 过渡中被销毁）。Overlay 摄像机不会被清空。
 

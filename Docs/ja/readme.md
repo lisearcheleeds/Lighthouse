@@ -152,6 +152,8 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 
 UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGroup` のアルファ値を自動制御します（ロード時=0、入場時=1、離脱時=0）。`CanvasGroup` と `SceneCanvasInitializer` コンポーネントが必要です。
 
+`SceneCanvasInitializer` は、一覧にある Canvas に UI 用カメラを割り当てます。**Plane Distance** は、このカメラから Canvas までの距離です。一覧のすべての Canvas に使います。`0` のときは、それぞれの Canvas の値を変えません。
+
 #### ModuleSceneBase
 
 複数のメインシーンで共有されるモジュールシーン（ヘッダー・フッター等）の基底クラスです。`SceneTransitionDiff` に基づいてゲームオブジェクトの Active を自動で切り替えます。
@@ -169,7 +171,7 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 | メソッド | タイミング | 備考 |
 |---|---|---|
 | `OnSetup()` | 初回入場時のみ | 一度きりの初期化。注入されたオブジェクトを使える |
-| `OnLoad()` | シーングループのロード時 | デフォルトで `gameObject.SetActive(false)` |
+| `OnLoad()` | Unity がシーンをロードした直後。描画される前 | デフォルトで `gameObject.SetActive(false)` |
 | `OnEnter(context, ct)` | 入場時 | 毎回呼ばれる。TransitionData はここで受け取る |
 | `InAnimation(context)` | 入場アニメーション再生時 | `OnBeginInAnimation` / `OnCompleteInAnimation` もあり |
 | `OutAnimation(context)` | 離脱アニメーション再生時 | `OnBeginOutAnimation` / `OnCompleteOutAnimation` もあり |
@@ -246,6 +248,8 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 ```
 
 インターセプトは `LoadNextSceneStatePhase` の実行中のみ有効です。他のフェーズでスローした場合は `InvalidOperationException` になります。
+
+リダイレクト先のシーンも、さらにリダイレクトできます。10 回を超えて続くと、遷移は `InvalidOperationException` で失敗します。互いにリダイレクトし合うシーンがあると、いつまでも終わらないためです。
 
 ---
 
@@ -373,6 +377,10 @@ public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
 ```
 
 `SceneCamera` は、デフォルトの深度を Camera から取ります。順序を変えたい場合は `ISceneCamera` を実装し、`SceneCameraType` と `CameraDefaultDepth` を返すようにします。
+
+こうしたシーンのカメラが有効なのは、シーンが見えている間だけです。一方、URP は Overlay カメラを、Base カメラと一緒のときしか描画しません。そのため、こうしたシーンを離れてから次のシーンが見えるまでは、何も描画されません。こうしたシーンが、見える前に何かをロードしている間も同じです。**Screen Space - Overlay** の Canvas も描画されず、画面には直前の絵が残ります。再起動の間と、遷移が失敗した後も同じです。
+
+その間にローディング画面やエラーダイアログを出したい場合は、UI 用カメラの GameObject に `UICameraFallback` を追加してください。UI 用カメラをスタックに持つ Base カメラが 1 つも有効でない間、このコンポーネントが UI 用カメラを描画します。プロダクトに深度 0 以下の Base カメラがほかにあれば、UI はその上に重ねて描画されます。なければ、**Background Color** の色の上に単独で描画され、直前の絵は残りません。**Viewport Rect** やレンダラーの種類が違っていて URP が重ねられない場合も、単独で描画されます。UI より手前に出しておきたい Base カメラがプロダクトにある場合は、深度を UI 用カメラより大きい値（100 など）にしてください。
 
 再構築のたびに、スタックは現在のカメラ一覧だけから組み直します。新しい Base カメラは Base として設定した直後にスタックを空にし、その後 Overlay カメラを順に積みます。Inspector でカメラに組んだスタックは使われません。前回の Base カメラは、まだ生きていて新しい Base カメラと別のときだけ空にします（`Exclusive` の遷移で既に破棄されていることがあります）。Overlay カメラは空にしません。
 
