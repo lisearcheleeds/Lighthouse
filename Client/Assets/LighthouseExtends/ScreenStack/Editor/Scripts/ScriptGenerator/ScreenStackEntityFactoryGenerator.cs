@@ -19,7 +19,6 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
     /// </summary>
     public static class ScreenStackEntityFactoryGenerator
     {
-        const string SettingsDefaultAssetPath = "Assets/Settings/ScreenStackGenerateSettings.asset";
         const string FailedContentHashKey = "LighthouseExtends.ScreenStack.ScreenStackEntityFactoryGenerator.FailedContentHash";
         const string RemovedPlaceholder = "{{EXTRA_USINGS}}";
 
@@ -56,7 +55,7 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
 
         static void OnAssemblyCompilationFinished(string assemblyPath, CompilerMessage[] messages)
         {
-            var settings = LoadSettings();
+            var settings = ScreenStackGenerateSettings.Load();
             if (settings == null || string.IsNullOrEmpty(settings.ScreenStackEntityFactoryFilePath) || settings.ScreenStackEntityFactoryTemplate == null)
             {
                 return;
@@ -110,7 +109,7 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
         // Writes the factory with no cases. It references only ScreenStack types, so it compiles regardless of product types.
         static bool ResetToEmpty()
         {
-            var settings = LoadSettings();
+            var settings = ScreenStackGenerateSettings.Load();
             if (settings == null || string.IsNullOrEmpty(settings.ScreenStackEntityFactoryFilePath) || settings.ScreenStackEntityFactoryTemplate == null)
             {
                 return false;
@@ -140,16 +139,12 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
         [MenuItem("Lighthouse/Settings/ScreenStackGenerateSettings")]
         static void ShowSettings()
         {
-            var settings = LoadOrCreateSettings();
-            if (settings != null)
-            {
-                Selection.activeObject = settings;
-            }
+            Selection.activeObject = ScreenStackGenerateSettings.LoadOrCreate();
         }
 
         static void Generate()
         {
-            var settings = LoadSettings();
+            var settings = ScreenStackGenerateSettings.Load();
             if (settings == null || string.IsNullOrEmpty(settings.ScreenStackEntityFactoryFilePath))
             {
                 return;
@@ -316,47 +311,6 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
             {
                 return Array.Empty<Type>();
             }
-        }
-
-        static ScreenStackGenerateSettings LoadOrCreateSettings()
-        {
-            var settings = LoadSettings();
-            if (settings != null)
-            {
-                return settings;
-            }
-
-            var fsDirPath = Path.Combine(Application.dataPath, "Settings");
-            if (!Directory.Exists(fsDirPath))
-            {
-                Directory.CreateDirectory(fsDirPath);
-                AssetDatabase.Refresh();
-            }
-
-            settings = UnityEngine.ScriptableObject.CreateInstance<ScreenStackGenerateSettings>();
-            AssetDatabase.CreateAsset(settings, SettingsDefaultAssetPath);
-            AssetDatabase.SaveAssets();
-            AssetDatabase.Refresh();
-            return settings;
-        }
-
-        static ScreenStackGenerateSettings LoadSettings()
-        {
-            var guids = AssetDatabase.FindAssets($"t:{nameof(ScreenStackGenerateSettings)}");
-            if (guids.Length == 0)
-            {
-                return null;
-            }
-
-            if (guids.Length > 1)
-            {
-                Debug.LogWarning(
-                    $"[ScreenStackEntityFactoryGenerator] Multiple {nameof(ScreenStackGenerateSettings)} found. Using the first one.");
-            }
-
-            var path = AssetDatabase.GUIDToAssetPath(guids[0]);
-            return (ScreenStackGenerateSettings)AssetDatabase.LoadAssetAtPath(path,
-                typeof(ScreenStackGenerateSettings));
         }
     }
 }

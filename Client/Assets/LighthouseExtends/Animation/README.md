@@ -11,6 +11,7 @@ In/Out `AnimationClip` playback via `PlayableGraph` for Lighthouse scene transit
 | Package | Version |
 |---|---|
 | UniTask | >= 2.5.10 |
+| Animation (built-in module) | 1.0.0 |
 
 > Can be used standalone without the Lighthouse core package.
 

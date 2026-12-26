@@ -13,6 +13,8 @@ A Unity scene management framework providing a structured scene transition pipel
 | UniTask | >= 2.5.10 |
 | VContainer | >= 1.17.0 |
 | Universal RP | >= 17.0.0 |
+| Unity UI | >= 2.0.0 |
+| Test Framework (editor only) | >= 1.4.5 |
 
 ---
 

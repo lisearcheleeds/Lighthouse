@@ -4,6 +4,8 @@
   "displayName": "Lighthouse Extends - InputLayer",
   "description": "Stack-based input dispatch over InputActionAsset. A layer can consume an event or block all lower layers.",
   "unity": "6000.0",
+  "license": "MIT",
+  "licensesUrl": "https://github.com/lisearcheleeds/Lighthouse/blob/master/LICENSE",
   "author": {
     "name": "Lise",
     "url": "https://github.com/lisearcheleeds"

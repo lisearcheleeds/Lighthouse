@@ -8,6 +8,8 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptableObject
 {
     public class ScreenStackGenerateSettings : UnityEngine.ScriptableObject
     {
+        const string DefaultAssetPath = "Assets/Settings/Lighthouse/ScreenStackGenerateSettings.asset";
+
         [SerializeField, FolderOnly] DefaultAsset screenStackEntityFactoryDirectoryAsset;
         [SerializeField] string screenStackEntityFactoryClassName = "ScreenStackEntityFactory";
         [SerializeField] string screenStackEntityFactoryNamespace = "YourProduct";
@@ -27,25 +29,11 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptableObject
         static string DefaultEntityFactoryTemplatePath =>
             $"{ScreenStackEditorPaths.PackageBasePath}/Editor/Scripts/ScriptGenerator/ScreenStackEntityFactoryTemplate.txt";
 
-        string ScreenStackEntityFactoryDirectory
-        {
-            get
-            {
-                if (screenStackEntityFactoryDirectoryAsset == null)
-                {
-                    return string.Empty;
-                }
-
-                var assetPath = AssetDatabase.GetAssetPath(screenStackEntityFactoryDirectoryAsset);
-                return assetPath.StartsWith("Assets/") ? assetPath.Substring("Assets/".Length) : assetPath;
-            }
-        }
-
         public string ScreenStackEntityFactoryFilePath =>
-            string.IsNullOrEmpty(ScreenStackEntityFactoryDirectory)
+            screenStackEntityFactoryDirectoryAsset == null
                 ? string.Empty
-                : Path.Combine(Application.dataPath, ScreenStackEntityFactoryDirectory,
-                    $"{screenStackEntityFactoryClassName}.g.cs");
+                : Path.GetFullPath(Path.Combine(AssetDatabase.GetAssetPath(screenStackEntityFactoryDirectoryAsset),
+                    $"{screenStackEntityFactoryClassName}.g.cs"));
 
         public string ScreenStackEntityFactoryClassName => screenStackEntityFactoryClassName;
         public string ScreenStackEntityFactoryNamespace => screenStackEntityFactoryNamespace;
@@ -67,9 +55,54 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptableObject
         public string ScreenStackDialogScriptNamespace => screenStackDialogScriptNamespace;
         public ScreenStackScriptTemplate[] ScreenStackScriptTemplates => screenStackScriptTemplates;
 
+        /// <summary>
+        /// Returns the settings of the project, or null when it has none. The asset may be in any folder.
+        /// </summary>
+        internal static ScreenStackGenerateSettings Load()
+        {
+            var guids = AssetDatabase.FindAssets($"t:{nameof(ScreenStackGenerateSettings)}");
+            if (guids.Length == 0)
+            {
+                return null;
+            }
+
+            if (guids.Length > 1)
+            {
+                Debug.LogWarning($"[ScreenStackGenerateSettings] Multiple {nameof(ScreenStackGenerateSettings)} found. Using the first one.");
+            }
+
+            return AssetDatabase.LoadAssetAtPath<ScreenStackGenerateSettings>(AssetDatabase.GUIDToAssetPath(guids[0]));
+        }
+
+        internal static ScreenStackGenerateSettings LoadOrCreate()
+        {
+            var settings = Load();
+            if (settings != null)
+            {
+                return settings;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(DefaultAssetPath));
+            AssetDatabase.Refresh();
+
+            settings = CreateInstance<ScreenStackGenerateSettings>();
+            settings.InitializeDefaults();
+            AssetDatabase.CreateAsset(settings, DefaultAssetPath);
+            AssetDatabase.SaveAssets();
+            return settings;
+        }
+
         void Reset()
         {
-            screenStackEntityFactoryTemplate = AssetDatabase.LoadAssetAtPath<TextAsset>(DefaultEntityFactoryTemplatePath);
+            InitializeDefaults();
+        }
+
+        /// <summary>
+        /// Assigns the templates that come with the package.
+        /// </summary>
+        public void InitializeDefaults()
+        {
+            InitializeEntityFactoryTemplateDefaults();
 
             var dialogTemplate = AssetDatabase.LoadAssetAtPath<ScreenStackScriptTemplate>(DefaultDialogTemplatePath);
             screenStackScriptTemplates = dialogTemplate != null

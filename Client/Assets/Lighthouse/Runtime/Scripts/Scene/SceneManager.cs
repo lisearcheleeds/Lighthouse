@@ -215,8 +215,8 @@ namespace Lighthouse.Scene
             }
 
             var currentTransitionData = currentEntry?.TransitionData;
-            var currentSceneGroup = currentTransitionData != null ? sceneGroupProvider.GetSceneGroup(currentTransitionData.MainSceneId) : null;
-            var nextSceneGroup = sceneGroupProvider.GetSceneGroup(nextTransitionData.MainSceneId);
+            var currentSceneGroup = currentTransitionData != null ? GetSceneGroup(currentTransitionData.MainSceneId) : null;
+            var nextSceneGroup = GetSceneGroup(nextTransitionData.MainSceneId);
             var sceneTransitionDiff = new SceneTransitionDiff(currentSceneGroup, currentTransitionData?.MainSceneId, nextSceneGroup, nextTransitionData.MainSceneId);
 
             // A transition to the current main scene would leave the scene deactivated without loading it again.
@@ -299,6 +299,19 @@ namespace Lighthouse.Scene
             historyStack.Push(nextEntry);
 
             NotifyRemovedEntries();
+        }
+
+        SceneGroup GetSceneGroup(MainSceneId mainSceneId)
+        {
+            var sceneGroup = sceneGroupProvider.GetSceneGroup(mainSceneId);
+            if (sceneGroup == null || !sceneGroup.SceneModuleMap.ContainsKey(mainSceneId))
+            {
+                throw new InvalidOperationException(
+                    $"[SceneManager] The scene '{mainSceneId}' is not in a SceneGroup. " +
+                    "ISceneGroupProvider.GetSceneGroup must return the group that contains the scene.");
+            }
+
+            return sceneGroup;
         }
 
         // Trims the history below the entry about to be pushed, so that Back from it returns to backMainSceneId.

@@ -2,9 +2,7 @@
   "name": "LighthouseExtends.TextTable.Editor",
   "rootNamespace": "",
   "references": [
-    "LighthouseExtends.TextTable.Runtime",
-    "LighthouseExtends.TextMeshPro.Runtime",
-    "Unity.TextMeshPro"
+    "LighthouseExtends.TextTable.Runtime"
   ],
   "includePlatforms": [
     "Editor"

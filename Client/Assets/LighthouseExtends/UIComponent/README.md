@@ -11,6 +11,7 @@ General-purpose UI components for Lighthouse-based projects. Includes an exclusi
 | Package | Version |
 |---|---|
 | lighthouse | >= 1.1.0 |
+| Unity UI | >= 2.0.0 |
 | VContainer | >= 1.17.0 |
 
 > Can be used standalone without the Lighthouse core package by omitting `ExclusiveInputService`.
@@ -34,6 +35,16 @@ Without `ExclusiveInputService`, `LHButton` behaves identically to a standard `B
 ### LHInputBlocker
 
 Places a full-screen input blocker at a configurable canvas sort order. Supports system and normal tiers.
+
+```csharp
+// inputBlocker is IInputBlocker (namespace Lighthouse.Input). Input is blocked while at least one block is held.
+using (inputBlocker.Block<HomePresenter>())
+{
+    await LoadAsync();
+}
+```
+
+`Block<T>()` and `UnBlock<T>()` can also be called in pairs. Each block is released once, by whichever comes first.
 
 ### LHRaycastTargetObject
 

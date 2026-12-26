@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Linq;
 using LighthouseExtends.ScreenStack.Editor.ScriptableObject;
 using UnityEditor;
@@ -68,7 +67,7 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 return;
             }
 
-            settings = GetOrCreateSettings();
+            settings = ScreenStackGenerateSettings.LoadOrCreate();
             templateError = settings != null
                 ? ScreenStackDialogScriptGenerator.GetTemplateValidationError(settings)
                 : "Failed to load ScreenStackGenerateSettings.";
@@ -201,76 +200,13 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 template);
         }
 
-        static ScreenStackGenerateSettings GetOrCreateSettings()
-        {
-            var existing = LoadSettings();
-            if (existing != null)
-            {
-                return existing;
-            }
-
-            const string SettingsDir = "Assets/Settings/Lighthouse";
-            const string SettingsPath = SettingsDir + "/ScreenStackGenerateSettings.asset";
-
-            var fsDirPath = Path.Combine(Application.dataPath, "..", SettingsDir);
-            if (!Directory.Exists(fsDirPath))
-            {
-                Directory.CreateDirectory(fsDirPath);
-                AssetDatabase.Refresh();
-            }
-
-            var settings = CreateInstance<ScreenStackGenerateSettings>();
-            AssetDatabase.CreateAsset(settings, SettingsPath);
-
-            var templateDir = ScreenStackGenerateSettings.DefaultDialogTemplateDir;
-            var templateFsDir = ScreenStackEditorPaths.AssetPathToFsPath(templateDir);
-            if (!Directory.Exists(templateFsDir))
-            {
-                Directory.CreateDirectory(templateFsDir);
-                AssetDatabase.Refresh();
-            }
-
-            var defaultTemplate = AssetDatabase.LoadAssetAtPath<ScreenStackScriptTemplate>(ScreenStackGenerateSettings.DefaultDialogTemplatePath);
-            if (defaultTemplate == null)
-            {
-                defaultTemplate = CreateInstance<ScreenStackScriptTemplate>();
-                AssetDatabase.CreateAsset(defaultTemplate, ScreenStackGenerateSettings.DefaultDialogTemplatePath);
-                defaultTemplate.InitializeDefaults("Default Dialog", templateDir);
-                EditorUtility.SetDirty(defaultTemplate);
-            }
-
-            settings.InitializeDefaults(new[] { defaultTemplate });
-            EditorUtility.SetDirty(settings);
-            AssetDatabase.SaveAssets();
-            AssetDatabase.Refresh();
-            return settings;
-        }
-
         static void ShowSettings()
         {
-            var s = LoadSettings();
+            var s = ScreenStackGenerateSettings.Load();
             if (s != null)
             {
                 Selection.activeObject = s;
             }
-        }
-
-        static ScreenStackGenerateSettings LoadSettings()
-        {
-            var guids = AssetDatabase.FindAssets($"t:{nameof(ScreenStackGenerateSettings)}");
-            if (guids.Length == 0)
-            {
-                return null;
-            }
-
-            if (guids.Length > 1)
-            {
-                Debug.LogWarning(
-                    $"[ScreenStackDialogScriptGeneratorWindow] Multiple {nameof(ScreenStackGenerateSettings)} found. Using the first one.");
-            }
-
-            var path = AssetDatabase.GUIDToAssetPath(guids[0]);
-            return (ScreenStackGenerateSettings)AssetDatabase.LoadAssetAtPath(path, typeof(ScreenStackGenerateSettings));
         }
     }
 }

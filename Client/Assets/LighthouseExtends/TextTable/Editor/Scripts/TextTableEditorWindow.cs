@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using LighthouseExtends.TextMeshPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -17,6 +16,7 @@ namespace LighthouseExtends.TextTable.Editor
     /// EditorWindow for editing LHTextMeshPro text keys and TSV translations across Scenes and Prefabs.
     /// Provides LHTextMeshPro View and TextKey View tabs, language addition, Global/Local key management,
     /// and duplicate and missing key checks.
+    /// The components come from ITextKeyComponentProvider. LHTextMeshPro is provided by the TextMeshPro package.
     /// </summary>
     public class TextTableEditorWindow : EditorWindow
     {
@@ -30,6 +30,12 @@ namespace LighthouseExtends.TextTable.Editor
         const float DeleteButtonWidth = 22f;
         const float ActionButtonWidth = 60f;
         const float ScopeColWidth = 64f;
+
+        static readonly ITextKeyComponentProvider[] ComponentProviders =
+            TypeCache.GetTypesDerivedFrom<ITextKeyComponentProvider>()
+                .Where(t => !t.IsAbstract)
+                .Select(t => (ITextKeyComponentProvider)Activator.CreateInstance(t))
+                .ToArray();
 
         readonly List<Rect> colHandleRects = new();
         readonly List<float> langColWidths = new();
@@ -438,6 +444,13 @@ namespace LighthouseExtends.TextTable.Editor
                     EditorGUILayout.HelpBox(
                         $"No TSV files found.\nFix: Check 'Text Table Folder Path' in Settings, or add a language via Add Language.\nPath: {settings?.TextTableFolderPath}",
                         MessageType.Warning);
+                }
+
+                if (activeTab == TableViewTab.LHTextMeshPro && ComponentProviders.Length == 0)
+                {
+                    EditorGUILayout.HelpBox(
+                        "Install the package Lighthouse Extends - TextMeshPro to edit the text keys of LHTextMeshPro here.",
+                        MessageType.Info);
                 }
 
                 DrawTableHeader();
@@ -1110,7 +1123,7 @@ namespace LighthouseExtends.TextTable.Editor
 
             foreach (var entry in sceneEntries.Concat(prefabEntries))
             {
-                List<(LHTextMeshPro comp, string path)> comps;
+                List<(Component comp, string path, ITextKeyComponentProvider provider)> comps;
                 try
                 {
                     comps = FindComponents(entry);
@@ -1130,9 +1143,9 @@ namespace LighthouseExtends.TextTable.Editor
                     }
                 }
 
-                foreach (var (comp, path) in comps)
+                foreach (var (comp, path, provider) in comps)
                 {
-                    var key = ReadTextKey(comp);
+                    var key = provider.GetTextKey(comp);
                     if (string.IsNullOrEmpty(key))
                     {
                         continue;
@@ -1236,7 +1249,7 @@ namespace LighthouseExtends.TextTable.Editor
                 return;
             }
 
-            List<(LHTextMeshPro comp, string path)> componentList;
+            List<(Component comp, string path, ITextKeyComponentProvider provider)> componentList;
             try
             {
                 componentList = FindComponents(selectedEntry);
@@ -1250,9 +1263,9 @@ namespace LighthouseExtends.TextTable.Editor
                 return;
             }
 
-            foreach (var (comp, path) in componentList)
+            foreach (var (comp, path, provider) in componentList)
             {
-                var key = ReadTextKey(comp);
+                var key = provider.GetTextKey(comp);
                 var langData = new Dictionary<string, string>();
                 foreach (var lang in languages)
                 {
@@ -1262,8 +1275,8 @@ namespace LighthouseExtends.TextTable.Editor
                         : string.Empty;
                 }
 
-                var placeholder = ReadPlaceholderText(comp);
-                rows.Add(new ComponentRow(path, key, placeholder, comp, langData));
+                var placeholder = provider.GetPlaceholderText(comp);
+                rows.Add(new ComponentRow(path, key, placeholder, comp, provider, langData));
             }
         }
 
@@ -1423,26 +1436,25 @@ namespace LighthouseExtends.TextTable.Editor
         // Component discovery
         // ─────────────────────────────────────────────────────────────────
 
-        static List<(LHTextMeshPro comp, string path)> FindComponents(AssetEntry entry)
+        static List<(Component comp, string path, ITextKeyComponentProvider provider)> FindComponents(AssetEntry entry)
         {
-            LHTextMeshPro[] comps;
+            GameObject[] roots;
             if (entry.isScene)
             {
                 EditorSceneManager.OpenScene(entry.assetPath, OpenSceneMode.Single);
-                comps = SceneManager.GetActiveScene()
-                    .GetRootGameObjects()
-                    .SelectMany(go => go.GetComponentsInChildren<LHTextMeshPro>(true))
-                    .ToArray();
+                roots = SceneManager.GetActiveScene().GetRootGameObjects();
             }
             else
             {
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(entry.assetPath);
-                comps = prefab != null
-                    ? prefab.GetComponentsInChildren<LHTextMeshPro>(true)
-                    : Array.Empty<LHTextMeshPro>();
+                roots = prefab != null ? new[] { prefab } : Array.Empty<GameObject>();
             }
 
-            return comps.Select(c => (c, GetHierarchyPath(c.gameObject))).ToList();
+            return ComponentProviders
+                .SelectMany(provider => roots
+                    .SelectMany(provider.FindComponents)
+                    .Select(c => (c, GetHierarchyPath(c.gameObject), provider)))
+                .ToList();
         }
 
         // ─────────────────────────────────────────────────────────────────
@@ -1465,9 +1477,7 @@ namespace LighthouseExtends.TextTable.Editor
                         continue;
                     }
 
-                    var so = new SerializedObject(row.component);
-                    so.FindProperty("textKey").stringValue = row.textKey;
-                    so.ApplyModifiedProperties();
+                    row.provider.SetTextKey(row.component, row.textKey);
                 }
 
                 if (selectedEntry.isScene)
@@ -1683,18 +1693,6 @@ namespace LighthouseExtends.TextTable.Editor
             }
 
             return null;
-        }
-
-        static string ReadTextKey(LHTextMeshPro comp)
-        {
-            var so = new SerializedObject(comp);
-            return so.FindProperty("textKey")?.stringValue ?? string.Empty;
-        }
-
-        static string ReadPlaceholderText(LHTextMeshPro comp)
-        {
-            var so = new SerializedObject(comp);
-            return so.FindProperty("m_text")?.stringValue ?? string.Empty;
         }
 
         static string GetHierarchyPath(GameObject go)

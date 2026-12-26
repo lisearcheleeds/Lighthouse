@@ -346,6 +346,7 @@ Runs automatically on `EditorBuildSettings.sceneListChanged`. Can also be trigge
 - **Menu:** `Lighthouse > Generate > Auto > Generate "MainSceneId" manually`
 - **Menu:** `Lighthouse > Generate > Auto > Generate "ModuleSceneId" manually`
 - **How it works:** Scans Build Settings scene paths for entries containing `MainScene` or `ModuleScene` and generates the corresponding SceneId class.
+- **Before setup:** writes nothing and logs one warning until `Generated File Directory` is set in `GenerateSettings`.
 
 ### SceneScriptGenerator
 **File:** `Lighthouse/Editor/Scripts/ScriptGenerator/SceneScriptGenerator.cs`  
