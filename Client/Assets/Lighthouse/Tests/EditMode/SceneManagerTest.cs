@@ -772,6 +772,37 @@ namespace Lighthouse.Tests.EditMode
 
         // ---- stubs ----
 
+        [UnityTest]
+        public IEnumerator TransitionScene_SceneWithoutAGroup_ThrowsWithTheCause() => UniTask.ToCoroutine(async () =>
+        {
+            var groups = new Dictionary<MainSceneId, SceneGroup>
+            {
+                { IdA, null },
+                { IdB, GroupA }
+            };
+
+            foreach (var id in groups.Keys)
+            {
+                var controller = new StubSceneTransitionController();
+                ISceneManager manager = new SceneManager(controller, new StubMainSceneManager(), new StubModuleSceneManager(), new StubSceneGroupProvider(groups));
+
+                InvalidOperationException exception = null;
+                try
+                {
+                    await manager.TransitionScene(new TestTransitionData(id));
+                }
+                catch (InvalidOperationException e)
+                {
+                    exception = e;
+                }
+
+                Assert.IsNotNull(exception, $"{id}");
+                StringAssert.Contains($"'{id}' is not in a SceneGroup", exception.Message);
+                Assert.AreEqual(0, controller.CallCount);
+                Assert.IsFalse(manager.IsTransition);
+            }
+        });
+
         class StubSceneTransitionController : ISceneTransitionController
         {
             public int CallCount { get; private set; }

@@ -6,7 +6,6 @@ using Cysharp.Threading.Tasks;
 using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace Lighthouse.Scene
 {
@@ -77,12 +76,12 @@ namespace Lighthouse.Scene
                 return;
             }
 
-            using (enqueueParentLifetimeScope.Invoke())
+            using (SceneLoadGuard.EnqueueParentLifetimeScope(enqueueParentLifetimeScope, nameof(ModuleSceneManager)))
             {
                 // The scene loading progress is not linear, and the loading itself is completed in 0.9f.
                 // Call OnLoad before the scene's Active state to initialize the display.
                 var loadOperations = context.SceneTransitionDiff.LoadSceneModuleIds
-                    .Select(sceneId => (sceneId: sceneId, ops: UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(sceneId.Name, LoadSceneMode.Additive)))
+                    .Select(sceneId => (sceneId: sceneId, ops: SceneLoadGuard.LoadSceneAsync(sceneId.Name, nameof(ModuleSceneManager))))
                     .ToArray();
 
                 await UniTask.WhenAll(loadOperations.Select(x => UniTask.WaitUntil(() => x.ops.progress >= 0.9f)));
@@ -101,14 +100,18 @@ namespace Lighthouse.Scene
                                 return s.IsValid() && s.isLoaded;
                             });
 
-                            var scene = FindSceneBase(x.sceneId);
+                            var scene = SceneLoadGuard.FindSceneBase<ModuleSceneBase>(x.sceneId.Name, nameof(ModuleSceneManager));
                             await scene.OnLoad();
                             await x.ops;
-                            return scene;
+                            return (x.sceneId, scene);
                         }))
                     .ContinueWith(scenes =>
                     {
-                        loadedSceneModules.AddRange(scenes);
+                        foreach (var (sceneId, scene) in scenes)
+                        {
+                            SceneLoadGuard.ThrowIfDifferentId(sceneId, scene.ModuleSceneId, scene, nameof(ModuleSceneManager));
+                            loadedSceneModules.Add(scene);
+                        }
                     });
             }
         }
@@ -182,23 +185,6 @@ namespace Lighthouse.Scene
         {
             loadedSceneModules.Clear();
             return UniTask.CompletedTask;
-        }
-
-        ModuleSceneBase FindSceneBase(ModuleSceneId moduleSceneId)
-        {
-            try
-            {
-                return UnityEngine.SceneManagement.SceneManager
-                    .GetSceneByName(moduleSceneId.Name)
-                    .GetRootGameObjects()
-                    .Select(x => x.GetComponent<ModuleSceneBase>())
-                    .First(x => x != null);
-            }
-            catch (InvalidOperationException)
-            {
-                LHLogger.LogError($"[ModuleSceneManager] SceneModule NotFound {moduleSceneId}");
-                throw;
-            }
         }
     }
 }
