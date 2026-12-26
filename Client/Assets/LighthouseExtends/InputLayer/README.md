@@ -1,6 +1,6 @@
 # Lighthouse Extends — InputLayer
 
-Stack-based input dispatch over `InputActionAsset`. Events are dispatched from the top layer downward and stop when consumed (`return true`) or blocked (`BlocksAllInput = true`). An `ActionMap` is disabled on pop only when no remaining layers reference it.
+Stack-based input dispatch over `InputActionAsset`. Events are dispatched from the top layer downward and stop when consumed (`return true`) or blocked (`BlocksAllInput = true`). The `canceled` of an action always reaches the layers that received its `started` or `performed`. An `ActionMap` is disabled on pop only when no remaining layers reference it.
 
 **Version:** 1.1.0 · **Unity:** 6000.0+
 

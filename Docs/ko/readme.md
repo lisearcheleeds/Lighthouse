@@ -793,6 +793,8 @@ public class HomeInputLayer : IInputLayer
 | `return false` | 이벤트 통과. 하위 레이어에 전달됨 |
 | `BlocksAllInput = true` | 반환값에 관계없이 하위 레이어로의 전파를 모두 차단 |
 
+`canceled`만은 예외입니다. 액션의 `started` 또는 `performed`를 받은 레이어에는, 스택에 남아 있는 동안 상위 레이어가 이벤트를 소비하거나 차단하더라도 그 액션의 `canceled`가 반드시 전달됩니다. 놓을 때 무언가를 시작하는 레이어는, 상위 레이어가 모든 입력을 차단하는 동안에도 호출된다는 점을 전제로 작성하세요.
+
 같은 `ActionMap`을 참조하는 레이어가 남아 있으면 팝 시 `ActionMap`은 비활성화되지 않습니다.
 
 ---

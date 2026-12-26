@@ -793,6 +793,8 @@ public class HomeInputLayer : IInputLayer
 | `return false` | Passes the event through to lower layers |
 | `BlocksAllInput = true` | Blocks all propagation to lower layers regardless of return value |
 
+`canceled` is the exception: a layer that received the `started` or `performed` of an action always receives its `canceled` while it stays in the stack, even if an upper layer consumed the event or blocks all input. A layer that starts something on release has to expect this call while an upper layer blocks all input.
+
 When popping a layer, the `ActionMap` is not disabled if other remaining layers still reference it.
 
 ---

@@ -793,6 +793,8 @@ public class HomeInputLayer : IInputLayer
 | `return false` | 透传事件，传递到下层 |
 | `BlocksAllInput = true` | 无论返回值如何，阻断所有向下层的传播 |
 
+只有 `canceled` 例外：收到过某个 Action 的 `started` 或 `performed` 的层，只要仍在栈中，即使上层消费了事件或阻断了所有输入，也一定会收到该 Action 的 `canceled`。在松开时开始某个处理的层，需要考虑到上层阻断所有输入期间也会被调用。
+
 若存在其他仍引用同一 `ActionMap` の层，弹出时不会禁用该 `ActionMap`。
 
 ---
