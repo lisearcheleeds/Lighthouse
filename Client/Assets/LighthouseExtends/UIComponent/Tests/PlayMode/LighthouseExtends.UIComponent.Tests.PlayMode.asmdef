@@ -4,6 +4,7 @@
     "references": [
         "LighthouseExtends.UIComponent.Runtime",
         "VContainer",
+        "UnityEngine.UI",
         "UnityEngine.TestRunner"
     ],
     "includePlatforms": [],
