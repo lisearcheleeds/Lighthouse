@@ -166,7 +166,7 @@ Lifecycle hooks available in all scene base classes.
 
 | Method | Timing | Notes |
 |---|---|---|
-| `OnSetup()` | First entry only | One-time initialization, independent of DI |
+| `OnSetup()` | First entry only | One-time initialization. Injected objects can be used here |
 | `OnLoad()` | When the scene group is loaded | Calls `gameObject.SetActive(false)` by default |
 | `OnEnter(context, ct)` | On every entry | Called every time. Receive TransitionData here |
 | `InAnimation(context)` | When playing the in-animation | `OnBeginInAnimation` / `OnCompleteInAnimation` also available |
@@ -174,7 +174,7 @@ Lifecycle hooks available in all scene base classes.
 | `OnLeave(context, ct)` | On leave | |
 | `OnUnload()` | When the scene group is unloaded | |
 | `OnSceneTransitionFinished(diff)` | After the transition fully completes | |
-| `ResetInAnimation(context)` | Reset to the initial state of InAnimation | Used during Cross transitions |
+| `ResetInAnimation(context)` | After the load phase and after `OnEnter` | Sets the initial state of InAnimation. Called in every transition |
 
 From `context` (`ISceneTransitionContext`) you can access `TransitionData`, `SceneTransitionDiff`, `TransitionDirectionType`, `TransitionType`, `CurrentHistoryEntryId`, `NextHistoryEntryId`, and more.
 

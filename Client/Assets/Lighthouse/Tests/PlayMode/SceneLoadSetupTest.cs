@@ -45,8 +45,8 @@ namespace Lighthouse.Tests.PlayMode
         [UnityTest]
         public IEnumerator Load_ScenesWithMatchingIds_Succeeds() => UniTask.ToCoroutine(async () =>
         {
-            sceneApi.Register(MainId.Name, typeof(MainScene));
-            sceneApi.Register(ModuleId.Name, typeof(ModuleScene));
+            sceneApi.Register(MainId.Name, root => root.AddComponent<MainScene>());
+            sceneApi.Register(ModuleId.Name, root => root.AddComponent<ModuleScene>());
 
             Assert.IsNull(await LoadMainScene());
             Assert.IsNull(await LoadModuleScene());
@@ -71,7 +71,7 @@ namespace Lighthouse.Tests.PlayMode
         [UnityTest]
         public IEnumerator Load_MainSceneWithoutSceneBase_Throws() => UniTask.ToCoroutine(async () =>
         {
-            sceneApi.Register(MainId.Name, null);
+            sceneApi.Register(MainId.Name, _ => { });
 
             AssertSetupError(await LoadMainScene(), nameof(MainSceneManager), MainId.Name, nameof(MainSceneBase));
         });
@@ -79,7 +79,7 @@ namespace Lighthouse.Tests.PlayMode
         [UnityTest]
         public IEnumerator Load_ModuleSceneWithoutSceneBase_Throws() => UniTask.ToCoroutine(async () =>
         {
-            sceneApi.Register(ModuleId.Name, null);
+            sceneApi.Register(ModuleId.Name, _ => { });
 
             AssertSetupError(await LoadModuleScene(), nameof(ModuleSceneManager), ModuleId.Name, nameof(ModuleSceneBase));
         });
@@ -87,7 +87,7 @@ namespace Lighthouse.Tests.PlayMode
         [UnityTest]
         public IEnumerator Load_MainSceneThatReturnsAnotherId_Throws() => UniTask.ToCoroutine(async () =>
         {
-            sceneApi.Register(MainId.Name, typeof(MainSceneWithAnotherId));
+            sceneApi.Register(MainId.Name, root => root.AddComponent<MainSceneWithAnotherId>());
 
             AssertSetupError(await LoadMainScene(), nameof(MainSceneManager), MainId.ToString(), nameof(MainSceneWithAnotherId), "Another(3)");
         });
@@ -95,7 +95,7 @@ namespace Lighthouse.Tests.PlayMode
         [UnityTest]
         public IEnumerator Load_ModuleSceneThatReturnsAnotherId_Throws() => UniTask.ToCoroutine(async () =>
         {
-            sceneApi.Register(ModuleId.Name, typeof(ModuleSceneWithAnotherId));
+            sceneApi.Register(ModuleId.Name, root => root.AddComponent<ModuleSceneWithAnotherId>());
 
             AssertSetupError(await LoadModuleScene(), nameof(ModuleSceneManager), ModuleId.ToString(), nameof(ModuleSceneWithAnotherId), "Another(3)");
         });

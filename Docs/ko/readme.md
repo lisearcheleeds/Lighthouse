@@ -166,7 +166,7 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 
 | 메서드 | 타이밍 | 비고 |
 |---|---|---|
-| `OnSetup()` | 최초 진입 시만 | DI 비의존의 한 번만 실행되는 초기화 |
+| `OnSetup()` | 최초 진입 시만 | 한 번만 실행되는 초기화. 주입된 객체를 사용할 수 있음 |
 | `OnLoad()` | 씬 그룹 로드 시 | 기본적으로 `gameObject.SetActive(false)` 호출 |
 | `OnEnter(context, ct)` | 진입 시 | 매번 호출됨. TransitionData는 여기서 수신 |
 | `InAnimation(context)` | 진입 애니메이션 재생 시 | `OnBeginInAnimation` / `OnCompleteInAnimation`도 있음 |
@@ -174,7 +174,7 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 | `OnLeave(context, ct)` | 이탈 시 | |
 | `OnUnload()` | 씬 그룹 언로드 시 | |
 | `OnSceneTransitionFinished(diff)` | 전환이 완전히 완료된 후 | |
-| `ResetInAnimation(context)` | InAnimation의 초기 상태로 리셋 | Cross 전환 시 사용 |
+| `ResetInAnimation(context)` | 로드 페이즈 후와 `OnEnter` 후 | InAnimation의 초기 상태로 설정. 모든 전환에서 호출됨 |
 
 `context` (`ISceneTransitionContext`)에서는 `TransitionData`·`SceneTransitionDiff`·`TransitionDirectionType`·`TransitionType`·`CurrentHistoryEntryId`·`NextHistoryEntryId` 등을 참조할 수 있습니다.
 

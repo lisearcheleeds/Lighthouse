@@ -166,7 +166,7 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 
 | メソッド | タイミング | 備考 |
 |---|---|---|
-| `OnSetup()` | 初回入場時のみ | DI 非依存の一度きりの初期化 |
+| `OnSetup()` | 初回入場時のみ | 一度きりの初期化。注入されたオブジェクトを使える |
 | `OnLoad()` | シーングループのロード時 | デフォルトで `gameObject.SetActive(false)` |
 | `OnEnter(context, ct)` | 入場時 | 毎回呼ばれる。TransitionData はここで受け取る |
 | `InAnimation(context)` | 入場アニメーション再生時 | `OnBeginInAnimation` / `OnCompleteInAnimation` もあり |
@@ -174,7 +174,7 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 | `OnLeave(context, ct)` | 離脱時 | |
 | `OnUnload()` | シーングループのアンロード時 | |
 | `OnSceneTransitionFinished(diff)` | 遷移が完全に完了した後 | |
-| `ResetInAnimation(context)` | InAnimation の初期状態にリセット | Cross 遷移時に使用 |
+| `ResetInAnimation(context)` | ロードのフェーズの後と `OnEnter` の後 | InAnimation の初期状態にする。どの遷移でも呼ばれる |
 
 `context` (`ISceneTransitionContext`) からは `TransitionData`・`SceneTransitionDiff`・`TransitionDirectionType`・`TransitionType`・`CurrentHistoryEntryId`・`NextHistoryEntryId` などが参照できます。
 

@@ -166,7 +166,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 
 | 方法 | 时机 | 备注 |
 |---|---|---|
-| `OnSetup()` | 仅首次进入时 | 与 DI 无关的一次性初始化 |
+| `OnSetup()` | 仅首次进入时 | 一次性初始化。可以使用已注入的对象 |
 | `OnLoad()` | 场景组加载时 | 默认调用 `gameObject.SetActive(false)` |
 | `OnEnter(context, ct)` | 进入时 | 每次都会调用。在此处接收 TransitionData |
 | `InAnimation(context)` | 进入动画播放时 | 还有 `OnBeginInAnimation` / `OnCompleteInAnimation` |
@@ -174,7 +174,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 | `OnLeave(context, ct)` | 离开时 | |
 | `OnUnload()` | 场景组卸载时 | |
 | `OnSceneTransitionFinished(diff)` | 过渡完全完成后 | |
-| `ResetInAnimation(context)` | 重置为 InAnimation 的初始状态 | Cross 过渡时使用 |
+| `ResetInAnimation(context)` | 加载阶段之后以及 `OnEnter` 之后 | 设置 InAnimation 的初始状态。每次过渡都会调用 |
 
 从 `context`（`ISceneTransitionContext`）可以访问 `TransitionData`、`SceneTransitionDiff`、`TransitionDirectionType`、`TransitionType`、`CurrentHistoryEntryId`、`NextHistoryEntryId` 等。
 
