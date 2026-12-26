@@ -748,17 +748,29 @@ public class MyTextTableLoader : ITextTableLoader
 在编辑器中新增键时使用的辅助方法。
 
 ```csharp
-// 仅限编辑器：编写此代码并运行 Lighthouse 扩展功能后，
-// TSV 中会追加条目，此代码本身也会被改写为 new TextData("HomeTitle")
-var data = TextData.CreateTextData("Home", "HomeTitle", "欢迎");
+// 仅限编辑器：键由 category 和 textKey 拼接而成，这里是 "HomeTitle"
+var data = TextData.CreateTextData("Home", "Title", "欢迎");
 ```
+
+执行 **Lighthouse > TextTable > Generate TextTable raw from scripts** 后，文本会追加到该 category 的表（`Home.en.tsv` 以及其他语言的文件），代码会被改写为 `new TextData("HomeTitle")`。
+
+- category、textKey 和 text 必须各是一个字符串字面量。传入 `"价格: " + price` 之类表达式的调用不会被改写，其位置会显示在 Console 中。运行时才确定的值，请在文本中写成 `{price}`，并通过第四个参数传入。
+- 如果该键已有相同的文本（在任何表中，只要有一种语言即可），表和翻译保持不变，只在还没有文本的语言中追加。如果只有其他文本，调用不会被改写。
+- 脚本在 TSV 文件保存之后才会被改写。没有任何语言时无法执行，因此请先在编辑器窗口中用 **Add Language** 添加语言。
 
 ### 编辑器窗口
 
 从 **Lighthouse > TextTable > Open Editor** 打开窗口后，可以：
 
 - 跨场景和 Prefab 浏览并编辑所有键与翻译文本
-- 还提供重复键与未翻译键检测的子窗口
+- 用 **Check Duplicates** 找出存在于多个表中的键
+- 用 **Check Missing** 按语言找出没有文本的键（已打开的场景保持不变）
+
+每个表在每种语言中各有一个 TSV 文件，例如 `Global.en.tsv` 和 `Global.ja.tsv`。除了 `Global` 之外，每个场景、Prefab 和 category 都有自己的表。游戏只使用 `ITextTableLoader` 读取的表，因此新增的表也要添加到那里。**Add Language** 会为所有表创建新语言的文件。
+
+编辑的内容在按下 **Save** 之前不会写入。离开未保存的更改之前会弹出确认，Unity 重新加载脚本时更改也会保留。如果其他人在此期间修改了文件中的文本，替换之前也会弹出确认。只要有无法读取的 TSV 文件（例如正被其他应用程序使用，或者编码不是 UTF-8），就不会保存任何内容。
+
+> **说明：** 留空的文本不会写入 TSV 文件。游戏中会改为显示键，因此可以发现缺少的翻译。
 
 ---
 

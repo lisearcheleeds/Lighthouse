@@ -283,8 +283,8 @@ Inspector で任意の `LHTextMeshPro` コンポーネントに **Text Key** を
 コードからキーを登録する場合：
 
 ```csharp
-// エディター専用: TSV エントリを生成し new TextData("key") に書き換えます
-var data = TextData.CreateTextData("Home", "HomeTitle", "ようこそ");
+// エディター専用: TSV エントリを生成し new TextData("HomeTitle") に書き換えます
+var data = TextData.CreateTextData("Home", "Title", "ようこそ");
 lhText.SetTextData(data);
 ```
 

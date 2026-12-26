@@ -282,8 +282,8 @@ Inspector에서 임의의 `LHTextMeshPro` 컴포넌트에 **Text Key**를 지정
 코드에서 키를 등록하는 경우:
 
 ```csharp
-// 에디터 전용: TSV 항목을 생성하고 new TextData("key")로 재작성합니다
-var data = TextData.CreateTextData("Home", "HomeTitle", "환영합니다");
+// 에디터 전용: TSV 항목을 생성하고 new TextData("HomeTitle")로 재작성합니다
+var data = TextData.CreateTextData("Home", "Title", "환영합니다");
 lhText.SetTextData(data);
 ```
 

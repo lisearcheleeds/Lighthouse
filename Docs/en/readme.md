@@ -748,17 +748,29 @@ public class MyTextTableLoader : ITextTableLoader
 A helper method for adding new keys while implementing in the editor.
 
 ```csharp
-// Editor only: after writing this code and running the Lighthouse extension,
-// an entry is appended to the TSV and this code is rewritten to new TextData("HomeTitle")
-var data = TextData.CreateTextData("Home", "HomeTitle", "Welcome");
+// Editor only: the key is the category followed by the textKey, here "HomeTitle"
+var data = TextData.CreateTextData("Home", "Title", "Welcome");
 ```
+
+**Lighthouse > TextTable > Generate TextTable raw from scripts** adds the text to the table of the category (`Home.en.tsv` and the files of the other languages) and rewrites the code to `new TextData("HomeTitle")`.
+
+- The category, the textKey and the text must be one string literal each. A call with any other expression, such as `"Price: " + price`, stays as it is, and the Console shows where it is. For a value that is known at runtime, write `{price}` in the text and pass the value as the fourth argument.
+- A key that already has this text, in any table and in at least one language, keeps its table and its translations. The text is only added in languages where the key has none. If the key only has other texts, the call stays as it is.
+- The scripts are changed after the TSV files are saved. This needs at least one language: add it with **Add Language** in the editor window first.
 
 ### Editor Window
 
 Open the window from **Lighthouse > TextTable > Open Editor** to:
 
 - View and edit all keys and translation texts across scenes and Prefabs
-- Detect duplicate keys and missing translations with dedicated sub-windows
+- Find keys that are in more than one table with **Check Duplicates**
+- Find keys whose text is missing in one or more languages with **Check Missing** (the open scene stays as it is)
+
+A table has one TSV file for each language, for example `Global.en.tsv` and `Global.ja.tsv`. It is either `Global`, or belongs to one scene, Prefab or category. The game only knows the tables that your `ITextTableLoader` reads, so add every new table there. **Add Language** creates a file of the new language for every table.
+
+Your edits are not written before you press **Save**. The window asks before it leaves unsaved changes, and keeps them when Unity reloads the scripts. It also asks before it replaces a text that somebody else has changed in the file in the meantime. While a TSV file cannot be read, for example because another application uses it or because it is not encoded as UTF-8, the window does not save anything.
+
+> **Note:** A text that you leave empty is not written to the TSV file. The game shows the key instead, so you notice the missing translation.
 
 ---
 

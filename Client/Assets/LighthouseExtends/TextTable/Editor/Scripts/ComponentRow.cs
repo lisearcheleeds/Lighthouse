@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -7,6 +8,7 @@ namespace LighthouseExtends.TextTable.Editor
     /// Represents one row in the TextTableEditorWindow table, corresponding to a single component with a text key.
     /// Holds the hierarchy path, text key, per-language text data, and tracks unsaved key changes via IsTextKeyDirty.
     /// </summary>
+    [Obsolete("The TextTable window does not use this class any more. It will be removed in 2.0.0.")]
     public class ComponentRow
     {
         public readonly Component component;

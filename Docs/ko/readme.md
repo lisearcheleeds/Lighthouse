@@ -748,17 +748,29 @@ public class MyTextTableLoader : ITextTableLoader
 에디터에서 키를 새로 추가하면서 구현할 때의 보조 메서드입니다.
 
 ```csharp
-// 에디터 전용: 이 코드를 작성하고 Lighthouse 확장 기능을 실행하면
-// TSV에 항목이 추가되고 이 코드 자체가 new TextData("HomeTitle")로 재작성됨
-var data = TextData.CreateTextData("Home", "HomeTitle", "환영합니다");
+// 에디터 전용: 키는 category와 textKey를 이어 붙인 것. 여기서는 "HomeTitle"
+var data = TextData.CreateTextData("Home", "Title", "환영합니다");
 ```
+
+**Lighthouse > TextTable > Generate TextTable raw from scripts** 를 실행하면 category의 테이블(`Home.en.tsv`와 다른 언어의 파일)에 텍스트가 추가되고, 코드는 `new TextData("HomeTitle")`로 재작성됩니다.
+
+- category, textKey, text는 각각 하나의 문자열 리터럴로 작성하세요. `"가격: " + price` 같은 식을 전달한 호출은 재작성되지 않고, 그 위치가 Console에 표시됩니다. 실행 시에 정해지는 값은 텍스트에 `{price}`라고 쓰고 네 번째 인수로 전달합니다.
+- 키에 이미 같은 텍스트가 있으면(어느 테이블이든, 한 언어에만 있어도) 테이블과 번역은 그대로이고, 아직 텍스트가 없는 언어에만 추가됩니다. 다른 텍스트만 있으면 호출은 재작성되지 않습니다.
+- 스크립트는 TSV 파일을 저장한 후에 재작성됩니다. 언어가 하나도 없으면 실행할 수 없으므로, 먼저 에디터 윈도우의 **Add Language** 로 추가하세요.
 
 ### 에디터 윈도우
 
 **Lighthouse > TextTable > Open Editor** 에서 윈도우를 열면:
 
 - 씬이나 Prefab을 넘어서 모든 키와 번역 텍스트를 일람·편집 가능
-- 중복 키나 미번역 키 검출 윈도우도 제공
+- **Check Duplicates** 로 여러 테이블에 있는 키를 검출
+- **Check Missing** 으로 텍스트가 없는 키를 언어별로 검출 (열려 있는 씬은 그대로 유지)
+
+테이블은 `Global.en.tsv`와 `Global.ja.tsv`처럼 언어마다 하나의 TSV 파일을 가집니다. `Global` 외에 씬, Prefab, category마다 테이블이 있습니다. 게임은 `ITextTableLoader`가 읽는 테이블만 사용하므로, 새 테이블은 거기에도 추가하세요. **Add Language** 는 모든 테이블에 새 언어의 파일을 만듭니다.
+
+편집한 내용은 **Save** 를 누르기 전에는 기록되지 않습니다. 저장하지 않은 변경 사항에서 벗어나기 전에 확인 창이 표시되고, Unity가 스크립트를 다시 로드해도 변경 사항은 유지됩니다. 그 사이에 다른 사람이 파일에서 변경한 텍스트를 바꾸기 전에도 확인 창이 표시됩니다. 읽을 수 없는 TSV 파일(다른 애플리케이션이 사용 중이거나 UTF-8이 아닌 경우 등)이 있는 동안에는 아무것도 저장되지 않습니다.
+
+> **참고:** 비워 둔 텍스트는 TSV 파일에 기록되지 않습니다. 게임에는 대신 키가 표시되므로 번역이 빠졌다는 것을 알 수 있습니다.
 
 ---
 

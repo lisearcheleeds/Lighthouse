@@ -1,32 +1,39 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
 namespace LighthouseExtends.TextTable.Editor
 {
     /// <summary>
-    /// EditorWindow that lists the components whose TextKey has no matching entry in any TSV.
+    /// EditorWindow that lists the text keys without a text, and the languages in which the text is missing.
     /// Opened by the Check Missing button in TextTableEditorWindow.
     /// </summary>
     public class MissingKeysWindow : EditorWindow
     {
-        List<(string scope, string hierarchyPath, string textKey)> missingRefs;
+        [SerializeField] List<MissingText> missingTexts = new();
         Vector2 scroll;
 
         void OnGUI()
         {
-            EditorGUILayout.LabelField($"{missingRefs.Count} missing TextKey reference(s) found:", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField($"{missingTexts.Count} text key(s) without a text found:", EditorStyles.boldLabel);
             EditorGUILayout.Space(4);
 
             scroll = EditorGUILayout.BeginScrollView(scroll);
 
-            foreach (var (scope, path, key) in missingRefs)
+            foreach (var missing in missingTexts)
             {
                 using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                 {
-                    EditorGUILayout.LabelField($"Scope: {scope}", EditorStyles.boldLabel);
-                    EditorGUILayout.LabelField($"Path:  {path}", EditorStyles.miniLabel);
-                    EditorGUILayout.LabelField($"Key:   {key}", EditorStyles.miniLabel);
+                    EditorGUILayout.LabelField($"Scope: {missing.scope}", EditorStyles.boldLabel);
+                    EditorGUILayout.LabelField($"Path:  {(string.IsNullOrEmpty(missing.hierarchyPath) ? "(not used by a component)" : missing.hierarchyPath)}", EditorStyles.miniLabel);
+                    EditorGUILayout.LabelField($"Key:   {missing.textKey}", EditorStyles.miniLabel);
+                    EditorGUILayout.LabelField($"No text in: {(string.IsNullOrEmpty(missing.languages) ? "any language" : missing.languages)}", EditorStyles.miniLabel);
+
+                    if (!string.IsNullOrEmpty(missing.otherScopes))
+                    {
+                        EditorGUILayout.LabelField($"Has a text in another scope: {missing.otherScopes}", EditorStyles.miniLabel);
+                    }
                 }
 
                 EditorGUILayout.Space(2);
@@ -37,8 +44,13 @@ namespace LighthouseExtends.TextTable.Editor
 
         public static void Show(List<(string, string, string)> missingRefs)
         {
-            var window = GetWindow<MissingKeysWindow>(true, "Missing TextKey References", true);
-            window.missingRefs = missingRefs;
+            Show(missingRefs.Select(m => new MissingText { scope = m.Item1, hierarchyPath = m.Item2, textKey = m.Item3 }).ToList());
+        }
+
+        internal static void Show(List<MissingText> missingTexts)
+        {
+            var window = GetWindow<MissingKeysWindow>(true, "Missing Texts", true);
+            window.missingTexts = missingTexts;
             window.minSize = new Vector2(520, 300);
         }
     }

@@ -282,8 +282,8 @@ The text and font update automatically when the language changes at runtime.
 To register a new key from code:
 
 ```csharp
-// Editor-only: generates a TSV entry and rewrites to new TextData("key")
-var data = TextData.CreateTextData("Home", "HomeTitle", "Welcome");
+// Editor-only: generates a TSV entry and rewrites to new TextData("HomeTitle")
+var data = TextData.CreateTextData("Home", "Title", "Welcome");
 lhText.SetTextData(data);
 ```
 

@@ -3,6 +3,7 @@
     "rootNamespace": "",
     "references": [
         "LighthouseExtends.TextTable.Runtime",
+        "LighthouseExtends.TextTable.Editor",
         "LighthouseExtends.Language.Runtime",
         "UniTask",
         "UnityEngine.TestRunner",
