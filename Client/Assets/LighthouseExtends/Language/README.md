@@ -21,9 +21,11 @@ Reactive language switching service for Lighthouse. Registered handlers run in p
 ### Register with VContainer
 
 ```csharp
-builder.RegisterComponentInHierarchy<SupportedLanguageSettings>();
-builder.Register<SupportedLanguageService>(Lifetime.Singleton).As<ISupportedLanguageService>();
-builder.Register<LanguageService>(Lifetime.Singleton).As<ILanguageService>();
+[SerializeField] SupportedLanguageSettings supportedLanguageSettings; // in your LifetimeScope
+
+builder.RegisterInstance(supportedLanguageSettings);
+builder.Register<SupportedLanguageService>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LanguageService>(Lifetime.Singleton).AsImplementedInterfaces();
 ```
 
 ### Usage

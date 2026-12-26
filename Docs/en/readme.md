@@ -3,6 +3,7 @@
 ## Table of Contents
 
 - [Scene System](#scene-system)
+  - [Registration](#registration)
   - [SceneGroup](#scenegroup)
   - [TransitionDataBase](#transitiondatabase)
   - [Scene Base Classes](#scene-base-classes)
@@ -12,9 +13,11 @@
   - [Scene Interception](#scene-interception)
   - [Back Navigation](#back-navigation)
   - [Current Main Scene](#current-main-scene)
+  - [Cancelled Transitions](#cancelled-transitions)
   - [Launch and Reboot](#launch-and-reboot)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode Start Scene (Editor only)](#play-mode-start-scene-editor-only)
+  - [Play Mode Compile Guard (Editor only)](#play-mode-compile-guard-editor-only)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [IScreenStackData](#iscreenstackdata)
@@ -40,6 +43,34 @@
 
 The scene system is the core of the framework. It manages scenes in a stack and executes transitions through an asynchronous phase pipeline.
 
+### Registration
+
+Register all of these in the scope that is the parent of your scenes. When one is missing, VContainer reports it as an exception at startup.
+
+```csharp
+// From Lighthouse
+builder.Register<SceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<SceneTransitionController>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<DefaultSceneTransitionContextFactory>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<DefaultSceneTransitionSequenceProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<MainSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<ModuleSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<SceneCameraManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// From your product: ISceneGroupProvider and IApplicationLaunchProcess
+builder.Register<SceneGroupProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// ICanvasSceneObject (the UI camera) and IInputBlocker. These two are LHCanvasSceneObject and LHInputBlocker of the UIComponent package
+builder.RegisterComponentInNewPrefab(canvasSceneObjectPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();
+builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();
+```
+
+The [setup guide](./setup.md) creates these classes and Prefabs.
+
+---
+
 ### SceneGroup
 
 A `SceneGroup` represents a collection of scenes that are loaded and unloaded together. It consists of one or more **main scenes** paired with their corresponding **module scenes**.
@@ -48,9 +79,9 @@ A `SceneGroup` represents a collection of scenes that are loaded and unloaded to
 // Example: defining a SceneGroup (implement ISceneGroupProvider and register with DI)
 new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 {
-    { SceneIds.Home,     new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Setting,  new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Detail,   new[] { SceneIds.Header } },
+    { YourProductMainSceneId.Home,    new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Setting, new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Detail,  new[] { YourProductModuleSceneId.Header } },
 });
 ```
 
@@ -65,7 +96,7 @@ The base class for data classes that specify the transition destination. Create 
 ```csharp
 public class HomeTransitionData : TransitionDataBase
 {
-    public override MainSceneId MainSceneId => SceneIds.Home;
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
 
     // Set CanTransition = false so that neither a transition nor Back goes to this data (it is skipped, not an error)
     // Set CanBackTransition = false to exclude from the back navigation stack
@@ -100,6 +131,9 @@ The base MonoBehaviour class for main scenes.
 ```csharp
 public class HomeScene : MainSceneBase<HomeTransitionData>
 {
+    // Has to be the id of the scene that this component is in
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
+
     protected override async UniTask OnEnter(
         HomeTransitionData data, ISceneTransitionContext context, CancellationToken ct)
     {
@@ -107,7 +141,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
     }
 
     // Override to save state before leaving
-    // Throw LHSceneInterceptException here to redirect to another scene
+    // The transition cannot be redirected here, only in TransitionDataBase.LoadSceneState
     public override UniTask SaveSceneState(CancellationToken ct) => UniTask.CompletedTask;
 }
 ```
@@ -173,10 +207,10 @@ OutAnimationPhase           → runs OutAnimation on the current scene in parall
 LeaveScenePhase             → calls OnLeave on the current scene
 LoadSceneGroupPhase         → additively loads the next scene group
 UnloadSceneGroupPhase       → unloads unnecessary scene groups
-EnterScenePhase             → calls OnEnter on the next scene
+EnterScenePhase             → calls OnEnter on the next scene and rebuilds the camera stack
 InAnimationPhase            → runs InAnimation on the next scene in parallel
 FinishTransitionPhase       → notifies OnSceneTransitionFinished
-CleanupPhase                → rebuilds the camera stack
+CleanupPhase                → unloads unused assets and collects garbage
 ```
 
 **Cross Sequence (default)**
@@ -299,11 +333,25 @@ See [Setup Guide Step 5](./setup/step5.md) for details.
 
 Automatically rebuilds the URP camera stack on every transition.
 
-- Cameras collected from each scene's `GetSceneCameraList()` are sorted by `SceneCameraType` and `CameraDefaultDepth`
+- The cameras that the main scene returns from `GetSceneCameraList()` are sorted by `SceneCameraType` and `CameraDefaultDepth`
 - The first camera is set as **Base**, the rest as **Overlay**
 - The UI camera (used by Canvas) is always added as the last Overlay
 
-To control camera order, implement `ISceneCamera` and return the appropriate `SceneCameraType` and `CameraDefaultDepth`.
+A scene with a 3D or 2D world needs a camera of its own. Add `SceneCamera` to the GameObject of the Camera, set **Scene Camera Type** and **Bind Camera**, and return it from the main scene. The UI is then drawn on top of it. Cameras of module scenes are not collected.
+
+```csharp
+public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
+{
+    [SerializeField] SceneCamera battleCamera;
+
+    public override ISceneCamera[] GetSceneCameraList()
+    {
+        return new ISceneCamera[] { battleCamera };
+    }
+}
+```
+
+`SceneCamera` takes the default depth from the Camera. For another order, implement `ISceneCamera` and return the appropriate `SceneCameraType` and `CameraDefaultDepth`.
 
 On every rebuild the stack is built only from the current camera list: the new Base camera's stack is cleared right after it is set up as Base, then the Overlay cameras are added in order. A stack configured on a camera in the Inspector is discarded. The previous Base camera is cleared only while it is still alive and differs from the new Base camera (it may already be destroyed by an Exclusive transition); Overlay cameras are never cleared.
 
@@ -629,7 +677,7 @@ A service interface that wraps `SupportedLanguageSettings` for DI injection.
 ## Font
 
 **Package:** `com.lisearcheleeds.lighthouse-extends.font`  
-**Dependencies:** `com.lisearcheleeds.lighthouse-extends.language` · TextMeshPro
+**Dependencies:** `com.lisearcheleeds.lighthouse-extends.language` · R3 · TextMesh Pro (part of Unity UI)
 
 A service that automatically switches `TMP_FontAsset` based on the current language.
 
@@ -688,10 +736,12 @@ public class MyTextTableLoader : ITextTableLoader
     public async UniTask<IReadOnlyDictionary<string, string>> LoadAsync(
         string languageCode, CancellationToken ct)
     {
-        // Load and parse the TSV from Resources or Addressables and return it
+        // Load the text of this language and return it as pairs of key and text
     }
 }
 ```
+
+[Step 3 of the setup guide](./setup/step3.md#3-3-implement-itexttableloader) has a complete implementation.
 
 ### TextData.CreateTextData (Editor only)
 
@@ -705,7 +755,7 @@ var data = TextData.CreateTextData("Home", "HomeTitle", "Welcome");
 
 ### Editor Window
 
-Open the window from `Window > Lighthouse > TextTable Editor` to:
+Open the window from **Lighthouse > TextTable > Open Editor** to:
 
 - View and edit all keys and translation texts across scenes and Prefabs
 - Detect duplicate keys and missing translations with dedicated sub-windows
@@ -802,9 +852,9 @@ When popping a layer, the `ActionMap` is not disabled if other remaining layers 
 ## UIComponent
 
 **Package:** `com.lisearcheleeds.lighthouse-extends.uicomponent`  
-**Dependencies:** None (can be used standalone without the core package)
+**Dependencies:** `com.lisearcheleeds.lighthouse` (core)
 
-A collection of general-purpose UI components.
+A collection of general-purpose UI components. `LHCanvasSceneObject` and `LHInputBlocker` are the parts that the [scene system needs](#registration).
 
 ### LHButton
 
@@ -832,8 +882,19 @@ Requires a `CanvasRenderer` component (attached automatically).
 
 ### LHCanvasSceneObject
 
-A component that manages the binding between a Canvas and a scene camera. Used in combination with `CanvasMainSceneBase`.
+Implements `ICanvasSceneObject`: holds the UI camera and the EventSystem that all scenes share. The scene system shows the Canvases of the scenes with this camera and adds it to the camera stack.
+
+### LHInputBlocker
+
+Implements `IInputBlocker`: covers the screen while at least one block is held. The scene system blocks the input during transitions with it. You can hold blocks of your own too:
+
+```csharp
+using (inputBlocker.Block<HomePresenter>())
+{
+    await LoadAsync();
+}
+```
 
 ### DefaultCanvasSceneEditorOnlyObject
 
-A component that manages objects visible only in the editor. Used with components implementing `IEditorOnlyObjectCanvasScene` for debug UI that should be excluded from production builds.
+Implements `IEditorOnlyObjectCanvasScene`: shows the Canvases of the open scenes with the UI camera while you edit. The editor places the Prefab that is assigned in `SceneEditSettings` in the open scene. The object is not saved with the scene and does not exist in Play Mode. The preview has the same camera and Canvas settings as the running app. [Step 1 of the setup guide](./setup/step1.md#1-4-create-the-canvassceneobject-and-canvassceneeditoronlyobject-prefabs) creates this Prefab.

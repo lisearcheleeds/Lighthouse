@@ -6,42 +6,56 @@
 - [Step 2: ScreenStack の設定](./step2.md)
 - [Step 3: TextTable の設定](./step3.md)
 - [Step 4: VContainer LifetimeScope の実装](./step4.md)
-- [Step 5: Launcher シーンと Launcher の実装](./step5.md)
+- [Step 5: Launcher シーンと起動処理](./step5.md)
 - [Step 6: シーンファイルの作成と Build Settings への登録](./step6.md)
 - [Step 7: シーンスクリプトの生成](./step7.md)
 - [Step 8: シーンの LifetimeScope と基底クラスの実装](./step8.md)
+- [Step 9: ダイアログ（ScreenStack）](./step9.md)
 
 ---
 
-### シーンファイルの命名規則
+### 6-1. シーンファイルの作成
 
-Lighthouse の `SceneIdGenerator` は、Build Settings に登録されたシーンのパスに含まれるキーワードでシーンの種別を判別します。
+**Empty** テンプレートからシーンを 3 つ作成し、`Assets/YourProduct/Runtime/Scene` に保存します。
+
+```
+Scene/
+├── Launcher.unity                       （Step 5）
+├── MainScene/
+│   ├── Title/Title.unity
+│   └── Home/Home.unity
+└── ModuleScene/
+    └── Background/Background.unity
+```
+
+メインシーンは画面の内容です。モジュールシーンは、背景やヘッダーのように、複数の画面で共有する部品です。
+
+> 必ず **Empty** テンプレートを使ってください。ほかのテンプレートは、Lighthouse のカメラスタックに入らないカメラと、2 つ目の Audio Listener を追加します。3D や 2D の世界を映すシーンのカメラの追加方法は、[SceneCameraManager](../readme.md#scenecameramanager) を見てください。
+
+Lighthouse の `SceneIdGenerator` は、シーンのパスに含まれるキーワードで種別を判別します。
 
 | 種別 | パスに含まれるキーワード | 例 |
 |---|---|---|
 | メインシーン | `MainScene` | `Assets/.../Scene/MainScene/Home/Home.unity` |
 | モジュールシーン | `ModuleScene` | `Assets/.../Scene/ModuleScene/Background/Background.unity` |
 
-> シーンファイルやその親フォルダの名前に `MainScene` / `ModuleScene` が含まれるように配置してください。
+### 6-2. シーンの登録
 
-### Build Settings への登録
-
-1. Unity メニューから **File > Build Settings** を開きます
-2. シーンファイルを **Scenes In Build** リストにドラッグ＆ドロップします
-3. `Launcher` シーンを **index 0** に配置します
+1. Unity メニューから **File > Build Profiles** を開き、**Scene List** を選択します。このガイドでは、この一覧を Build Settings と呼びます。
+2. シーンファイルを一覧にドラッグ＆ドロップします。
+3. `Launcher` シーンを **index 0** に配置します。
 
 ```
-Scenes In Build:
-  0: Assets/.../Scene/Launcher.unity          ← 必ず先頭
-  1: Assets/.../Scene/MainScene/Splash/Splash.unity
+Scene List:
+  0: Assets/.../Scene/Launcher.unity          ← 必ず先頭に置く
+  1: Assets/.../Scene/MainScene/Title/Title.unity
   2: Assets/.../Scene/MainScene/Home/Home.unity
   3: Assets/.../Scene/ModuleScene/Background/Background.unity
-  ...
 ```
 
-> Build Settings に変更を加えると、`SceneIdGenerator` が自動的に `MainSceneId` / `ModuleSceneId` クラスを再生成します。
+> この一覧を変更すると、`SceneIdGenerator` が `LighthouseGenerated` フォルダの `YourProductMainSceneId` / `YourProductModuleSceneId` クラスを自動的に再生成します。ID の名前は、シーンファイルの名前と同じです。
 
-### 手動生成
+### 6-3. 手動生成
 
 自動生成が走らない場合は、以下のメニューから手動で実行できます。
 

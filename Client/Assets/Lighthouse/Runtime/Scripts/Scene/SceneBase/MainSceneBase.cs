@@ -13,7 +13,7 @@ namespace Lighthouse.Scene.SceneBase
 
         /// <summary>
         /// Called before leaving this scene. Override to persist domain state or communicate with a server.
-        /// To redirect the transition to a different scene, throw an LHSceneInterceptException.
+        /// The transition cannot be redirected here. TransitionDataBase.LoadSceneState is the place for that.
         /// </summary>
         public virtual UniTask SaveSceneState(CancellationToken cancelToken)
         {

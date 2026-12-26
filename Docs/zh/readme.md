@@ -3,6 +3,7 @@
 ## 目录
 
 - [场景系统](#场景系统)
+  - [注册](#注册)
   - [SceneGroup](#scenegroup)
   - [TransitionDataBase](#transitiondatabase)
   - [场景基类](#场景基类)
@@ -12,9 +13,11 @@
   - [场景拦截](#场景拦截)
   - [返回导航](#返回导航)
   - [当前主场景](#当前主场景)
+  - [被取消的过渡](#被取消的过渡)
   - [启动与重启](#启动与重启)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode 起始场景（仅限编辑器）](#play-mode-起始场景仅限编辑器)
+  - [进入 Play Mode 时的编译保护（仅限编辑器）](#进入-play-mode-时的编译保护仅限编辑器)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [IScreenStackData](#iscreenstackdata)
@@ -40,6 +43,34 @@
 
 场景系统是框架的核心。以栈的方式管理场景，并通过异步阶段管线执行过渡。
 
+### 注册
+
+在作为场景父级的作用域中注册以下全部内容。如果有遗漏，VContainer 会在启动时以异常的形式报告。
+
+```csharp
+// Lighthouse 的类
+builder.Register<SceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<SceneTransitionController>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<DefaultSceneTransitionContextFactory>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<DefaultSceneTransitionSequenceProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<MainSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<ModuleSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<SceneCameraManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// 产品的类：ISceneGroupProvider 和 IApplicationLaunchProcess
+builder.Register<SceneGroupProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// ICanvasSceneObject（UI 摄像机）和 IInputBlocker。这两者是 UIComponent 包中的 LHCanvasSceneObject 和 LHInputBlocker
+builder.RegisterComponentInNewPrefab(canvasSceneObjectPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();
+builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();
+```
+
+这些类和 Prefab 在 [设置指南](./setup.md) 中创建。
+
+---
+
 ### SceneGroup
 
 `SceneGroup` 是表示同时加载与卸载的场景集合的类。由一个或多个**主场景**及其对应的**模块场景**组合而成。
@@ -48,9 +79,9 @@
 // 示例：SceneGroup 的定义（实现 ISceneGroupProvider 并注册到 DI）
 new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 {
-    { SceneIds.Home,     new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Setting,  new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Detail,   new[] { SceneIds.Header } },
+    { YourProductMainSceneId.Home,    new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Setting, new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Detail,  new[] { YourProductModuleSceneId.Header } },
 });
 ```
 
@@ -65,7 +96,7 @@ new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 ```csharp
 public class HomeTransitionData : TransitionDataBase
 {
-    public override MainSceneId MainSceneId => SceneIds.Home;
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
 
     // 将 CanTransition 设为 false 后，过渡和返回都不会前往此数据（会被跳过，不会抛出异常）
     // 将 CanBackTransition 设为 false 可将其从返回导航栈中排除
@@ -100,6 +131,9 @@ public class HomeTransitionData : TransitionDataBase
 ```csharp
 public class HomeScene : MainSceneBase<HomeTransitionData>
 {
+    // 必须是放置该组件的场景的 ID
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
+
     protected override async UniTask OnEnter(
         HomeTransitionData data, ISceneTransitionContext context, CancellationToken ct)
     {
@@ -107,7 +141,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
     }
 
     // 若需要在离开前保存状态，可重写此方法
-    // 也可以抛出 LHSceneInterceptException 重定向到其他场景
+    // 在这里无法重定向到其他场景（只能在 TransitionDataBase.LoadSceneState 中进行）
     public override UniTask SaveSceneState(CancellationToken ct) => UniTask.CompletedTask;
 }
 ```
@@ -162,7 +196,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 
 ### 过渡阶段管线
 
-场景过渡由**阶段（Phase）**和**步骤（Step）**的两层结构组成。
+场景过渡由 **阶段（Phase）** 和 **步骤（Step）** 的两层结构组成。
 
 **Exclusive 序列（默认）**
 
@@ -173,10 +207,10 @@ OutAnimationPhase           → 并行执行当前场景的 OutAnimation
 LeaveScenePhase             → 调用当前场景的 OnLeave
 LoadSceneGroupPhase         → 叠加加载下一场景组
 UnloadSceneGroupPhase       → 卸载不需要的场景组
-EnterScenePhase             → 调用下一场景的 OnEnter
+EnterScenePhase             → 调用下一场景的 OnEnter，并重建摄像机栈
 InAnimationPhase            → 并行执行下一场景的 InAnimation
 FinishTransitionPhase       → 通知 OnSceneTransitionFinished
-CleanupPhase                → 重建摄像机栈
+CleanupPhase                → 卸载未使用的资源并执行 GC
 ```
 
 **Cross 序列（默认）**
@@ -299,11 +333,25 @@ await applicationLauncher.Reboot();               // 返回标题画面、过渡
 
 每次过渡时自动重建 URP 摄像机栈。
 
-- 从各场景的 `GetSceneCameraList()` 收集摄像机，按 `SceneCameraType` 和 `CameraDefaultDepth` 排序
+- 将主场景通过 `GetSceneCameraList()` 返回的摄像机按 `SceneCameraType` 和 `CameraDefaultDepth` 排序
 - 第一个摄像机设为 **Base**，其余设为 **Overlay**
 - UI 摄像机（Canvas 使用）始终作为最后一个 Overlay 添加
 
-若要控制摄像机顺序，实现 `ISceneCamera` 并返回对应的 `SceneCameraType` 和 `CameraDefaultDepth` 即可。
+显示 3D 或 2D 世界的场景需要自己的摄像机。在 Camera 所在的 GameObject 上添加 `SceneCamera`，设置 **Scene Camera Type** 和 **Bind Camera**，并在主场景的 `GetSceneCameraList()` 中返回它。UI 会绘制在它之上。模块场景的摄像机不会被收集。
+
+```csharp
+public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
+{
+    [SerializeField] SceneCamera battleCamera;
+
+    public override ISceneCamera[] GetSceneCameraList()
+    {
+        return new ISceneCamera[] { battleCamera };
+    }
+}
+```
+
+`SceneCamera` 的默认深度取自 Camera。若需要其他顺序，实现 `ISceneCamera` 并返回对应的 `SceneCameraType` 和 `CameraDefaultDepth` 即可。
 
 每次重建时，栈只根据当前的摄像机列表重新组建：新的 Base 摄像机在被设为 Base 后立即清空其栈，然后按顺序添加 Overlay 摄像机。在 Inspector 中为摄像机配置的栈不会被使用。上一个 Base 摄像机仅在其仍然存活且与新的 Base 摄像机不同时才会被清空（它可能已在 `Exclusive` 过渡中被销毁）。Overlay 摄像机不会被清空。
 
@@ -629,7 +677,7 @@ Create > Lighthouse > Language > Supported Language Settings
 ## Font
 
 **包名：** `com.lisearcheleeds.lighthouse-extends.font`  
-**依赖包：** `com.lisearcheleeds.lighthouse-extends.language` · TextMeshPro
+**依赖包：** `com.lisearcheleeds.lighthouse-extends.language` · R3 · TextMesh Pro（包含在 Unity UI 中）
 
 根据语言自动切换 `TMP_FontAsset` 的服务。
 
@@ -688,10 +736,12 @@ public class MyTextTableLoader : ITextTableLoader
     public async UniTask<IReadOnlyDictionary<string, string>> LoadAsync(
         string languageCode, CancellationToken ct)
     {
-        // 从 Resources 或 Addressables 加载并解析 TSV 后返回
+        // 加载该语言的文本，并以键和文本的组合返回
     }
 }
 ```
+
+完整的实现请参阅 [设置指南的 Step 3](./setup/step3.md#3-3-实现-itexttableloader)。
 
 ### TextData.CreateTextData（仅限编辑器）
 
@@ -705,7 +755,7 @@ var data = TextData.CreateTextData("Home", "HomeTitle", "欢迎");
 
 ### 编辑器窗口
 
-从 `Window > Lighthouse > TextTable Editor` 打开窗口后，可以：
+从 **Lighthouse > TextTable > Open Editor** 打开窗口后，可以：
 
 - 跨场景和 Prefab 浏览并编辑所有键与翻译文本
 - 还提供重复键与未翻译键检测的子窗口
@@ -795,16 +845,16 @@ public class HomeInputLayer : IInputLayer
 
 只有 `canceled` 例外：收到过某个 Action 的 `started` 或 `performed` 的层，只要仍在栈中，即使上层消费了事件或阻断了所有输入，也一定会收到该 Action 的 `canceled`。在松开时开始某个处理的层，需要考虑到上层阻断所有输入期间也会被调用。
 
-若存在其他仍引用同一 `ActionMap` の层，弹出时不会禁用该 `ActionMap`。
+若存在其他仍引用同一 `ActionMap` 的层，弹出时不会禁用该 `ActionMap`。
 
 ---
 
 ## UIComponent
 
 **包名：** `com.lisearcheleeds.lighthouse-extends.uicomponent`  
-**依赖包：** 无（无需核心包，可单独使用）
+**依赖包：** `com.lisearcheleeds.lighthouse`（核心）
 
-与 UI 相关的通用组件群。
+与 UI 相关的通用组件群。`LHCanvasSceneObject` 和 `LHInputBlocker` 是[场景系统所需](#注册)的部件。
 
 ### LHButton
 
@@ -832,8 +882,19 @@ builder.RegisterExclusiveInput();
 
 ### LHCanvasSceneObject
 
-管理 Canvas 与场景摄像机绑定关系的组件。与 `CanvasMainSceneBase` 配合使用。
+`ICanvasSceneObject` 的实现。持有所有场景共用的 UI 摄像机和 EventSystem。场景系统通过该摄像机显示场景的 Canvas，并将该摄像机加入摄像机栈。
+
+### LHInputBlocker
+
+`IInputBlocker` 的实现。只要还有一个屏蔽未解除，就会覆盖画面并阻止输入。场景系统用它来屏蔽过渡期间的输入。也可以在自己的代码中使用：
+
+```csharp
+using (inputBlocker.Block<HomePresenter>())
+{
+    await LoadAsync();
+}
+```
 
 ### DefaultCanvasSceneEditorOnlyObject
 
-管理仅在编辑器中显示的对象的组件。与实现了 `IEditorOnlyObjectCanvasScene` 的组件配合使用，适用于不希望包含在正式构建中的调试 UI 等。
+`IEditorOnlyObjectCanvasScene` 的实现。在编辑过程中，通过 UI 摄像机显示已打开场景的 Canvas。编辑器会将 `SceneEditSettings` 中设置的 Prefab 放入已打开的场景。该对象不会随场景保存，在 Play Mode 中也不存在。预览时的摄像机和 Canvas 设置与运行时相同。该 Prefab 在 [设置指南的 Step 1](./setup/step1.md#1-4-创建-canvassceneobject-和-canvassceneeditoronlyobject-prefab) 中创建。

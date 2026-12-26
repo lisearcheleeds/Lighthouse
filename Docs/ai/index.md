@@ -20,6 +20,9 @@ Lighthouse is a Unity 6 (URP) application framework built on VContainer (DI) and
 | Input layer stack | `com.lisearcheleeds.lighthouse-extends.inputlayer` |
 | UI components | `com.lisearcheleeds.lighthouse-extends.uicomponent` |
 | Transition animations | `com.lisearcheleeds.lighthouse-extends.animation` |
+| Ref-counted asset loading (Addressables) | `com.lisearcheleeds.lighthouse-extends.addressable` |
+
+**Assemblies:** all of them have `autoReferenced: false`, so product code needs an assembly definition that references them. The runtime assemblies are `Lighthouse.Runtime` and `LighthouseExtends.{Addressable|Animation|Font|InputLayer|Language|ScreenStack|TextMeshPro|TextTable|UIComponent}.Runtime`. The generated code has to lie in the folder of the product assembly.
 
 ---
 
@@ -38,6 +41,7 @@ Client/Assets/
 │       └── ScriptGenerator/            # Code generation tools
 │
 └── LighthouseExtends/
+    ├── Addressable/Runtime/Scripts/
     ├── Animation/Runtime/Scripts/
     ├── Font/Runtime/Scripts/
     ├── InputLayer/Runtime/Scripts/
@@ -220,7 +224,7 @@ Events go from the top layer down and stop at the first layer that returns true 
 | Override point | Description |
 |---|---|
 | `MainSceneId MainSceneId` | Returns this scene's ID (required) |
-| `SaveSceneState(CancellationToken)` | Called before leaving this scene. Persist state or call server here. Throw `LHSceneInterceptException` to redirect to a different scene. |
+| `SaveSceneState(CancellationToken)` | Called before leaving this scene. Persist state or call server here. The transition cannot be redirected here, only in `TransitionDataBase.LoadSceneState`. |
 | `OnEnter(TTransitionData, ISceneTransitionContext, CancellationToken)` | Called when the scene is entered |
 | `OnLeave(ISceneTransitionContext, CancellationToken)` | Called when the scene is left |
 | `OnSceneTransitionFinished(SceneTransitionDiff)` | Called after the full transition completes |
@@ -362,7 +366,8 @@ Runs automatically on `EditorBuildSettings.sceneListChanged`. Can also be trigge
 > - `Lighthouse/Editor/Scripts/ScriptGenerator/DefaultTemplates/DefaultModuleSceneTemplate/` — for ModuleScene (same files)
 >
 > **Template file format:** Line 1 is the output filename pattern (`#OUTPUT {{SCENE_FILE_NAME}}.cs`). Line 2 onward is the file content.  
-> **Output path:** `GenerateSettings.SceneScriptOutputDirectory/{MainScene|ModuleScene}/{SceneName}/`
+> **Output path:** `GenerateSettings.SceneScriptOutputDirectory/{MainScene|ModuleScene}/{SceneName}/`  
+> **New `*LifetimeScope.cs` files:** VContainer replaces the content with an empty class when Unity imports such a file for the first time. Check the file after the import and write it again. This is true for every new script with such a name, not only for generated ones.
 
 **Template placeholders:**
 
@@ -435,27 +440,47 @@ While domain reload on entering Play Mode is disabled, cancels entering Play Mod
 
 ## DI Registration Pattern (ProductLifetimeScope)
 
-Standard registration set for a project using Lighthouse:
+Standard registration set for a project using Lighthouse. The complete class is in [step 4 of the setup guide](../en/setup/step4.md#4-3-create-the-scripts).
 
 ```csharp
-// Lighthouse core (required)
+// Lighthouse core (all required)
 builder.Register<SceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<SceneTransitionController>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<DefaultSceneTransitionContextFactory>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<SceneGroupProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<DefaultSceneTransitionSequenceProvider>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<MainSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<ModuleSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<SceneCameraManager>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<DefaultSceneTransitionSequenceProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// Required, written by the product
+builder.Register<SceneGroupProvider>(Lifetime.Singleton).AsImplementedInterfaces(); // ISceneGroupProvider
+builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();      // IApplicationLaunchProcess
+
+// Required: ICanvasSceneObject (UI camera) and IInputBlocker. UIComponent has implementations for both, used as Prefabs
+builder.RegisterComponentInNewPrefab(canvasSceneObjectPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces(); // LHCanvasSceneObject
+builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();      // LHInputBlocker
 
 // LighthouseExtends (include only what the project uses)
-builder.Register<LanguageService>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<FontService>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<TextTableService>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<ScreenStackModuleProxy>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.RegisterExclusiveInput(); // the only way to register ExclusiveInputService (internal type); created at scope build so LHButton's guard is active
+builder.Register<AssetManager>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<ScreenStackModuleProxy>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.RegisterInstance(inputActions.asset); // InputActionAsset
+builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.RegisterInstance(supportedLanguageSettings); // ScriptableObject
+builder.Register<SupportedLanguageService>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<LanguageService>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.RegisterInstance(languageFontSettings); // ScriptableObject
+builder.Register<FontService>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<TextTableLoader>(Lifetime.Singleton).AsImplementedInterfaces(); // ITextTableLoader, written by the product
+builder.Register<TextTableService>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// These two add their change handlers to ILanguageService when they are created, so create them before the first SetLanguage
+builder.RegisterBuildCallback(container => container.Resolve<IFontService>());
+builder.RegisterBuildCallback(container => container.Resolve<ITextTableService>());
 ```
+
+The entry point of this scope calls `SetEnqueueParentLifetimeScope` of `IMainSceneManager` and `IModuleSceneManager`, then `ILanguageService.SetLanguage`, then `IApplicationLauncher.Launch`.
 
 ---
 
@@ -476,5 +501,6 @@ builder.RegisterExclusiveInput(); // the only way to register ExclusiveInputServ
 
 ## Related Documentation
 
-- Setup guide (Japanese): [`Docs/ja/setup.md`](../ja/setup.md)
-- Feature guide (Japanese): [`Docs/ja/index.md`](../ja/index.md)
+- Setup guide: [`Docs/en/setup.md`](../en/setup.md)
+- Feature guide: [`Docs/en/readme.md`](../en/readme.md)
+- Both exist in Japanese (`Docs/ja`), Korean (`Docs/ko`) and Chinese (`Docs/zh`) as well

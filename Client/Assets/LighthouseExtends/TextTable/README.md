@@ -21,24 +21,32 @@ Localization service that loads per-language TSV files via `ITextTableLoader` an
 
 ### Implement ITextTableLoader
 
+The loader decides where the texts come from. It returns the texts of one language as pairs of key and text.
+
 ```csharp
 public class MyTextTableLoader : ITextTableLoader
 {
     public async UniTask<IReadOnlyDictionary<string, string>> LoadAsync(
         string languageCode, CancellationToken ct)
     {
-        var asset = await Addressables.LoadAssetAsync<TextAsset>($"TextTable/{languageCode}").ToUniTask(cancellationToken: ct);
-        return ParseTsv(asset.text);
+        // Load the text of this language and return it as pairs of key and text
     }
 }
 ```
 
+The [setup guide (step 3)](https://github.com/lisearcheleeds/Lighthouse/blob/master/Docs/en/setup/step3.md) has a complete implementation that reads the TSV files from StreamingAssets. Unity does not import `.tsv` files as `TextAsset`, so `Resources` and Addressables cannot load them that way.
+
 ### Register with VContainer
 
 ```csharp
-builder.Register<MyTextTableLoader>(Lifetime.Singleton).As<ITextTableLoader>();
-builder.Register<TextTableService>(Lifetime.Singleton).As<ITextTableService>();
+builder.Register<MyTextTableLoader>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<TextTableService>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// Creates the service before the first SetLanguage. Otherwise it misses the change of the language.
+builder.RegisterBuildCallback(container => container.Resolve<ITextTableService>());
 ```
+
+The service also needs the `ILanguageService` of the [Language package](https://github.com/lisearcheleeds/Lighthouse/blob/master/Client/Assets/LighthouseExtends/Language/README.md).
 
 ### Usage
 

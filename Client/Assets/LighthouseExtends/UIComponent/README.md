@@ -14,8 +14,6 @@ General-purpose UI components for Lighthouse-based projects. Includes an exclusi
 | Unity UI | >= 2.0.0 |
 | VContainer | >= 1.17.0 |
 
-> Can be used standalone without the Lighthouse core package by omitting `ExclusiveInputService`.
-
 ---
 
 ## Components
@@ -34,7 +32,7 @@ Without `ExclusiveInputService`, `LHButton` behaves identically to a standard `B
 
 ### LHInputBlocker
 
-Places a full-screen input blocker at a configurable canvas sort order. Supports system and normal tiers.
+The `IInputBlocker` that the scene system of Lighthouse needs. Covers the screen at a configurable canvas sort order. Supports system and normal tiers.
 
 ```csharp
 // inputBlocker is IInputBlocker (namespace Lighthouse.Input). Input is blocked while at least one block is held.
@@ -52,7 +50,9 @@ A transparent `Graphic` that receives raycasts without rendering. Use it to defi
 
 ### LHCanvasSceneObject
 
-Binds a Canvas to the scene camera provided by `ISceneCameraManager`. Used with `CanvasMainSceneBase`.
+The `ICanvasSceneObject` that the scene system of Lighthouse needs. Holds the UI camera and the EventSystem that all scenes share.
+
+The [setup guide](https://github.com/lisearcheleeds/Lighthouse/blob/master/Docs/en/setup.md) builds the Prefabs of `LHInputBlocker` and `LHCanvasSceneObject`.
 
 ---
 

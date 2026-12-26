@@ -6,260 +6,355 @@
 - [Step 2: ScreenStack 설정](./step2.md)
 - [Step 3: TextTable 설정](./step3.md)
 - [Step 4: VContainer LifetimeScope 구현](./step4.md)
-- [Step 5: Launcher 씬 및 Launcher 구현](./step5.md)
+- [Step 5: Launcher 씬 및 시작 처리](./step5.md)
 - [Step 6: 씬 파일 생성 및 Build Settings 등록](./step6.md)
 - [Step 7: 씬 스크립트 생성](./step7.md)
 - [Step 8: 씬 LifetimeScope 및 기반 클래스 구현](./step8.md)
+- [Step 9: 다이얼로그 (ScreenStack)](./step9.md)
 
 ---
 
 Lighthouse 씬 시스템은 VContainer DI 스코프와 연동하여 동작합니다.  
-아래의 스크립트, Prefab, ScriptableObject를 준비하면 애플리케이션 시작 플로우가 구성됩니다.
+이 단계에서 만드는 스크립트, Prefab, ScriptableObject가 앱이 시작될 때 이 스코프를 만듭니다.
 
 > VContainer 기본 사용법: [https://vcontainer.hadashikick.jp](https://vcontainer.hadashikick.jp)
 
-### 권장 파일 구성
-
-다음과 같은 배치를 권장합니다.
+### 4-1. 이 단계에서 만드는 파일
 
 ```
-Assets/
-└── {YourProduct}/
-    └── Runtime/
-        ├── Scripts/
-        │   └── Core/
-        │       ├── RootLifetimeScope.cs
-        │       ├── RootLifetimeScopeSettings.cs
-        │       ├── RootEntryPoint.cs
-        │       ├── ProductLifetimeScope.cs
-        │       ├── ProductLifetimeScopeSettings.cs
-        │       ├── ProductEntryPoint.cs
-        │       └── SceneGroupProvider.cs
-        └── StaticResources/
-            └── LifetimeScope/
-                ├── RootLifetimeScope.prefab
-                ├── RootLifetimeScopeData.asset
-                ├── ProductLifetimeScope.prefab
-                ├── ProductLifetimeScopeSettings.asset
-                ├── VContainerSettings.asset
-                ├── SupportedLanguageSettings.asset    (Language 사용 시)
-                └── LanguageFontSettings.asset         (Font 사용 시)
+Assets/YourProduct/Runtime/
+├── Scripts/
+│   ├── Core/
+│   │   ├── RootLifetimeScope.cs
+│   │   ├── RootLifetimeScopeSettings.cs
+│   │   ├── RootEntryPoint.cs
+│   │   ├── ProductLifetimeScope.cs
+│   │   ├── ProductLifetimeScopeSettings.cs
+│   │   └── ProductEntryPoint.cs
+│   └── Input/
+│       └── InputActions.cs                    (자동 생성, InputLayer)
+└── StaticResources/
+    ├── InputActions/
+    │   └── InputActions.inputactions          (InputLayer)
+    ├── LifetimeScope/
+    │   ├── RootLifetimeScope.prefab
+    │   ├── RootLifetimeScopeData.asset
+    │   ├── ProductLifetimeScope.prefab
+    │   ├── ProductLifetimeScopeSettings.asset
+    │   ├── SupportedLanguageSettings.asset    (Language)
+    │   ├── LanguageFontSettings.asset         (Font)
+    │   └── VContainerSettings.asset
+    └── LighthouseImplement/
+        ├── CanvasSceneObject.prefab           (Step 1)
+        └── InputBlocker.prefab
 ```
 
-### 스크립트 역할
-
-#### Scripts/Core/
-
-| 파일 | 역할 |
+| 스크립트 | 역할 |
 |---|---|
-| `RootLifetimeScope.cs` | 앱 전체의 루트 스코프. `RootEntryPoint`와 `RootLifetimeScopeSettings`를 등록한다 |
-| `RootLifetimeScopeSettings.cs` | `ProductLifetimeScope` Prefab 참조를 가지는 ScriptableObject |
-| `RootEntryPoint.cs` | `IStartable`. 시작 시 `ProductLifetimeScope` Prefab을 자식 스코프로 인스턴스화한다 |
-| `ProductLifetimeScope.cs` | Lighthouse 서비스 및 프로덕트 고유 서비스를 모두 등록하는 스코프 |
-| `ProductLifetimeScopeSettings.cs` | 프로덕트 고유 설정을 보관하는 ScriptableObject (필요에 따라 필드 추가) |
-| `ProductEntryPoint.cs` | `IAsyncStartable`. 씬 매니저에 부모 스코프 설정, 언어 초기화, 앱 시작을 수행한다 |
-| `SceneGroupProvider.cs` | `ISceneGroupProvider` 구현. `MainSceneId`와 `SceneGroup`의 매핑을 정의한다 |
+| `RootLifetimeScope` | 앱 전체의 루트 스코프. 앱이 시작될 때 VContainer가 만든다 |
+| `RootLifetimeScopeSettings` | `ProductLifetimeScope` Prefab 참조를 가지는 ScriptableObject |
+| `RootEntryPoint` | `IStartable`. 시작 시 `ProductLifetimeScope` Prefab을 자식 스코프로 인스턴스화한다 |
+| `ProductLifetimeScope` | Lighthouse 서비스와 프로덕트 고유 서비스를 모두 등록한다 |
+| `ProductLifetimeScopeSettings` | 프로덕트 고유 설정을 보관하는 ScriptableObject. 필요에 따라 필드를 추가한다 |
+| `ProductEntryPoint` | `IAsyncStartable`. 씬 매니저에 부모 스코프 설정, 언어 초기화, 앱 시작을 수행한다 |
 
-#### StaticResources/LifetimeScope/
+### 4-2. Input Actions 생성
 
-| 파일 | 역할 |
+> InputLayer를 사용하지 않는 경우 이 절을 건너뛰세요.
+
+1. `StaticResources/InputActions`에서 **Assets > Create > Input Actions** 를 선택하여 `InputActions`라는 이름의 에셋을 생성합니다.
+2. 에셋을 열어 액션 맵 `Scene`과 그 안에 **Button** 타입의 액션 `Back`을 추가합니다. `Back`에는 **Escape [Keyboard]** 를 바인딩하고(Android의 뒤로 가기 버튼도 이 키로 인식됩니다) 에셋을 저장합니다.
+3. 에셋을 선택합니다. Inspector에서 **Generate C# Class** 를 켜고 다음 항목을 설정한 뒤 **Apply** 를 누릅니다.
+
+| 필드 | 값 |
 |---|---|
-| `RootLifetimeScope.prefab` | `RootLifetimeScope` 컴포넌트를 부착한 Prefab |
-| `RootLifetimeScopeData.asset` | `RootLifetimeScopeSettings`. `ProductLifetimeScope.prefab`을 참조한다 |
-| `ProductLifetimeScope.prefab` | `ProductLifetimeScope` 컴포넌트를 부착한 Prefab |
-| `ProductLifetimeScopeSettings.asset` | `ProductLifetimeScopeSettings`의 ScriptableObject |
-| `VContainerSettings.asset` | VContainer 시작 설정. Root Prefab으로 `RootLifetimeScope.prefab`을 지정한다 |
-| `SupportedLanguageSettings.asset` | 지원 언어 코드 목록 (Language 사용 시) |
-| `LanguageFontSettings.asset` | 언어별 폰트 매핑 (Font 사용 시) |
+| C# Class File | `Assets/YourProduct/Runtime/Scripts/Input/InputActions.cs` |
+| C# Class Name | `InputActions` |
+| C# Class Namespace | `YourProduct.Input` |
 
-### 구현 절차
+### 4-3. 스크립트 작성
 
-#### 1. 스크립트 작성
+> **주의:** 이름이 `LifetimeScope.cs`로 끝나는 새 파일은 Unity가 처음 임포트할 때 VContainer가 빈 클래스로 바꿔 씁니다.  
+> 먼저 Unity에서 파일을 만들고 그다음에 코드를 붙여 넣으세요. Unity 밖에서 만든 경우에는 임포트된 후에 내용을 확인하세요.
 
-`RootLifetimeScope` / `RootEntryPoint`는 최소한의 구성입니다.
+#### 루트 스코프
 
 ```csharp
-public class RootLifetimeScope : LifetimeScope
+// Assets/YourProduct/Runtime/Scripts/Core/RootLifetimeScope.cs
+using UnityEngine;
+using VContainer;
+using VContainer.Unity;
+
+namespace YourProduct.Core
 {
-    [SerializeField] RootLifetimeScopeSettings rootLifetimeScopeSettings;
-
-    protected override void Configure(IContainerBuilder builder)
+    public class RootLifetimeScope : LifetimeScope
     {
-        builder.RegisterEntryPoint<RootEntryPoint>();
-        builder.RegisterInstance(rootLifetimeScopeSettings);
-    }
-}
-```
+        [SerializeField] RootLifetimeScopeSettings rootLifetimeScopeSettings;
 
-```csharp
-public class RootEntryPoint : IStartable
-{
-    readonly RootLifetimeScope rootLifetimeScope;
-    readonly RootLifetimeScopeSettings rootLifetimeScopeSettings;
-
-    [Inject]
-    public RootEntryPoint(RootLifetimeScope rootLifetimeScope, RootLifetimeScopeSettings rootLifetimeScopeSettings)
-    {
-        this.rootLifetimeScope = rootLifetimeScope;
-        this.rootLifetimeScopeSettings = rootLifetimeScopeSettings;
-    }
-
-    public void Start()
-    {
-        using (LifetimeScope.EnqueueParent(rootLifetimeScope))
+        protected override void Configure(IContainerBuilder builder)
         {
-            var instance = Object.Instantiate(rootLifetimeScopeSettings.ProductLifetimeScopePrefab);
-            Object.DontDestroyOnLoad(instance.gameObject);
+            builder.RegisterEntryPoint<RootEntryPoint>();
+            builder.RegisterInstance(rootLifetimeScopeSettings);
         }
     }
 }
 ```
 
-`ProductLifetimeScope`에서는 사용할 Lighthouse 서비스를 등록합니다.
-
 ```csharp
-public class ProductLifetimeScope : LifetimeScope
+// Assets/YourProduct/Runtime/Scripts/Core/RootLifetimeScopeSettings.cs
+using UnityEngine;
+
+namespace YourProduct.Core
 {
-    [SerializeField] ProductLifetimeScopeSettings productLifetimeScopeSettings;
-    [SerializeField] SupportedLanguageSettings supportedLanguageSettings;  // Language 사용 시
-    [SerializeField] LanguageFontSettings languageFontSettings;            // Font 사용 시
-    [SerializeField] LHCanvasSceneObject canvasSceneObjectPrefab;
-    [SerializeField] LHInputBlocker inputBlockerPrefab;
-
-    protected override void Configure(IContainerBuilder builder)
+    [CreateAssetMenu(fileName = "RootLifetimeScopeData", menuName = "YourProduct/RootLifetimeScopeSettings")]
+    public class RootLifetimeScopeSettings : ScriptableObject
     {
-        builder.RegisterEntryPoint<ProductEntryPoint>();
-        builder.RegisterInstance(productLifetimeScopeSettings);
+        [SerializeField] ProductLifetimeScope productLifetimeScopePrefab;
 
-        // Lighthouse 코어
-        builder.Register<SceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
-        builder.Register<SceneTransitionController>(Lifetime.Singleton).AsImplementedInterfaces();
-        builder.Register<DefaultSceneTransitionContextFactory>(Lifetime.Singleton).AsImplementedInterfaces();
-        builder.Register<SceneGroupProvider>(Lifetime.Singleton).AsImplementedInterfaces();
-        builder.Register<MainSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
-        builder.Register<ModuleSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
-        builder.Register<SceneCameraManager>(Lifetime.Singleton).AsImplementedInterfaces();
-        builder.Register<DefaultSceneTransitionSequenceProvider>(Lifetime.Singleton).AsImplementedInterfaces();
-        builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
-
-        // LighthouseExtends — Language / Font / TextTable
-        builder.RegisterInstance(supportedLanguageSettings);
-        builder.Register<SupportedLanguageService>(Lifetime.Singleton).AsImplementedInterfaces();
-        builder.Register<LanguageService>(Lifetime.Singleton).AsImplementedInterfaces();
-        builder.RegisterInstance(languageFontSettings);
-        builder.Register<FontService>(Lifetime.Singleton).AsImplementedInterfaces();
-        builder.Register<TextTableService>(Lifetime.Singleton).AsImplementedInterfaces();
-
-        // FontService와 TextTableService는 기본적으로 지연 해결됩니다.
-        // SetLanguage가 호출되기 전에 ILanguageService에 핸들러를 등록하기 위해
-        // RegisterBuildCallback으로 강제적으로 즉시 해결합니다.
-        builder.RegisterBuildCallback(container =>
-        {
-            container.Resolve<IFontService>();
-            container.Resolve<ITextTableService>();
-        });
-
-        // LighthouseExtends — UIComponent / InputLayer
-        builder.RegisterExclusiveInput();
-        builder.RegisterComponentInNewPrefab(canvasSceneObjectPrefab, Lifetime.Singleton)
-            .DontDestroyOnLoad().AsImplementedInterfaces();
-        builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton)
-            .DontDestroyOnLoad().AsImplementedInterfaces();
-
-        var inputActions = new InputActions();
-        builder.RegisterInstance(inputActions);
-        builder.RegisterInstance(inputActions.asset).As<InputActionAsset>();
-        builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces();
-
-        // LighthouseExtends — ScreenStack
-        builder.Register<ScreenStackModuleProxy>(Lifetime.Singleton).AsImplementedInterfaces();
-
-        // 프로덕트 고유 서비스
-        builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();  // IApplicationLaunchProcess 구현 (Step 5)
+        public ProductLifetimeScope ProductLifetimeScopePrefab => productLifetimeScopePrefab;
     }
 }
 ```
 
-> **왜 `RegisterBuildCallback`이 필요한가?**  
-> VContainer의 싱글턴은 기본적으로 지연 해결됩니다. FontService와 TextTableService는 `ProductEntryPoint`에서 `SetLanguage`가 호출되기 *전에* `ILanguageService`에 핸들러를 등록해 두어야 합니다. 이를 생략하면 첫 번째 언어 전환 완료 시점에 폰트와 텍스트가 아직 로드되지 않아 UI가 잘못된 상태가 됩니다.
-
-`ProductEntryPoint`에서는 씬 매니저에 부모 스코프 설정과 단말기 로케일로부터의 언어 해결을 수행합니다.
-
 ```csharp
-public class ProductEntryPoint : IAsyncStartable
+// Assets/YourProduct/Runtime/Scripts/Core/RootEntryPoint.cs
+using UnityEngine;
+using VContainer;
+using VContainer.Unity;
+
+namespace YourProduct.Core
 {
-    readonly ProductLifetimeScope productLifetimeScope;
-    readonly IApplicationLauncher applicationLauncher;
-    readonly IMainSceneManager mainSceneManager;
-    readonly IModuleSceneManager moduleSceneManager;
-    readonly ILanguageService languageService;
-    readonly ISupportedLanguageService supportedLanguageService;
-
-    [Inject]
-    public ProductEntryPoint(
-        ProductLifetimeScope productLifetimeScope,
-        IApplicationLauncher applicationLauncher,
-        IMainSceneManager mainSceneManager,
-        IModuleSceneManager moduleSceneManager,
-        ILanguageService languageService,
-        ISupportedLanguageService supportedLanguageService)
+    public class RootEntryPoint : IStartable
     {
-        this.productLifetimeScope = productLifetimeScope;
-        this.applicationLauncher = applicationLauncher;
-        this.mainSceneManager = mainSceneManager;
-        this.moduleSceneManager = moduleSceneManager;
-        this.languageService = languageService;
-        this.supportedLanguageService = supportedLanguageService;
-    }
+        readonly RootLifetimeScope rootLifetimeScope;
+        readonly RootLifetimeScopeSettings rootLifetimeScopeSettings;
 
-    public async UniTask StartAsync(CancellationToken cancellation)
-    {
-        mainSceneManager.SetEnqueueParentLifetimeScope(
-            () => LifetimeScope.EnqueueParent(productLifetimeScope));
-        moduleSceneManager.SetEnqueueParentLifetimeScope(
-            () => LifetimeScope.EnqueueParent(productLifetimeScope));
-
-        await languageService.SetLanguage(
-            ResolveInitialLanguage(Application.systemLanguage), cancellation);
-
-        await applicationLauncher.Launch(cancellation);
-    }
-
-    string ResolveInitialLanguage(SystemLanguage systemLanguage)
-    {
-        var code = systemLanguage switch
+        [Inject]
+        public RootEntryPoint(RootLifetimeScope rootLifetimeScope, RootLifetimeScopeSettings rootLifetimeScopeSettings)
         {
-            SystemLanguage.Japanese           => "ja",
-            SystemLanguage.ChineseSimplified  => "zh",
-            SystemLanguage.ChineseTraditional => "zh",
-            SystemLanguage.Korean             => "ko",
-            _                                 => "en",
-        };
-
-        // 지원 언어에 포함되지 않은 경우 기본 언어로 폴백
-        var supported = supportedLanguageService.SupportedLanguages;
-        for (var i = 0; i < supported.Count; i++)
-        {
-            if (supported[i] == code) return code;
+            this.rootLifetimeScope = rootLifetimeScope;
+            this.rootLifetimeScopeSettings = rootLifetimeScopeSettings;
         }
 
-        return supportedLanguageService.DefaultLanguage;
+        public void Start()
+        {
+            using (LifetimeScope.EnqueueParent(rootLifetimeScope))
+            {
+                var instance = Object.Instantiate(rootLifetimeScopeSettings.ProductLifetimeScopePrefab);
+                Object.DontDestroyOnLoad(instance.gameObject);
+            }
+        }
     }
 }
 ```
 
-#### 2. Prefab과 ScriptableObject 작성
+#### 프로덕트 스코프
 
-1. `RootLifetimeScope.prefab`을 생성하고 `RootLifetimeScope` 컴포넌트를 부착합니다
-2. `Assets > Create > Scriptable Objects`에서 `RootLifetimeScopeData.asset` (`RootLifetimeScopeSettings`)을 생성합니다
-3. 마찬가지로 `ProductLifetimeScope.prefab`과 `ProductLifetimeScopeSettings.asset`을 생성합니다
-4. `RootLifetimeScopeData.asset`의 **Product Lifetime Scope Prefab**에 `ProductLifetimeScope.prefab`을 설정합니다
-5. `RootLifetimeScope.prefab`의 Inspector에서 **Root Lifetime Scope Settings**에 `RootLifetimeScopeData.asset`을 설정합니다
+```csharp
+// Assets/YourProduct/Runtime/Scripts/Core/ProductLifetimeScope.cs
+using Lighthouse.Scene;
+using Lighthouse.Scene.SceneCamera;
+using LighthouseExtends.Addressable; // Addressable
+using LighthouseExtends.Font; // Font
+using LighthouseExtends.InputLayer; // InputLayer
+using LighthouseExtends.Language; // Language
+using LighthouseExtends.ScreenStack; // ScreenStack
+using LighthouseExtends.TextTable; // TextTable
+using LighthouseExtends.UIComponent.CanvasSceneObject;
+using LighthouseExtends.UIComponent.ExclusiveInput;
+using LighthouseExtends.UIComponent.InputBlocker;
+using UnityEngine;
+using VContainer;
+using VContainer.Unity;
+using YourProduct.Infrastructure; // TextTable
+using YourProduct.Input; // InputLayer
 
-#### 3. VContainerSettings 설정
+namespace YourProduct.Core
+{
+    public class ProductLifetimeScope : LifetimeScope
+    {
+        [SerializeField] ProductLifetimeScopeSettings productLifetimeScopeSettings;
+        [SerializeField] LHCanvasSceneObject canvasSceneObjectPrefab;
+        [SerializeField] LHInputBlocker inputBlockerPrefab;
+        [SerializeField] SupportedLanguageSettings supportedLanguageSettings; // Language
+        [SerializeField] LanguageFontSettings languageFontSettings; // Font
 
-`Assets > Create > VContainer > VContainerSettings`에서 `VContainerSettings.asset`을 생성하고,  
-**Root Lifetime Scope**에 `RootLifetimeScope.prefab`을 설정합니다.
+        protected override void Configure(IContainerBuilder builder)
+        {
+            builder.RegisterEntryPoint<ProductEntryPoint>();
+            builder.RegisterInstance(productLifetimeScopeSettings);
 
-> **참고:** `VContainerSettings.asset`은 `Resources` 폴더 또는 임의의 폴더에 배치하고,  
-> Project Settings의 VContainer 섹션에서 참조하도록 설정할 수도 있습니다. 자세한 내용은 VContainer 문서를 참조하세요.
+            // 씬 시스템. 모두 필수입니다.
+            builder.Register<SceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.Register<SceneTransitionController>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.Register<DefaultSceneTransitionContextFactory>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.Register<DefaultSceneTransitionSequenceProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.Register<MainSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.Register<ModuleSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.Register<SceneCameraManager>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+
+            // 이것도 필수이지만, 이 두 클래스에는 프로덕트의 씬이 필요합니다. Step 8에서 만들고 이 두 줄을 활성화합니다.
+            // builder.Register<SceneGroupProvider>(Lifetime.Singleton).AsImplementedInterfaces();
+            // builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();
+
+            // UI 카메라(ICanvasSceneObject)와 입력 차단기(IInputBlocker). 씬 시스템에는 둘 다 필요합니다.
+            builder.RegisterComponentInNewPrefab(canvasSceneObjectPrefab, Lifetime.Singleton)
+                .DontDestroyOnLoad().AsImplementedInterfaces();
+            builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton)
+                .DontDestroyOnLoad().AsImplementedInterfaces();
+
+            // LHButton이 두 번째 손가락을 무시하게 합니다.
+            builder.RegisterExclusiveInput();
+
+            // Addressable
+            builder.Register<AssetManager>(Lifetime.Singleton).AsImplementedInterfaces();
+
+            // InputLayer
+            var inputActions = new InputActions();
+            builder.RegisterInstance(inputActions);
+            builder.RegisterInstance(inputActions.asset);
+            builder.RegisterDisposeCallback(_ => inputActions.Dispose());
+            builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces();
+
+            // Language
+            builder.RegisterInstance(supportedLanguageSettings);
+            builder.Register<SupportedLanguageService>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.Register<LanguageService>(Lifetime.Singleton).AsImplementedInterfaces();
+
+            // Font
+            builder.RegisterInstance(languageFontSettings);
+            builder.Register<FontService>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.RegisterBuildCallback(container => container.Resolve<IFontService>());
+
+            // TextTable
+            builder.Register<TextTableLoader>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.Register<TextTableService>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.RegisterBuildCallback(container => container.Resolve<ITextTableService>());
+
+            // ScreenStack
+            builder.Register<ScreenStackModuleProxy>(Lifetime.Singleton).AsImplementedInterfaces();
+        }
+    }
+}
+```
+
+> **FontService와 TextTableService에 `RegisterBuildCallback`이 필요한 이유**  
+> VContainer는 기본적으로 싱글턴을 처음 Resolve할 때 생성합니다. FontService와 TextTableService는 `ProductEntryPoint`에서 `SetLanguage`가 호출되기 전에 `ILanguageService`에 핸들러를 등록해 두어야 합니다. 이를 생략하면 첫 번째 언어 전환이 끝난 시점에 폰트와 텍스트가 아직 로드되지 않아 UI가 올바르게 표시되지 않습니다.
+
+```csharp
+// Assets/YourProduct/Runtime/Scripts/Core/ProductLifetimeScopeSettings.cs
+using UnityEngine;
+
+namespace YourProduct.Core
+{
+    [CreateAssetMenu(fileName = "ProductLifetimeScopeSettings", menuName = "YourProduct/ProductLifetimeScopeSettings")]
+    public class ProductLifetimeScopeSettings : ScriptableObject
+    {
+    }
+}
+```
+
+`ProductEntryPoint`는 씬 매니저에 부모 스코프를 설정하고, 단말기의 언어를 바탕으로 처음 사용할 언어를 정한 다음 앱을 시작합니다.
+
+```csharp
+// Assets/YourProduct/Runtime/Scripts/Core/ProductEntryPoint.cs
+using System.Linq; // Language
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using Lighthouse.Scene;
+using LighthouseExtends.Language; // Language
+using UnityEngine; // Language
+using VContainer;
+using VContainer.Unity;
+
+namespace YourProduct.Core
+{
+    public class ProductEntryPoint : IAsyncStartable
+    {
+        readonly ProductLifetimeScope productLifetimeScope;
+        readonly IMainSceneManager mainSceneManager;
+        readonly IModuleSceneManager moduleSceneManager;
+        readonly IApplicationLauncher applicationLauncher;
+        readonly ILanguageService languageService; // Language
+        readonly ISupportedLanguageService supportedLanguageService; // Language
+
+        [Inject]
+        public ProductEntryPoint(
+            ProductLifetimeScope productLifetimeScope,
+            IMainSceneManager mainSceneManager,
+            IModuleSceneManager moduleSceneManager,
+            ILanguageService languageService, // Language
+            ISupportedLanguageService supportedLanguageService, // Language
+            IApplicationLauncher applicationLauncher)
+        {
+            this.productLifetimeScope = productLifetimeScope;
+            this.mainSceneManager = mainSceneManager;
+            this.moduleSceneManager = moduleSceneManager;
+            this.applicationLauncher = applicationLauncher;
+            this.languageService = languageService; // Language
+            this.supportedLanguageService = supportedLanguageService; // Language
+        }
+
+        // Language: 단말기의 언어. 지원하지 않는 언어이면 기본 언어.
+        string GetFirstLanguage()
+        {
+            var language = Application.systemLanguage switch
+            {
+                SystemLanguage.Japanese => "ja",
+                SystemLanguage.ChineseSimplified => "zh",
+                SystemLanguage.ChineseTraditional => "zh",
+                SystemLanguage.Korean => "ko",
+                _ => "en",
+            };
+            return supportedLanguageService.SupportedLanguages.Contains(language) ? language : supportedLanguageService.DefaultLanguage;
+        }
+
+        public async UniTask StartAsync(CancellationToken cancellation)
+        {
+            // 각 씬의 LifetimeScope는 이 스코프의 자식이 됩니다.
+            mainSceneManager.SetEnqueueParentLifetimeScope(() => LifetimeScope.EnqueueParent(productLifetimeScope));
+            moduleSceneManager.SetEnqueueParentLifetimeScope(() => LifetimeScope.EnqueueParent(productLifetimeScope));
+
+            await languageService.SetLanguage(GetFirstLanguage(), cancellation); // Language
+
+            await applicationLauncher.Launch(cancellation);
+        }
+    }
+}
+```
+
+### 4-4. InputBlocker Prefab 생성
+
+Lighthouse는 씬 전환 중의 입력을 이 Prefab으로 막습니다. `StaticResources/LighthouseImplement`에 `InputBlocker.prefab`을 만듭니다:
+
+```
+InputBlocker             LHInputBlocker
+└── Canvas               Canvas, Canvas Scaler, Graphic Raycaster
+    └── Blocker          LHRaycastTargetObject   (꺼 둔다)
+```
+
+| 컴포넌트 | 필드 | 값 |
+|---|---|---|
+| Canvas | Render Mode | Screen Space - Camera. **Render Camera** 는 비워 둡니다. UI 카메라는 런타임에 설정됩니다 |
+| Blocker | Rect Transform | Canvas 전체로 늘립니다 (앵커는 0~1, 오프셋은 모두 0) |
+| LHInputBlocker | Blocker Canvas | `Canvas` |
+| LHInputBlocker | System Block Sorting Order | `10000` |
+| LHInputBlocker | Block Sorting Order | `1000` |
+| LHInputBlocker | Blocker Object | `Blocker` |
+
+씬의 Canvas의 **Order in Layer** 는 `1000`보다 작아야 합니다. 시스템 다이얼로그는 두 값 사이에 둡니다([Step 9](./step9.md)).
+
+### 4-5. 나머지 에셋 생성
+
+`StaticResources/LifetimeScope`에 다음 에셋을 만듭니다:
+
+1. `ProductLifetimeScopeSettings.asset`: **Assets > Create > YourProduct > ProductLifetimeScopeSettings** 에서 생성합니다.
+2. `SupportedLanguageSettings.asset` (Language): **Assets > Create > Lighthouse > Language > Supported Language Settings** 에서 생성합니다. **Supported Languages** 에 `en`과 `ja`를, **Default Language** 에 `en`을 설정합니다.
+3. `LanguageFontSettings.asset` (Font): **Assets > Create > Lighthouse > Font > Language Font Settings** 에서 생성합니다. 폰트를 등록하지 않은 언어에서는 텍스트가 자신에게 설정된 폰트를 그대로 사용합니다. TextMesh Pro의 기본 폰트에는 일본어 문자가 없으므로 `ja`에는 등록이 필요합니다. **Window > TextMeshPro > Import TMP Essential Resources** 로 TMP Essential Resources를 임포트하고, 일본어 문자가 있는 폰트 파일을 선택하여 **Assets > Create > TextMeshPro > Font Asset > SDF** 로 폰트 에셋을 만든 다음 설정하세요.
+4. `ProductLifetimeScope.prefab`: `ProductLifetimeScope` 컴포넌트를 붙인 GameObject입니다. 위의 에셋과 `CanvasSceneObject.prefab`, `InputBlocker.prefab`을 각 필드에 설정합니다.
+5. `RootLifetimeScopeData.asset`: **Assets > Create > YourProduct > RootLifetimeScopeSettings** 에서 생성합니다. **Product Lifetime Scope Prefab** 에 `ProductLifetimeScope.prefab`을 설정합니다.
+6. `RootLifetimeScope.prefab`: `RootLifetimeScope` 컴포넌트를 붙인 GameObject입니다. **Root Lifetime Scope Settings** 에 `RootLifetimeScopeData.asset`을 설정합니다.
+7. `VContainerSettings.asset`: **Assets > Create > VContainer > VContainer Settings** 에서 생성합니다. **Root Lifetime Scope** 에 `RootLifetimeScope.prefab`을 설정합니다.
+
+> `VContainerSettings.asset`을 메뉴에서 생성하면 **Project Settings > Player > Preloaded Assets** 에도 추가됩니다. VContainer는 이 목록에서만 설정을 찾을 수 있습니다. 앱은 [Step 8](./step8.md)을 마친 뒤에 시작할 수 있습니다. 그때 시작되지 않으면 이 목록에 들어 있는지 확인하세요.

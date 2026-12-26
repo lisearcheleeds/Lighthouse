@@ -16,14 +16,15 @@
 
 ## 動作要件
 
-| 依存ライブラリ | バージョン |
-|---|---|
-| Unity | 6000.0 以降 (URP) |
-| VContainer | 1.17.0 以降 |
-| UniTask | 2.5.10 以降 |
-| R3 | 1.3.0 以降 |
-| TextMeshPro | 3.x |
-| Input System | 1.17.0 以降 |
+| 依存ライブラリ | バージョン | 使うパッケージ |
+|---|---|---|
+| Unity | 6000.0 以降 (URP) | すべて |
+| VContainer | 1.17.0 以降 | Addressable と Animation 以外のすべて |
+| UniTask | 2.5.10 以降 | InputLayer 以外のすべて |
+| Unity UI（TextMesh Pro を含む） | 2.0.0 以降 | Lighthouse、UIComponent、Font、TextMeshPro |
+| R3 | 1.3.0 以降 | Language、Font、TextTable、TextMeshPro |
+| Input System | 1.17.0 以降 | InputLayer |
+| Addressables | 2.9.1 以降 | Addressable |
 
 ---
 
@@ -44,12 +45,32 @@ https://lisearcheleeds.github.io/LighthouseSample/
 
 ## インストール
 
+Lighthouse と、必要な拡張を入れます。拡張の中には、Lighthouse のほかのパッケージが必要なものがあります。
+
+| パッケージ | 必要なパッケージ |
+|---|---|
+| UIComponent | Lighthouse |
+| ScreenStack | Lighthouse、UIComponent |
+| Font | Language |
+| TextTable | Language |
+| TextMeshPro | Font、Language、TextTable |
+| Addressable、Animation、InputLayer、Language | — |
+
+インストールが終わったら、[セットアップガイド](Docs/ja/setup.md) に進んでください。新しいプロジェクトが動くアプリになるまでを、順に説明しています。
+
 ### 方法 1: Unity Package Manager — Git URL
 
 `Packages/manifest.json` を開き、必要なパッケージを追加します：
 
 ```json
 {
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": ["com.cysharp", "jp.hadashikick", "org.nuget"]
+    }
+  ],
   "dependencies": {
     "com.lisearcheleeds.lighthouse": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/Lighthouse#v1.1.0",
 
@@ -61,14 +82,20 @@ https://lisearcheleeds.github.io/LighthouseSample/
     "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.1.0",
     "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.1.0",
     "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.1.0"
+    "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.1.0",
+
+    "org.nuget.r3": "1.3.0"
   }
 }
 ```
 
-> **注意:** Git URL 方式では依存ライブラリ（UniTask・VContainer・R3 など）は自動解決されません。手動で追加するか [OpenUPM](https://openupm.com) を利用してください。
+- `scopedRegistries` は必須です。UniTask・VContainer・R3 をどこから取るかを Unity に伝えます。これらは Unity が自動で入れます。
+- `org.nuget.r3` は R3 本体のライブラリです。R3 の Unity 用パッケージは、これを自動では入れません。Language・Font・TextTable・TextMeshPro のどれも使わない場合は、書かなくて構いません。
+- Git URL 方式では、Lighthouse のほかのパッケージは自動で追加されません。上の表を見て、必要なものをすべて書いてください。
 
 ### 方法 2: OpenUPM
+
+`Packages/manifest.json` に次の内容を追加します：
 
 ```json
 {
@@ -76,18 +103,52 @@ https://lisearcheleeds.github.io/LighthouseSample/
     {
       "name": "OpenUPM",
       "url": "https://package.openupm.com",
-      "scopes": ["com.lisearcheleeds", "com.cysharp", "jp.hadashikick"]
+      "scopes": ["com.lisearcheleeds", "com.cysharp", "jp.hadashikick", "org.nuget"]
     }
   ],
   "dependencies": {
-    "com.lisearcheleeds.lighthouse": "1.1.0"
+    "com.lisearcheleeds.lighthouse": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.addressable": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.animation": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.inputlayer": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.screenstack": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "1.1.0",
+
+    "org.nuget.r3": "1.3.0"
   }
 }
 ```
 
+これで、すべてのパッケージが入ります。一覧にないパッケージも、ほかのパッケージに必要なので、Unity が自動で追加します。`org.nuget.r3` については、方法 1 を見てください。
+
 ### 方法 3: UnityPackage
 
-[Releases](https://github.com/lisearcheleeds/Lighthouse/releases) から最新の `.unitypackage` をダウンロードし、`Assets > Import Package > Custom Package` からインポートしてください。
+`.unitypackage` には依存ライブラリが入っていません。先に、URP のプロジェクトの `Packages/manifest.json` に追加してください：
+
+```json
+{
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": ["com.cysharp", "jp.hadashikick", "org.nuget"]
+    }
+  ],
+  "dependencies": {
+    "com.cysharp.unitask": "2.5.10",
+    "jp.hadashikick.vcontainer": "1.17.0",
+
+    "com.cysharp.r3": "1.3.0",
+    "org.nuget.r3": "1.3.0",
+    "com.unity.addressables": "2.9.1",
+    "com.unity.inputsystem": "1.17.0"
+  }
+}
+```
+
+最後の 4 つは、それを使うパッケージを入れる時だけ必要です（[動作要件](#動作要件)を参照）。
+
+そのあと、[Releases](https://github.com/lisearcheleeds/Lighthouse/releases) から最新の `.unitypackage` をダウンロードし、`Assets > Import Package > Custom Package` からインポートしてください。`Assets/Lighthouse` と `Assets/LighthouseExtends` のフォルダは、移動しないでください。スクリプトの生成ツールは、デフォルトのテンプレートをこの場所から探します。
 
 ---
 
@@ -157,10 +218,14 @@ LighthouseArchitecture/
 **依存関係・方向**
 
 ```
-ゲームコード
-    └── Lighthouse (ISceneManager, IScreenStackModule, ILanguageService, ...)
-            └── LighthouseExtends (Animation, Font, TextTable, ScreenStack, ...)
+プロダクト ──> LighthouseExtends, Lighthouse
+
+ScreenStack ──> UIComponent ──> Lighthouse
+TextMeshPro ──> Font, TextTable ──> Language
+Addressable, Animation, InputLayer          （Lighthouse のほかのパッケージに依存しない）
 ```
+
+Lighthouse は拡張を知りません。拡張はプロダクトを知りません。
 
 ---
 
@@ -169,15 +234,17 @@ LighthouseArchitecture/
 ### シーンの定義
 
 ```csharp
-// 1. 遷移データクラスの定義
+// 1. 遷移データクラスの定義（YourProductMainSceneId はシーンの一覧から生成されます）
 public class HomeTransitionData : TransitionDataBase
 {
-    public override MainSceneId MainSceneId => SceneIds.Home;
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
 }
 
 // 2. シーンの実装
 public class HomeScene : MainSceneBase<HomeTransitionData>
 {
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
+
     protected override UniTask OnEnter(HomeTransitionData data,
         ISceneTransitionContext context, CancellationToken ct)
     {

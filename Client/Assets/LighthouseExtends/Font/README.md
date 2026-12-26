@@ -23,9 +23,16 @@ Automatically switches `TMP_FontAsset` based on the current language. Subscribes
 ### Register with VContainer
 
 ```csharp
-builder.RegisterComponentInHierarchy<LanguageFontSettings>();
-builder.Register<FontService>(Lifetime.Singleton).As<IFontService>();
+[SerializeField] LanguageFontSettings languageFontSettings; // in your LifetimeScope
+
+builder.RegisterInstance(languageFontSettings);
+builder.Register<FontService>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// Creates the service before the first SetLanguage. Otherwise it misses the change of the language.
+builder.RegisterBuildCallback(container => container.Resolve<IFontService>());
 ```
+
+The service also needs the `ILanguageService` of the [Language package](https://github.com/lisearcheleeds/Lighthouse/blob/master/Client/Assets/LighthouseExtends/Language/README.md).
 
 ### LanguageFontSettings
 

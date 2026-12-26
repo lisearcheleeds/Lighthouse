@@ -15,14 +15,15 @@ The current version is **1.1.0**.
 
 ## Requirements
 
-| Dependency | Version |
-|---|---|
-| Unity | 6000.0 or later (URP) |
-| VContainer | >= 1.17.0 |
-| UniTask | >= 2.5.10 |
-| R3 | >= 1.3.0 |
-| TextMeshPro | 3.x |
-| Input System | >= 1.17.0 |
+| Dependency | Version | Used by |
+|---|---|---|
+| Unity | 6000.0 or later (URP) | All packages |
+| VContainer | >= 1.17.0 | All packages except Addressable and Animation |
+| UniTask | >= 2.5.10 | All packages except InputLayer |
+| Unity UI (includes TextMesh Pro) | >= 2.0.0 | Lighthouse, UIComponent, Font, TextMeshPro |
+| R3 | >= 1.3.0 | Language, Font, TextTable, TextMeshPro |
+| Input System | >= 1.17.0 | InputLayer |
+| Addressables | >= 2.9.1 | Addressable |
 
 ---
 
@@ -43,12 +44,32 @@ https://lisearcheleeds.github.io/LighthouseSample/
 
 ## Installation
 
+Install Lighthouse and the extensions you need. Some extensions need other packages of Lighthouse:
+
+| Package | Needs |
+|---|---|
+| UIComponent | Lighthouse |
+| ScreenStack | Lighthouse, UIComponent |
+| Font | Language |
+| TextTable | Language |
+| TextMeshPro | Font, Language, TextTable |
+| Addressable, Animation, InputLayer, Language | — |
+
+After the installation, follow the [setup guide](Docs/en/setup.md). It takes a new project to a running app.
+
 ### Option 1: Unity Package Manager — Git URL
 
 Open `Packages/manifest.json` and add the packages you need:
 
 ```json
 {
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": ["com.cysharp", "jp.hadashikick", "org.nuget"]
+    }
+  ],
   "dependencies": {
     "com.lisearcheleeds.lighthouse": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/Lighthouse#v1.1.0",
 
@@ -60,14 +81,20 @@ Open `Packages/manifest.json` and add the packages you need:
     "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.1.0",
     "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.1.0",
     "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.1.0"
+    "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.1.0",
+
+    "org.nuget.r3": "1.3.0"
   }
 }
 ```
 
-> **Note:** Dependencies (UniTask, VContainer, R3, etc.) are not resolved automatically with Git URL. Add them to your project manually or via [OpenUPM](https://openupm.com).
+- `scopedRegistries` is required. It tells Unity where to find UniTask, VContainer and R3, which it then installs on its own.
+- `org.nuget.r3` is the library of R3 itself. The Unity package of R3 does not install it. Leave it out when you use none of Language, Font, TextTable and TextMeshPro.
+- With Git URLs, Unity does not add other packages of Lighthouse on its own. Add everything from the table above.
 
 ### Option 2: OpenUPM
+
+Add this to `Packages/manifest.json`:
 
 ```json
 {
@@ -75,18 +102,52 @@ Open `Packages/manifest.json` and add the packages you need:
     {
       "name": "OpenUPM",
       "url": "https://package.openupm.com",
-      "scopes": ["com.lisearcheleeds", "com.cysharp", "jp.hadashikick"]
+      "scopes": ["com.lisearcheleeds", "com.cysharp", "jp.hadashikick", "org.nuget"]
     }
   ],
   "dependencies": {
-    "com.lisearcheleeds.lighthouse": "1.1.0"
+    "com.lisearcheleeds.lighthouse": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.addressable": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.animation": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.inputlayer": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.screenstack": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "1.1.0",
+
+    "org.nuget.r3": "1.3.0"
   }
 }
 ```
 
+This installs all packages. Unity adds the ones that are not in the list on its own, because the others need them. For `org.nuget.r3`, see option 1.
+
 ### Option 3: UnityPackage
 
-Download the latest `.unitypackage` from [Releases](https://github.com/lisearcheleeds/Lighthouse/releases) and import it via `Assets > Import Package > Custom Package`.
+A `.unitypackage` contains no dependencies. Add them to `Packages/manifest.json` first, in a project with URP:
+
+```json
+{
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": ["com.cysharp", "jp.hadashikick", "org.nuget"]
+    }
+  ],
+  "dependencies": {
+    "com.cysharp.unitask": "2.5.10",
+    "jp.hadashikick.vcontainer": "1.17.0",
+
+    "com.cysharp.r3": "1.3.0",
+    "org.nuget.r3": "1.3.0",
+    "com.unity.addressables": "2.9.1",
+    "com.unity.inputsystem": "1.17.0"
+  }
+}
+```
+
+The last four are only for the packages that use them (see [Requirements](#requirements)).
+
+Then download the latest `.unitypackage` from [Releases](https://github.com/lisearcheleeds/Lighthouse/releases) and import it via `Assets > Import Package > Custom Package`. Leave the folders `Assets/Lighthouse` and `Assets/LighthouseExtends` where they are: the script generators look for their default templates there.
 
 ---
 
@@ -156,10 +217,14 @@ LighthouseArchitecture/
 **Dependency direction**
 
 ```
-Game Code
-    └── Lighthouse (ISceneManager, IScreenStackModule, ILanguageService, ...)
-            └── LighthouseExtends (Animation, Font, TextTable, ScreenStack, ...)
+Your product ──> LighthouseExtends, Lighthouse
+
+ScreenStack ──> UIComponent ──> Lighthouse
+TextMeshPro ──> Font, TextTable ──> Language
+Addressable, Animation, InputLayer          (no other package of Lighthouse)
 ```
+
+Lighthouse does not know the extensions, and the extensions do not know your product.
 
 ---
 
@@ -168,15 +233,17 @@ Game Code
 ### Defining a Scene
 
 ```csharp
-// 1. Define a transition data class
+// 1. Define a transition data class (YourProductMainSceneId is generated from the scene list)
 public class HomeTransitionData : TransitionDataBase
 {
-    public override MainSceneId MainSceneId => SceneIds.Home;
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
 }
 
 // 2. Implement a scene
 public class HomeScene : MainSceneBase<HomeTransitionData>
 {
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
+
     protected override UniTask OnEnter(HomeTransitionData data,
         ISceneTransitionContext context, CancellationToken ct)
     {

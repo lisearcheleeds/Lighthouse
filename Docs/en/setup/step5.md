@@ -1,33 +1,30 @@
-# Step 5: Launcher Scene and Launcher Implementation
+# Step 5: Launcher Scene and Launch Process
 
 ## Setup Guide — Table of Contents
 
-- [Step 1: Generate Settings Assets](./step1.md)
-- [Step 2: ScreenStack Setup](./step2.md)
-- [Step 3: TextTable Setup](./step3.md)
-- [Step 4: VContainer LifetimeScope Implementation](./step4.md)
-- [Step 5: Launcher Scene and Launcher Implementation](./step5.md)
-- [Step 6: Create Scene Files and Register to Build Settings](./step6.md)
-- [Step 7: Generate Scene Scripts](./step7.md)
-- [Step 8: Scene LifetimeScope and Base Class Implementation](./step8.md)
+- [Step 1: Generate settings assets](./step1.md)
+- [Step 2: ScreenStack settings](./step2.md)
+- [Step 3: TextTable settings](./step3.md)
+- [Step 4: VContainer LifetimeScope implementation](./step4.md)
+- [Step 5: Launcher scene and launch process](./step5.md)
+- [Step 6: Create scene files and register them in Build Settings](./step6.md)
+- [Step 7: Generate scene scripts](./step7.md)
+- [Step 8: Scene LifetimeScope and base class implementation](./step8.md)
+- [Step 9: Dialogs (ScreenStack)](./step9.md)
 
 ---
 
-### Role of the Launcher Scene
+### 5-1. Create the Launcher Scene
 
 The Launcher scene is the **entry point scene** for the application.  
 It is loaded first when Unity starts and serves as the origin from which VContainer creates the `RootLifetimeScope`.  
 Keep the scene itself as empty as possible — do not put game logic in it.
 
-Lighthouse **treats the scene at index 0 in Build Settings as the Launcher scene** (see [Step 6](./step6.md)). No scene name needs to be configured.
+Create a scene from the **Empty** template (**File > New Scene**) and save it as `Assets/YourProduct/Runtime/Scene/Launcher.unity`.
 
-```
-Build Settings:
-  0: Launcher      ← loaded first on startup
-  1: (game scenes)
-```
+Lighthouse **treats the scene at index 0 in Build Settings as the Launcher scene** (see [step 6](./step6.md)). No scene name needs to be configured.
 
-### Launch and Reboot Flow
+### 5-2. Launch and Reboot Flow
 
 The launch and reboot sequence is owned by Lighthouse's `IApplicationLauncher` (implemented by `ApplicationLauncher`).  
 The product implements `IApplicationLaunchProcess` and only writes what to do at each step.
@@ -48,7 +45,7 @@ Launch()                                   Reboot()
 - Exceptions from each step propagate to the caller as they are. There is no automatic retry.
 - `Reboot()` does not recreate the Root / Product LifetimeScopes (they remain under `DontDestroyOnLoad`).
 
-### Implementing IApplicationLaunchProcess
+`IApplicationLaunchProcess` has these methods:
 
 ```csharp
 public interface IApplicationLaunchProcess
@@ -60,61 +57,48 @@ public interface IApplicationLaunchProcess
 }
 ```
 
-Implementation example:
+You implement it in [step 8](./step8.md), because it names the first scene of your product.
+
+> Do not inject `IApplicationLauncher` into your `IApplicationLaunchProcess` implementation. It creates a circular dependency.
+
+### 5-3. When the First Launch Fails
+
+When `OnFirstLaunch`, `OnLaunch` or the first transition throws (for example because the network is down), `Launch()` throws the exception and the app stays on the empty Launcher scene. `Launch()` can be called only once. After it has failed, start again with `Reboot()`.
+
+If your launch can fail, make this change after [step 8](./step8.md): replace `await applicationLauncher.Launch(cancellation);` in `ProductEntryPoint` with `await LaunchWithRetry(cancellation);`, and add this method. It needs `using System;` and `using UnityEngine;`, and `launchErrorView` stands for a class that you write yourself.
 
 ```csharp
-public sealed class LaunchProcess : IApplicationLaunchProcess
+async UniTask LaunchWithRetry(CancellationToken cancellation)
 {
-    UniTask IApplicationLaunchProcess.OnFirstLaunch(CancellationToken cancellationToken)
+    var isFirst = true;
+    while (true)
     {
-        // one-time initialization (cache building, etc.)
-        return UniTask.CompletedTask;
-    }
+        try
+        {
+            await (isFirst ? applicationLauncher.Launch(cancellation) : applicationLauncher.Reboot(cancellation));
+            return;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Debug.LogException(e);
+        }
 
-    UniTask IApplicationLaunchProcess.OnLaunch(CancellationToken cancellationToken)
-    {
-        // per-launch initialization (master data loading, etc.)
-        return UniTask.CompletedTask;
-    }
+        isFirst = false;
 
-    UniTask IApplicationLaunchProcess.OnPreReboot(CancellationToken cancellationToken)
-    {
-        // cleanup before rebooting (disconnecting from the server, discarding game state, etc.)
-        return UniTask.CompletedTask;
-    }
-
-    TransitionDataBase IApplicationLaunchProcess.GetEntryTransitionData()
-    {
-        return new SplashTransitionData();
+        // Your own screen with a retry button. Keep it outside of the Launcher scene, because Reboot loads that scene again.
+        await launchErrorView.WaitForRetryClick(cancellation);
     }
 }
 ```
 
-> Do not inject `IApplicationLauncher` into your `IApplicationLaunchProcess` implementation. It creates a circular dependency.
-
-### DI Registration and Launch
-
-Register `ApplicationLauncher` and the product's `IApplicationLaunchProcess` implementation in `ProductLifetimeScope` (see [Step 4](./step4.md)).
-
-```csharp
-builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();
-```
-
-Call `Launch()` from `ProductEntryPoint`.
-
-```csharp
-await applicationLauncher.Launch(cancellation);
-```
-
-### Rebooting
+### 5-4. Rebooting
 
 Call `IApplicationLauncher.Reboot()` in situations such as returning to the title or after an exception occurs during a transition.
 
 ```csharp
 try
 {
-    await sceneManager.TransitionScene(new HomeTransitionData());
+    await sceneManager.TransitionScene(new HomeScene.HomeTransitionData());
 }
 catch (Exception e) when (e is not OperationCanceledException)
 {
@@ -130,7 +114,7 @@ catch (Exception e) when (e is not OperationCanceledException)
 - Calling `Launch()` twice throws `InvalidOperationException`.
 - There is no need to call `ISceneManager.PreReboot()` directly. Calling it during a scene transition throws `InvalidOperationException`.
 
-### Full Startup Flow
+### 5-5. Full Startup Flow
 
 ```
 Unity starts
@@ -148,7 +132,7 @@ Unity starts
 
 ### Migrating from 1.0.x
 
-The 1.0.x setup guide had the product implement `ILauncher` / `Launcher` and call Unity's `SceneManager` directly. In 1.1.0, replace it as follows.
+The 1.0.x setup guide had the product implement `ILauncher` / `Launcher` and call Unity's `SceneManager` directly. Since 1.1.0, Lighthouse does this. Replace it as follows.
 
 1. Delete the product's `ILauncher` / `Launcher` and move its logic into an `IApplicationLaunchProcess` implementation.
    - `FirstLaunchProcess()` → `OnFirstLaunch()`

@@ -5,7 +5,7 @@
 
 # Lighthouse
 
-[VContainer](https://github.com/hadashiA/VContainer)과 [UniTask](https://github.com/Cysharp/UniTask)를 기반으로 구조화된 씬 관리 시스템, 다이얼로그 스택, 확장 가능한 런타임 모듈을 제공하는 Unity 애플리케이션 프레임워크입니다.
+[VContainer](https://github.com/hadashiA/VContainer)와 [UniTask](https://github.com/Cysharp/UniTask)를 기반으로 구조화된 씬 관리 시스템, 다이얼로그 스택, 확장 가능한 런타임 모듈을 제공하는 Unity 애플리케이션 프레임워크입니다.
 
 현재 버전은 **1.1.0**입니다.
 
@@ -15,14 +15,15 @@
 
 ## 요구 사항
 
-| 의존 라이브러리 | 버전 |
-|---|---|
-| Unity | 6000.0 이상 (URP) |
-| VContainer | 1.17.0 이상 |
-| UniTask | 2.5.10 이상 |
-| R3 | 1.3.0 이상 |
-| TextMeshPro | 3.x |
-| Input System | 1.17.0 이상 |
+| 의존 라이브러리 | 버전 | 사용하는 패키지 |
+|---|---|---|
+| Unity | 6000.0 이상 (URP) | 전체 |
+| VContainer | 1.17.0 이상 | Addressable과 Animation을 제외한 전체 |
+| UniTask | 2.5.10 이상 | InputLayer를 제외한 전체 |
+| Unity UI (TextMesh Pro 포함) | 2.0.0 이상 | Lighthouse, UIComponent, Font, TextMeshPro |
+| R3 | 1.3.0 이상 | Language, Font, TextTable, TextMeshPro |
+| Input System | 1.17.0 이상 | InputLayer |
+| Addressables | 2.9.1 이상 | Addressable |
 
 ---
 
@@ -43,12 +44,32 @@ https://lisearcheleeds.github.io/LighthouseSample/
 
 ## 설치
 
+Lighthouse와 필요한 확장을 설치합니다. 일부 확장은 Lighthouse의 다른 패키지가 필요합니다.
+
+| 패키지 | 필요한 패키지 |
+|---|---|
+| UIComponent | Lighthouse |
+| ScreenStack | Lighthouse, UIComponent |
+| Font | Language |
+| TextTable | Language |
+| TextMeshPro | Font, Language, TextTable |
+| Addressable, Animation, InputLayer, Language | — |
+
+설치가 끝나면 [세팅 가이드](Docs/ko/setup.md)로 진행하세요. 새 프로젝트가 동작하는 앱이 되기까지의 과정을 순서대로 설명합니다.
+
 ### 방법 1: Unity Package Manager — Git URL
 
 `Packages/manifest.json`을 열어 필요한 패키지를 추가합니다:
 
 ```json
 {
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": ["com.cysharp", "jp.hadashikick", "org.nuget"]
+    }
+  ],
   "dependencies": {
     "com.lisearcheleeds.lighthouse": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/Lighthouse#v1.1.0",
 
@@ -60,14 +81,20 @@ https://lisearcheleeds.github.io/LighthouseSample/
     "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.1.0",
     "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.1.0",
     "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.1.0"
+    "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.1.0",
+
+    "org.nuget.r3": "1.3.0"
   }
 }
 ```
 
-> **주의:** Git URL 방식에서는 의존 라이브러리(UniTask, VContainer, R3 등)가 자동으로 설치되지 않습니다. 수동으로 추가하거나 [OpenUPM](https://openupm.com)을 사용하세요.
+- `scopedRegistries`는 필수입니다. UniTask, VContainer, R3를 어디에서 가져올지 Unity에 알려 줍니다. 이 라이브러리들은 Unity가 자동으로 설치합니다.
+- `org.nuget.r3`는 R3 본체 라이브러리입니다. R3의 Unity용 패키지는 이것을 자동으로 설치하지 않습니다. Language, Font, TextTable, TextMeshPro 중 어느 것도 사용하지 않는다면 적지 않아도 됩니다.
+- Git URL 방식에서는 Lighthouse의 다른 패키지가 자동으로 추가되지 않습니다. 위의 표를 보고 필요한 패키지를 모두 적으세요.
 
 ### 방법 2: OpenUPM
+
+`Packages/manifest.json`에 다음 내용을 추가합니다:
 
 ```json
 {
@@ -75,18 +102,52 @@ https://lisearcheleeds.github.io/LighthouseSample/
     {
       "name": "OpenUPM",
       "url": "https://package.openupm.com",
-      "scopes": ["com.lisearcheleeds", "com.cysharp", "jp.hadashikick"]
+      "scopes": ["com.lisearcheleeds", "com.cysharp", "jp.hadashikick", "org.nuget"]
     }
   ],
   "dependencies": {
-    "com.lisearcheleeds.lighthouse": "1.1.0"
+    "com.lisearcheleeds.lighthouse": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.addressable": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.animation": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.inputlayer": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.screenstack": "1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "1.1.0",
+
+    "org.nuget.r3": "1.3.0"
   }
 }
 ```
 
+이것으로 모든 패키지가 설치됩니다. 목록에 없는 패키지도 다른 패키지에 필요하므로 Unity가 자동으로 추가합니다. `org.nuget.r3`에 대해서는 방법 1을 참조하세요.
+
 ### 방법 3: UnityPackage
 
-[Releases](https://github.com/lisearcheleeds/Lighthouse/releases)에서 최신 `.unitypackage`를 다운로드하여 `Assets > Import Package > Custom Package`로 임포트하세요.
+`.unitypackage`에는 의존 라이브러리가 들어 있지 않습니다. 먼저 URP 프로젝트의 `Packages/manifest.json`에 추가하세요:
+
+```json
+{
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": ["com.cysharp", "jp.hadashikick", "org.nuget"]
+    }
+  ],
+  "dependencies": {
+    "com.cysharp.unitask": "2.5.10",
+    "jp.hadashikick.vcontainer": "1.17.0",
+
+    "com.cysharp.r3": "1.3.0",
+    "org.nuget.r3": "1.3.0",
+    "com.unity.addressables": "2.9.1",
+    "com.unity.inputsystem": "1.17.0"
+  }
+}
+```
+
+마지막 4개는 그것을 사용하는 패키지를 설치할 때만 필요합니다([요구 사항](#요구-사항) 참조).
+
+그런 다음 [Releases](https://github.com/lisearcheleeds/Lighthouse/releases)에서 최신 `.unitypackage`를 다운로드하여 `Assets > Import Package > Custom Package`로 임포트하세요. `Assets/Lighthouse`와 `Assets/LighthouseExtends` 폴더는 옮기지 마세요. 스크립트 생성기는 기본 템플릿을 이 위치에서 찾습니다.
 
 ---
 
@@ -95,14 +156,14 @@ https://lisearcheleeds.github.io/LighthouseSample/
 ### 씬 시스템 (`Lighthouse`)
 
 - **씬 스택 관리** — 씬은 전환할 때마다 스택에 쌓이며, 이전 화면으로 돌아가는 기능을 제공합니다.
-- **메인 + 모듈 씬 모델** — 게임 화면은 하나 이상의 메인 씬과 여러 모듈 씬을 조합하여 표현됩니다. 헤더나 배경 같은 공통 UI는 그대로 유지하면서 화면 중앙의 콘텐츠만 교체하는 표현이 가능합니다.
+- **메인 + 모듈 씬 모델** — 게임 화면은 하나 이상의 메인 씬과 여러 모듈 씬을 조합하여 표현됩니다. 헤더나 배경 같은 공통 UI는 그대로 유지하면서 화면 중앙의 콘텐츠만 교체할 수 있습니다.
 - **씬 캐싱** — 씬은 `SceneGroup`이라는 단위로 로드/언로드됩니다. 씬으로 전환할 때 같은 `SceneGroup`에 속한 다른 메인 씬과 모듈 씬도 동시에 로드되어 캐시됩니다. `SceneGroup`은 프로덕트 측에서 정의하므로, 단일 SceneGroup을 구성하여 사용자 경험과 성능 사이의 균형을 조정할 수 있습니다.
 - **페이즈 / 스텝 파이프라인** — 씬 전환은 순서가 있는 페이즈(예: `OutAnimationPhase`, `LoadSceneGroupPhase`, `EnterScenePhase`)로 구성되며, 각 페이즈는 병렬 스텝을 포함합니다. 시퀀스는 프로덕트 측에서 `ISceneTransitionSequenceProvider`를 정의하여 교체할 수 있습니다.
 - **전환 타입** — `Exclusive`(아웃/인 애니메이션 전환)와 `Cross`(크로스페이드)가 내장되어 있습니다. `Auto`는 씬 그룹에 따라 적절한 타입을 자동 선택합니다.
 - **씬 기반 클래스** — `MainSceneBase<TTransitionData>`와 `ModuleSceneBase`가 활성화, 애니메이션 훅, Canvas 주입을 처리합니다. Canvas 변형(`CanvasMainSceneBase`, `CanvasModuleSceneBase`)은 CanvasGroup 알파 제어를 추가합니다.
 - **카메라 스택 관리** — `SceneCameraManager`가 각 전환 시 URP 카메라 스택을 재구성하여 Base/Overlay 역할과 깊이 순서를 자동으로 지정합니다.
 - **뒤로 가기 내비게이션** — `SceneManager`가 전환 이력 스택을 유지하고 `CanTransition = false` / `CanBackTransition = false` 항목을 건너뛰며 올바른 뒤로 가기 대상을 결정합니다. 돌아갈 대상이 없는 Back은 아무것도 하지 않으며, `backMainSceneId`로 이력을 잘라 지정한 씬으로 돌아가게 할 수도 있습니다. 전환 중의 요청은 조용히 버리지 않고 예외를 던집니다.
-- **씬 이력** — 이력의 각 항목은 `SceneHistoryEntryId`를 가집니다. `ISceneHistory`로 다른 모듈이 어떤 항목이 이력에서 빠졌는지 받을 수 있으므로(`ISceneHistoryObserver`), 항목별로 가진 상태를 올바른 시점에 해제할 수 있습니다.
+- **씬 이력** — 이력의 각 항목은 `SceneHistoryEntryId`를 가집니다. `ISceneHistory`를 통해 다른 모듈은 어떤 항목이 이력에서 빠졌는지 통지받을 수 있으므로(`ISceneHistoryObserver`), 항목별로 가진 상태를 올바른 시점에 해제할 수 있습니다.
 - **실행과 재시작** — `ApplicationLauncher`가 실행·재시작 절차(Launcher 씬 재로드, `PreReboot`, 첫 씬으로의 전환, Launcher 씬 언로드)를 담당합니다. 프로덕트는 `IApplicationLaunchProcess`의 각 처리만 구현하면 됩니다.
 
 ### 스크린 스택 (`LighthouseExtends.ScreenStack`)
@@ -112,13 +173,13 @@ https://lisearcheleeds.github.io/LighthouseSample/
 - **입력 차단** — `ScreenStackBackgroundInputBlocker`가 최상단 스크린 뒤에 전체 화면 레이캐스트 타겟을 배치하여 터치 관통을 방지합니다.
 - **씬 일시 정지 & 재개** — `ScreenStackModuleSceneBase`가 씬 전환 이벤트에 훅하여 전진 이탈 시 스택을 일시 정지하고 뒤로 가기 진입 시 재개하여 씬 전환 간 상태를 보존합니다. 일시 정지한 스택은 씬 이력 항목별로 저장하고, 그 항목이 이력에서 빠질 때 폐기합니다.
 - **프록시 패턴** — `ScreenStackModuleProxy`(씬 스코프)가 `ScreenStackModule`(모듈 스코프)에 연결하여 모든 DI 스코프에서 스택 API에 접근할 수 있습니다.
-- **코드 생성** — `ScreenStackDialogScriptGeneratorWindow`와 `ScreenStackEntityFactoryGenerator`가 템플릿으로부터 다이얼로그 스크립트 보일러플레이트와 `ScreenStackEntityFactory` 스위치 테이블을 생성합니다. 팩토리는 타입 이름을 완전한 이름으로 쓰며, 다이얼로그 타입을 삭제·이름 변경·이동해도 자동으로 복구됩니다.
+- **코드 생성** — `ScreenStackDialogScriptGeneratorWindow`와 `ScreenStackEntityFactoryGenerator`가 템플릿으로부터 다이얼로그 스크립트 보일러플레이트와 `ScreenStackEntityFactory` 스위치 테이블을 생성합니다. 팩토리는 타입을 네임스페이스까지 포함한 전체 이름으로 참조하며, 다이얼로그 타입을 삭제·이름 변경·이동해도 자동으로 복구됩니다.
 
 ### 확장 모듈 (`LighthouseExtends`)
 
 | 모듈 | 설명 |
 |---|---|
-| **Addressable** | `AssetManager` — 참조 카운트 방식의 Addressables 래퍼. 스코프 단위의 에셋 수명 관리와 병렬 로드를 지원합니다. 없는 것이 사양상 올바른 에셋에는 `ExistsAsync` / `LoadIfExistsAsync`를 사용할 수 있습니다. |
+| **Addressable** | `AssetManager` — 참조 카운트 방식의 Addressables 래퍼. 스코프 단위의 에셋 수명 관리와 병렬 로드를 지원합니다. 사양상 없어도 되는 에셋에는 `ExistsAsync` / `LoadIfExistsAsync`를 사용할 수 있습니다. |
 | **Animation** | `LHTransitionAnimator` / `LHSceneTransitionAnimator` — `PlayableGraph`를 통한 In/Out 클립 재생. 방향별 시작 딜레이와 상호 배타 지원. |
 | **Language** | `LanguageService` — 반응형 언어 전환. `CurrentLanguage` 업데이트 전에 등록된 핸들러가 병렬로 호출됩니다. |
 | **Font** | `FontService` — `ILanguageService`를 구독하여 언어 변경 시마다 `LanguageFontSettings`에서 `CurrentFont`(TMP_FontAsset)를 업데이트합니다. |
@@ -156,10 +217,14 @@ LighthouseArchitecture/
 **의존 방향**
 
 ```
-게임 코드
-    └── Lighthouse (ISceneManager, IScreenStackModule, ILanguageService, ...)
-            └── LighthouseExtends (Animation, Font, TextTable, ScreenStack, ...)
+프로덕트 ──> LighthouseExtends, Lighthouse
+
+ScreenStack ──> UIComponent ──> Lighthouse
+TextMeshPro ──> Font, TextTable ──> Language
+Addressable, Animation, InputLayer          (Lighthouse의 다른 패키지에 의존하지 않음)
 ```
+
+Lighthouse는 확장을 알지 못하고, 확장은 프로덕트를 알지 못합니다.
 
 ---
 
@@ -168,15 +233,17 @@ LighthouseArchitecture/
 ### 씬 정의
 
 ```csharp
-// 1. 전환 데이터 클래스 정의
+// 1. 전환 데이터 클래스 정의 (YourProductMainSceneId는 씬 목록에서 생성됩니다)
 public class HomeTransitionData : TransitionDataBase
 {
-    public override MainSceneId MainSceneId => SceneIds.Home;
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
 }
 
 // 2. 씬 구현
 public class HomeScene : MainSceneBase<HomeTransitionData>
 {
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
+
     protected override UniTask OnEnter(HomeTransitionData data,
         ISceneTransitionContext context, CancellationToken ct)
     {

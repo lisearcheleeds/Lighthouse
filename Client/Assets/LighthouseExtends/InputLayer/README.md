@@ -20,8 +20,12 @@ Stack-based input dispatch over `InputActionAsset`. Events are dispatched from t
 ### Register with VContainer
 
 ```csharp
-builder.RegisterComponentInHierarchy<InputActionAsset>();
-builder.Register<InputLayerController>(Lifetime.Singleton).As<IInputLayerController>().AsSelf();
+// InputActions is the C# class that Unity generates from your Input Actions asset
+var inputActions = new InputActions();
+builder.RegisterInstance(inputActions);
+builder.RegisterInstance(inputActions.asset); // the InputActionAsset that the controller listens to
+builder.RegisterDisposeCallback(_ => inputActions.Dispose());
+builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces();
 ```
 
 ### Implement IInputLayer
