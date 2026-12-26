@@ -428,13 +428,10 @@ namespace YourProduct.View.Base
             return inputActions.Scene;
         }
 
+        // 전환 중에는 호출되지 않습니다. Step 4의 등록에 따라 입력이 차단된 동안에는 InputLayer도 멈추기 때문입니다.
         protected virtual void OnBack()
         {
-            // InputLayer는 전환 중에도 호출됩니다. 그때 BackScene을 호출하면 예외가 발생합니다.
-            if (!sceneManager.IsTransition)
-            {
-                sceneManager.BackScene().Forget();
-            }
+            sceneManager.BackScene().Forget();
         }
 
         protected override async UniTask OnEnter(ISceneTransitionContext context, CancellationToken cancelToken)

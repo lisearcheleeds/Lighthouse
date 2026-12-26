@@ -152,6 +152,7 @@ namespace YourProduct.Core
 
 ```csharp
 // Assets/YourProduct/Runtime/Scripts/Core/ProductLifetimeScope.cs
+using Lighthouse.Input; // InputLayer
 using Lighthouse.Scene;
 using Lighthouse.Scene.SceneCamera;
 using LighthouseExtends.Addressable; // Addressable
@@ -213,9 +214,13 @@ namespace YourProduct.Core
             // InputLayer
             var inputActions = new InputActions();
             builder.RegisterInstance(inputActions);
-            builder.RegisterInstance(inputActions.asset);
             builder.RegisterDisposeCallback(_ => inputActions.Dispose());
-            builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces();
+            builder.Register<IInputLayerController>(container =>
+            {
+                // 씬 전환 중처럼 입력이 차단된 동안에는 레이어에도 전달되지 않습니다.
+                var inputBlocker = container.Resolve<IInputBlocker>();
+                return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
+            }, Lifetime.Singleton);
 
             // Language
             builder.RegisterInstance(supportedLanguageSettings);

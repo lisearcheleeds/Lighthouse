@@ -401,7 +401,9 @@ namespace YourProduct.View.Base
             await base.OnEnter(isResume);
 
             currentInputLayer = new DefaultScreenStackInputLayer(inputActions, OnBack);
-            inputLayerController.PushLayer(currentInputLayer, inputActions.Scene);
+
+            // 对话框只使用 Back。它的优先级为 1，因此无论哪一方后推入，都会保持在优先级为 0 的场景之上。
+            inputLayerController.PushLayer(currentInputLayer, new[] { inputActions.Scene.Back }, 1);
         }
 
         public override async UniTask OnLeave()

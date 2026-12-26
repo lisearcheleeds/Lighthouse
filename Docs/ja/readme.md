@@ -866,13 +866,33 @@ lhText.SetTextData(new TextData("RetryCount", new Dictionary<string, object> { [
 
 `InputActionAsset` 上でスタック型の入力ディスパッチを提供します。最前面のレイヤーから順にイベントを渡し、消費またはブロックされたら下のレイヤーには届きません。
 
+### 登録
+
+```csharp
+builder.Register<IInputLayerController>(container =>
+{
+    var inputBlocker = container.Resolve<IInputBlocker>();
+    return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
+}, Lifetime.Singleton);
+```
+
+シーン遷移中や、ダイアログを開閉している間など、`IInputBlocker` が入力を止めている間は、レイヤーに新しい入力が届きません。入力ブロッカーより手前に出るシステムダイアログのレイヤーにも届きません。届くのは、それより前に押した操作を受け取ったレイヤーへの、その操作の `canceled` だけです。その間に押したボタンは、押し直すまで無視されます。スティックなどの値は、止めるのが終わった後の最初の変化から、また届きます。
+
+2 番目の引数を渡さなければ、入力を止めている間もレイヤーに届きます。`builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces()` も同じ動作で、`InputActionAsset` をコンテナから受け取ります。
+
 ### 使い方
 
 ```csharp
-// レイヤーをプッシュ（ActionMap が自動で有効化される）
+// レイヤーをプッシュし、ActionMap を有効にする。他のマップのものも含め、有効なアクションがすべて届く
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// 最前面のレイヤーをポップ
+// レイヤーをプッシュし、指定したアクションだけを有効にする。他のアクションは届かない
+inputLayerController.PushLayer(myLayer, new[] { inputActions.Scene.Back });
+
+// 優先度を指定する（既定は 0）。優先度の高いレイヤーは、後から何をプッシュしても上に残る
+inputLayerController.PushLayer(myLayer, new[] { inputActions.Scene.Back }, 1);
+
+// 最後にプッシュしたレイヤーをポップ
 inputLayerController.PopLayer();
 
 // 特定のレイヤーを指定してポップ
@@ -915,7 +935,14 @@ public class HomeInputLayer : IInputLayer
 
 `canceled` だけは例外です。アクションの `started` か `performed` を受け取ったレイヤーには、スタックに残っている間、上位レイヤーが消費・遮断していても、そのアクションの `canceled` が必ず届きます。放した時に何かを始めるレイヤーは、上位レイヤーが遮断している間にも呼ばれることを前提に書いてください。
 
-同じ `ActionMap` を参照するレイヤーが残っている場合、ポップ時に `ActionMap` は無効化されません。
+なお、**Tap**・**Slow Tap**・**Multi Tap** の `performed` の後と、**Pass Through** のアクションでは、Input System が `canceled` を送りません。この `performed` が届かなかったレイヤーには、そのアクションの次の `canceled` があれば、それが届きます。
+
+ポップしたレイヤーのアクションは無効になります。ただし、スタックに残っている他のレイヤーが使っているアクションは、有効なままです。
+
+次の 2 つに注意してください。
+
+- 止まるのはイベントだけです。`action.ReadValue` や `Keyboard.current` で値を直接読むコードには、ダイアログの後ろでも、入力を止めている間でも、値が届きます。
+- 有効な 2 つのマップに同じキーを割り当てると、アクションが 2 つ発生します。片方を消費しても、もう片方は下位レイヤーに届きます。
 
 ---
 
@@ -932,7 +959,21 @@ UI に関する汎用コンポーネント群です。`LHCanvasSceneObject` と 
 
 - 同時に複数の `LHButton` が押された場合、最初のタップのみ有効になります
 - アプリがバックグラウンドになった場合、押下状態を自動でリセットします
-- `ExclusiveInputService` が未登録の場合は通常の `Button` と同じ動作をします
+- `ExclusiveInputService` が未登録の場合は、通常の `Button` と同じように、複数のボタンを同時に押せます
+- キーやゲームパッドの決定操作は、手前に何があっても、選択中のボタンを押します。`LHButton` は、シーン遷移中やダイアログの後ろのように、見えている部分の中心と四隅が `LHInputBlocker` か `LHRaycastTargetObject` に覆われている間、この操作を無視します。上に重なった小さいボタンのヒット領域だけでは、無視しません。見えていないボタンや、レイキャストを受ける Graphic がないボタンでは、画面全体を覆うものだけが対象です
+
+### LHButtonHitChecker
+
+見えている部分の中心か、ピボットの位置をタップした時と同じように、コードから `LHButton` を押します。ボタンが操作できない状態の時や、何かに覆われている時は、何も起きません。画面のボタンと同じ操作を、キーでもできるようにする時に使います。
+
+```csharp
+void OnBack()
+{
+    LHButtonHitChecker.TryClick(closeButton);
+}
+```
+
+`TryClick` は、ボタンを押したかどうかを返します。`IsHittable` は、今押せるかどうかを調べるだけです。
 
 ### ExclusiveInputService
 
@@ -965,6 +1006,8 @@ using (inputBlocker.Block<HomePresenter>())
     await LoadAsync();
 }
 ```
+
+`IsBlocked` は、ブロックが残っている間 `true` です。[InputLayer](#inputlayer) は、これを使ってキー操作も止めます。`IInputBlocker` を自分で実装する場合は、`IsBlocked` も実装してください。デフォルトは `false` なので、そのままではキー操作が止まりません。
 
 ### DefaultCanvasSceneEditorOnlyObject
 

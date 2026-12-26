@@ -401,7 +401,9 @@ namespace YourProduct.View.Base
             await base.OnEnter(isResume);
 
             currentInputLayer = new DefaultScreenStackInputLayer(inputActions, OnBack);
-            inputLayerController.PushLayer(currentInputLayer, inputActions.Scene);
+
+            // 다이얼로그는 Back만 사용합니다. 우선순위가 1이므로 어느 쪽을 나중에 푸시해도 우선순위가 0인 씬보다 위에 남습니다.
+            inputLayerController.PushLayer(currentInputLayer, new[] { inputActions.Scene.Back }, 1);
         }
 
         public override async UniTask OnLeave()

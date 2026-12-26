@@ -428,13 +428,10 @@ namespace YourProduct.View.Base
             return inputActions.Scene;
         }
 
+        // 遷移中には呼ばれません。Step 4 の登録で、入力を止めている間は InputLayer も止まるからです。
         protected virtual void OnBack()
         {
-            // InputLayer は遷移中にも呼ばれます。その時に BackScene を呼ぶと例外になります。
-            if (!sceneManager.IsTransition)
-            {
-                sceneManager.BackScene().Forget();
-            }
+            sceneManager.BackScene().Forget();
         }
 
         protected override async UniTask OnEnter(ISceneTransitionContext context, CancellationToken cancelToken)
