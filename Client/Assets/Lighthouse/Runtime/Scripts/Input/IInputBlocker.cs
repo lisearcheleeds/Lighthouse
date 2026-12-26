@@ -3,14 +3,20 @@ using System;
 namespace Lighthouse.Input
 {
     /// <summary>
-    /// This class is for blocking full-screen input.
-    /// This functionality needs to be implemented on the production side.
-    /// If necessary, it is recommended to implement the Sample directly.
-    /// https://github.com/lisearcheleeds/LighthouseSample/blob/master/Client/Assets/LighthouseExtends/UIComponent/Runtime/Scripts/InputBlocker/LHInputBlocker.cs
+    /// Blocks the input of the whole screen, for example during scene transitions.
+    /// The product registers an implementation. LHInputBlocker of LighthouseExtends.UIComponent can be used as it is.
     /// </summary>
     public interface IInputBlocker
     {
+        /// <summary>
+        /// Holds a block for the owner type T until it is released. Blocks are counted, so every one of them has to be released.
+        /// Release it with either Dispose of the returned handle or UnBlock. Doing both releases it only once.
+        /// </summary>
         IDisposable Block<T>(bool isSystemLayer = false);
+
+        /// <summary>
+        /// Releases the newest block that is still held for the owner type T on the given layer. Does nothing when there is none.
+        /// </summary>
         void UnBlock<T>(bool isSystemLayer = false);
     }
 }
