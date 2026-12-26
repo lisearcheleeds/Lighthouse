@@ -180,8 +180,7 @@ namespace Lighthouse.Editor.ScriptGenerator
                 var templateContent = allText.Substring(firstNewlineIndex + 1);
 
                 var outputAssetPath = $"{outputAssetDir}/{outputFileName}";
-                WriteFromTemplate(templateContent, replacements, AssetPathToFsPath(outputAssetPath));
-                AssetDatabase.ImportAsset(outputAssetPath, ImportAssetOptions.ForceSynchronousImport);
+                WriteFromTemplate(templateContent, replacements, outputAssetPath);
             }
 
             LHLogger.Log($"[SceneScriptGenerator] Generated scene scripts for '{sceneName}' at {outputAssetDir}");
@@ -226,7 +225,7 @@ namespace Lighthouse.Editor.ScriptGenerator
             return null;
         }
 
-        static void WriteFromTemplate(string template, Dictionary<string, string> replacements, string fsPath)
+        static void WriteFromTemplate(string template, Dictionary<string, string> replacements, string assetPath)
         {
             if (string.IsNullOrEmpty(template))
             {
@@ -234,6 +233,7 @@ namespace Lighthouse.Editor.ScriptGenerator
             }
 
             var content = replacements.Aggregate(template, (current, pair) => current.Replace(pair.Key, pair.Value));
+            var fsPath = AssetPathToFsPath(assetPath);
 
             if (File.Exists(fsPath))
             {
@@ -246,7 +246,20 @@ namespace Lighthouse.Editor.ScriptGenerator
                 LHLogger.LogWarning($"[SceneScriptGenerator] Overwriting: {Path.GetFileName(fsPath)}");
             }
 
+            WriteAndImport(content, fsPath, assetPath);
+
+            // While a new *LifetimeScope.cs is imported, VContainer replaces its content with an empty class
+            // (see VContainerSettings.DisableScriptModifier). Put the generated code back.
+            if (File.ReadAllText(fsPath, Encoding.UTF8) != content)
+            {
+                WriteAndImport(content, fsPath, assetPath);
+            }
+        }
+
+        static void WriteAndImport(string content, string fsPath, string assetPath)
+        {
             File.WriteAllText(fsPath, content, new UTF8Encoding(false));
+            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
         }
 
         static string AssetPathToFsPath(string assetPath)

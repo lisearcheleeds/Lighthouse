@@ -58,13 +58,14 @@ namespace InstallCheck
             Expect("Product.LighthouseGenerated.ProductMainSceneId");
             Expect("Product.LighthouseGenerated.ProductModuleSceneId");
 
-            // Step 7.
+            // Step 7. The scopes are checked too: VContainer writes an empty class without a namespace into new *LifetimeScope.cs files.
             Check(settings.SceneScriptTemplates.Length == 2, $"Two default scene templates expected, got {settings.SceneScriptTemplates.Length}.");
             for (var i = 0; i < mainSceneBases.Length; i++)
             {
                 Debug.Log($"[InstallCheck] {mainSceneNames[i]}: {mainSceneBases[i].DropdownLabel}");
                 SceneScriptGenerator.GenerateFiles(mainSceneNames[i], SceneType.MainScene, mainSceneBases[i], settings, settings.SceneScriptTemplates[0]);
                 Expect($"Product.View.Scene.MainScene.{mainSceneNames[i]}.{mainSceneNames[i]}Scene");
+                Expect($"Product.View.Scene.MainScene.{mainSceneNames[i]}.{mainSceneNames[i]}LifetimeScope");
             }
 
             for (var i = 0; i < moduleSceneBases.Length; i++)
@@ -72,6 +73,7 @@ namespace InstallCheck
                 Debug.Log($"[InstallCheck] {moduleSceneNames[i]}: {moduleSceneBases[i].DropdownLabel}");
                 SceneScriptGenerator.GenerateFiles(moduleSceneNames[i], SceneType.ModuleScene, moduleSceneBases[i], settings, settings.SceneScriptTemplates[1]);
                 Expect($"Product.View.Scene.ModuleScene.{moduleSceneNames[i]}.{moduleSceneNames[i]}ModuleScene");
+                Expect($"Product.View.Scene.ModuleScene.{moduleSceneNames[i]}.{moduleSceneNames[i]}LifetimeScope");
             }
 
             AssetDatabase.SaveAssets();
