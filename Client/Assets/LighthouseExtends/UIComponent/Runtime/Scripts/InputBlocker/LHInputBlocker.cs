@@ -59,6 +59,13 @@ namespace LighthouseExtends.UIComponent.InputBlocker
 
         void IInputBlocker.UnBlock<T>(bool isSystemLayer)
         {
+            // Cleanup code (finally blocks) may release a block after this blocker was destroyed at the end of the application.
+            // There is nothing left to unblock then.
+            if (this == null)
+            {
+                return;
+            }
+
             var ownerType = typeof(T);
 
             if (isSystemLayer)

@@ -116,13 +116,14 @@ try
 {
     await sceneManager.TransitionScene(new HomeTransitionData());
 }
-catch (Exception)
+catch (Exception e) when (e is not OperationCanceledException)
 {
     // 跳转过程中发生异常后，无法保证场景与数据的一致性，因此重启
     await applicationLauncher.Reboot();
 }
 ```
 
+- 跳转途中应用（在编辑器中为 Play Mode）结束时，跳转会抛出 `OperationCanceledException`。这不是失败，请像上面的示例那样把它排除在重启之外。
 - 在场景跳转过程中调用时，会等待跳转结束后再重启。因此，请**不要**在 `OnEnter` 等场景跳转处理内部 await `Reboot()`（跳转无法结束，会一直等待）。从这些地方调用时，请使用 `Reboot().Forget()`。
 - 在重启过程中再次调用 `Reboot()`，会一同等待正在执行的重启完成。重启不会重复执行。
 - 在 `Launch()` 执行过程中调用 `Reboot()` 会抛出 `InvalidOperationException`。`Launch()` 因异常结束后可以调用 `Reboot()`。

@@ -69,6 +69,8 @@ UniTask PreReboot();
 
 `TransitionScene` / `BackScene` / `PreReboot` throw `InvalidOperationException` while `IsTransition` is true (requests are never dropped silently).
 
+`TransitionScene` / `BackScene` throw `OperationCanceledException` when cancelled: the app (or Play Mode) ends, the scope that owns `SceneManager` is disposed, or processing inside the transition is cancelled. The token passed to the scene hooks (`LoadSceneState`, `OnEnter`, `OnLeave`, ...) is cancelled in the first two cases. A cancellation logs no error, `IsTransition` returns to false and `CurrentMainSceneId` is unchanged. It is not a failure: a `catch` that calls `Reboot` must leave it out (`catch (Exception e) when (e is not OperationCanceledException)`). A custom `ISceneTransitionController` must let it out, because a normal return counts as completed.
+
 ### ISceneHistory
 **File:** `Lighthouse/Runtime/Scripts/Scene/ISceneHistory.cs`  
 **Namespace:** `Lighthouse.Scene`  

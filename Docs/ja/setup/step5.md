@@ -116,13 +116,14 @@ try
 {
     await sceneManager.TransitionScene(new HomeTransitionData());
 }
-catch (Exception)
+catch (Exception e) when (e is not OperationCanceledException)
 {
     // 遷移中の例外のあとはシーンとデータの整合性が保証されないため、再起動する
     await applicationLauncher.Reboot();
 }
 ```
 
+- 遷移の途中でアプリ（エディターでは Play Mode）が終わると、遷移は `OperationCanceledException` を投げます。これは失敗ではないので、上の例のように再起動の対象から除いてください。
 - シーン遷移中に呼ばれた場合は、遷移が終わるのを待ってから再起動します。そのため、`OnEnter` などシーン遷移の処理の中から `Reboot()` を **await しないでください**（遷移が終わらず待ち続けます）。そこから呼ぶ場合は `Reboot().Forget()` とします。
 - 再起動中にもう一度 `Reboot()` を呼ぶと、実行中の再起動の完了を一緒に待ちます。再起動が二重に走ることはありません。
 - `Launch()` の実行中に `Reboot()` を呼ぶと `InvalidOperationException` になります。`Launch()` が例外で終わったあとなら `Reboot()` を呼べます。

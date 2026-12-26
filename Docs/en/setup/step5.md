@@ -116,13 +116,14 @@ try
 {
     await sceneManager.TransitionScene(new HomeTransitionData());
 }
-catch (Exception)
+catch (Exception e) when (e is not OperationCanceledException)
 {
     // After an exception during a transition, scene and data consistency is not guaranteed, so reboot
     await applicationLauncher.Reboot();
 }
 ```
 
+- When the app (or Play Mode in the Editor) ends during a transition, the transition throws `OperationCanceledException`. This is not a failure, so leave it out of the reboot as in the example above.
 - If called during a scene transition, it waits for the transition to finish before rebooting. For this reason, **do not await** `Reboot()` from inside scene transition processing such as `OnEnter` (it would wait forever because the transition never finishes). When calling it from there, use `Reboot().Forget()`.
 - Calling `Reboot()` again while a reboot is in progress waits for the running reboot to complete. Two reboots never run at the same time.
 - Calling `Reboot()` while `Launch()` is running throws `InvalidOperationException`. Once `Launch()` has ended with an exception, `Reboot()` can be called.

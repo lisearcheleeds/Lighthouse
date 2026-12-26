@@ -116,13 +116,14 @@ try
 {
     await sceneManager.TransitionScene(new HomeTransitionData());
 }
-catch (Exception)
+catch (Exception e) when (e is not OperationCanceledException)
 {
     // 전환 중 예외가 발생한 후에는 씬과 데이터의 정합성이 보장되지 않으므로 재시작한다
     await applicationLauncher.Reboot();
 }
 ```
 
+- 전환 도중에 앱(에디터에서는 Play Mode)이 끝나면 전환은 `OperationCanceledException`을 던집니다. 이는 실패가 아니므로 위의 예처럼 재시작 대상에서 제외하세요.
 - 씬 전환 중에 호출된 경우에는 전환이 끝나기를 기다린 후 재시작합니다. 따라서 `OnEnter` 등 씬 전환 처리 안에서 `Reboot()`를 **await하지 마세요**(전환이 끝나지 않아 계속 기다리게 됩니다). 그곳에서 호출할 때는 `Reboot().Forget()`으로 호출합니다.
 - 재시작 중에 `Reboot()`를 다시 호출하면 실행 중인 재시작의 완료를 함께 기다립니다. 재시작이 중복으로 실행되지 않습니다.
 - `Launch()` 실행 중에 `Reboot()`를 호출하면 `InvalidOperationException`이 발생합니다. `Launch()`가 예외로 끝난 후라면 `Reboot()`를 호출할 수 있습니다.

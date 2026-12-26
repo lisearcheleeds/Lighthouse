@@ -255,6 +255,19 @@ If you implement `ISceneTransitionContextFactory` or `ISceneTransitionController
 
 ---
 
+### Cancelled Transitions
+
+`TransitionScene` / `BackScene` throw `OperationCanceledException` when the transition is cancelled: when the app (or Play Mode in the Editor) ends, when the scope that owns `SceneManager` is disposed, or when processing inside the transition is cancelled.
+
+- The `CancellationToken` passed to `LoadSceneState`, `OnEnter`, `OnLeave` and so on is cancelled when the app ends or the scope is disposed. Pass it to whatever you await there
+- A cancellation is not treated as a failure: no error is logged, `IsTransition` returns to `false`, and `CurrentMainSceneId` keeps the ID of the scene before the transition
+- A cancelled `BackScene` has already taken the entries it was leaving and its target out of the history. Observers are told about them when the next transition completes, or by `PreReboot()`
+- When you catch exceptions to call `Reboot()`, leave the cancellation out: `catch (Exception e) when (e is not OperationCanceledException)`
+- If your own processing is cancelled while the app keeps running (for example a timeout reported as `TaskCanceledException`), the scenes may be left half switched. Throw another exception there so that the caller handles it as a failure
+- If you implement `ISceneTransitionController` yourself, let `OperationCanceledException` out. A normal return counts as a completed transition
+
+---
+
 ### Launch and Reboot
 
 `IApplicationLauncher` (implemented by `ApplicationLauncher`) owns the app's launch and reboot sequence. The product implements `IApplicationLaunchProcess` and only writes the work for each step. The Launcher scene is the scene at index 0 in Build Settings.

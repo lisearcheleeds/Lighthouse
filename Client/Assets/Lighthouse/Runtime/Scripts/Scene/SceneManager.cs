@@ -13,7 +13,7 @@ namespace Lighthouse.Scene
     /// Guards against concurrent transitions and resolves the Back target by walking the stack for a valid returnable scene.
     /// Owns the history: each entry has a SceneHistoryEntryId, and ISceneHistory observers are told which entries left it.
     /// </summary>
-    public sealed class SceneManager : ISceneManager, ISceneHistory
+    public sealed class SceneManager : ISceneManager, ISceneHistory, IDisposable
     {
         sealed class HistoryEntry
         {
@@ -31,6 +31,18 @@ namespace Lighthouse.Scene
         readonly IMainSceneManager mainSceneManager;
         readonly IModuleSceneManager moduleSceneManager;
         readonly ISceneGroupProvider sceneGroupProvider;
+
+        // Transitions belong to this scope and must stop when the container disposes it.
+        readonly CancellationTokenSource lifetimeCancellationTokenSource = new();
+
+        // Also stops at the end of the application (and of Play mode in the Editor): Unity runs the pending continuations
+        // once more after the scenes are destroyed and before the container is disposed.
+        readonly CancellationTokenSource transitionCancellationTokenSource;
+
+        // Keep the token available after the sources have been disposed.
+        readonly CancellationToken transitionCancellationToken;
+
+        bool disposed;
 
         public bool IsTransition { get; private set; }
 
@@ -61,6 +73,32 @@ namespace Lighthouse.Scene
             this.mainSceneManager = mainSceneManager;
             this.moduleSceneManager = moduleSceneManager;
             this.sceneGroupProvider = sceneGroupProvider;
+            transitionCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(
+                lifetimeCancellationTokenSource.Token,
+                Application.exitCancellationToken);
+            transitionCancellationToken = transitionCancellationTokenSource.Token;
+        }
+
+        /// <summary>
+        /// Cancels transitions when the owning scope ends, without notifying history observers during teardown.
+        /// </summary>
+        public void Dispose()
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            disposed = true;
+            try
+            {
+                lifetimeCancellationTokenSource.Cancel();
+            }
+            finally
+            {
+                transitionCancellationTokenSource.Dispose();
+                lifetimeCancellationTokenSource.Dispose();
+            }
         }
 
         void ISceneHistory.AddObserver(ISceneHistoryObserver observer)
@@ -93,6 +131,8 @@ namespace Lighthouse.Scene
                     "Check IsTransition before calling.");
             }
 
+            transitionCancellationToken.ThrowIfCancellationRequested();
+
             // Checked before the transition starts: once the scene has changed, a missing target could only be logged
             // and the history would no longer match what the caller asked for.
             if (backMainSceneId != null && historyStack.All(e => e.TransitionData.MainSceneId != backMainSceneId))
@@ -107,7 +147,7 @@ namespace Lighthouse.Scene
                 TransitionDirectionType.Forward,
                 transitionType,
                 backMainSceneId,
-                CancellationToken.None);
+                transitionCancellationToken);
         }
 
         async UniTask ISceneManager.BackScene(TransitionType transitionType)
@@ -117,6 +157,9 @@ namespace Lighthouse.Scene
                 throw new InvalidOperationException(
                     "[SceneManager] BackScene was called during a scene transition. Check IsTransition before calling.");
             }
+
+            // A request that cannot start must not pop the history.
+            transitionCancellationToken.ThrowIfCancellationRequested();
 
             if (historyStack.Count < 2)
             {
@@ -146,7 +189,7 @@ namespace Lighthouse.Scene
                 TransitionDirectionType.Back,
                 transitionType,
                 null,
-                CancellationToken.None);
+                transitionCancellationToken);
         }
 
         static bool CanBeBackTarget(HistoryEntry entry, HistoryEntry leavingEntry)
@@ -202,6 +245,18 @@ namespace Lighthouse.Scene
             catch (LHSceneInterceptException intercept)
             {
                 interceptRedirect = intercept.RedirectTo;
+            }
+            catch (OperationCanceledException)
+            {
+                // A cancellation is not a failure: no error log, and the caller decides what it means.
+                // The history is left as for a failure: the scene on screen stays the current entry.
+                if (transitionDirectionType == TransitionDirectionType.Back)
+                {
+                    // BackScene already popped the target and it is not entered. Reported with the next completion or by PreReboot.
+                    removedEntryIds.Add(nextEntry.Id);
+                }
+
+                throw;
             }
             catch (Exception e)
             {

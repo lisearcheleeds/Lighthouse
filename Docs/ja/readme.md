@@ -255,6 +255,19 @@ await sceneManager.BackScene(TransitionType.Cross);
 
 ---
 
+### 取り消された遷移
+
+`TransitionScene` / `BackScene` は、遷移が取り消されると `OperationCanceledException` を投げます。取り消されるのは、アプリ（エディターでは Play Mode）が終わったとき、`SceneManager` を持つスコープが破棄されたとき、遷移の中の処理が取り消されたときです。
+
+- `LoadSceneState`・`OnEnter`・`OnLeave` などに渡される `CancellationToken` は、アプリの終了とスコープの破棄で取り消されます。その中で await する処理に渡してください
+- 取り消しは失敗として扱いません。エラーログは出ず、`IsTransition` は `false` に戻り、`CurrentMainSceneId` は遷移前のシーンの ID のままです
+- 取り消された `BackScene` では、離れようとしたエントリと戻り先は、すでに履歴から外れています。observer には、次の遷移が完了した時か `PreReboot()` の時に通知されます
+- 例外を捕まえて `Reboot()` を呼ぶときは、取り消しを除いてください: `catch (Exception e) when (e is not OperationCanceledException)`
+- アプリが動いている間に自分の処理が取り消された場合（`TaskCanceledException` で知らされるタイムアウトなど）は、シーンの切り替えが途中で止まっていることがあります。呼び出し側が失敗として扱えるように、そこで別の例外を投げてください
+- `ISceneTransitionController` を独自に実装している場合は、`OperationCanceledException` を握りつぶさないでください。正常に戻ると、遷移が完了したものとして扱われます
+
+---
+
 ### 起動と再起動
 
 `IApplicationLauncher`（実装は `ApplicationLauncher`）がアプリの起動と再起動の手順を持ちます。プロダクトは `IApplicationLaunchProcess` を実装し、各タイミングの処理だけを書きます。Launcher シーンは Build Settings の index 0 のシーンです。

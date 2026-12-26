@@ -255,6 +255,19 @@ await sceneManager.BackScene(TransitionType.Cross);
 
 ---
 
+### 취소된 전환
+
+`TransitionScene` / `BackScene`은 전환이 취소되면 `OperationCanceledException`을 던집니다. 앱(에디터에서는 Play Mode)이 끝났을 때, `SceneManager`를 가진 스코프가 파기되었을 때, 전환 안의 처리가 취소되었을 때 전환이 취소됩니다.
+
+- `LoadSceneState`, `OnEnter`, `OnLeave` 등에 전달되는 `CancellationToken`은 앱이 끝나거나 스코프가 파기되면 취소됩니다. 그 안에서 await하는 처리에 전달하세요
+- 취소는 실패로 다루지 않습니다. 에러 로그를 남기지 않고, `IsTransition`은 `false`로 돌아가며, `CurrentMainSceneId`는 전환 전 씬의 ID 그대로입니다
+- 취소된 `BackScene`에서는 떠나려던 엔트리와 돌아갈 대상이 이미 히스토리에서 빠져 있습니다. observer에는 다음 전환이 완료될 때 또는 `PreReboot()` 때 통지됩니다
+- 예외를 잡아 `Reboot()`를 호출할 때는 취소를 제외하세요: `catch (Exception e) when (e is not OperationCanceledException)`
+- 앱이 실행되는 동안 직접 작성한 처리가 취소된 경우(`TaskCanceledException`으로 전달되는 타임아웃 등)에는 씬 전환이 도중에 멈춰 있을 수 있습니다. 호출자가 실패로 처리할 수 있도록 그곳에서 다른 예외를 던지세요
+- `ISceneTransitionController`를 직접 구현한 경우에는 `OperationCanceledException`을 삼키지 마세요. 정상적으로 반환되면 전환이 완료된 것으로 처리됩니다
+
+---
+
 ### 실행과 재시작
 
 `IApplicationLauncher`(구현은 `ApplicationLauncher`)가 앱의 실행과 재시작 절차를 담당합니다. 프로덕트는 `IApplicationLaunchProcess`를 구현하고 각 타이밍의 처리만 작성합니다. Launcher 씬은 Build Settings의 index 0 씬입니다.
