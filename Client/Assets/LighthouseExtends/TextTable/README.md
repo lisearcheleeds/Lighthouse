@@ -63,6 +63,8 @@ string text = textTableService.GetText(
 
 `Lighthouse > TextTable > Open Editor` — view, edit, and validate all keys and translations.
 
+Your edits are not written before you press **Save**. The window asks before it leaves unsaved changes, and keeps them when Unity reloads the scripts. It also asks before it replaces a text that somebody else has changed in the file. **Check Missing** lists the keys whose text is missing in one or more languages. **Add Language** creates a TSV file of the new language for every table.
+
 The **LHTextMeshPro View** tab lists the components of scenes and prefabs. `LHTextMeshPro` appears there when the TextMeshPro package is installed.
 To list a component of your own, implement `ITextKeyComponentProvider` in an editor assembly. The window finds the implementation by itself.
 

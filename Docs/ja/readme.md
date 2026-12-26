@@ -748,17 +748,29 @@ public class MyTextTableLoader : ITextTableLoader
 エディター上でキーを新規追加しながら実装する際の補助メソッドです。
 
 ```csharp
-// エディター専用: このコードを書いて Lighthouse の拡張機能を実行すると、
-// TSV にエントリが追記され、このコード自体が new TextData("HomeTitle") に書き換えられる
-var data = TextData.CreateTextData("Home", "HomeTitle", "ようこそ");
+// エディター専用: キーは category と textKey をつないだもの。ここでは "HomeTitle"
+var data = TextData.CreateTextData("Home", "Title", "ようこそ");
 ```
+
+**Lighthouse > TextTable > Generate TextTable raw from scripts** を実行すると、category のテーブル（`Home.en.tsv` と、他の言語のファイル）にテキストが追記され、コードは `new TextData("HomeTitle")` に書き換えられます。
+
+- category、textKey、text は、それぞれ1つの文字列リテラルで書いてください。`"価格: " + price` のような式を渡した呼び出しは書き換えられず、その場所が Console に表示されます。実行時に決まる値は、テキストに `{price}` と書き、4番目の引数で渡します。
+- キーに同じテキストがすでにある場合（どのテーブルでも、1つの言語だけでも）は、テーブルと翻訳はそのままで、まだテキストのない言語にだけ追記されます。別のテキストしかない場合は、呼び出しは書き換えられません。
+- スクリプトが書き換えられるのは、TSV ファイルを保存した後です。言語が1つもないと実行できないので、先にエディターウィンドウの **Add Language** で追加してください。
 
 ### エディターウィンドウ
 
 **Lighthouse > TextTable > Open Editor** からウィンドウを開くと：
 
 - シーンや Prefab をまたいで全キーと翻訳テキストを一覧・編集できる
-- 重複キーや未翻訳キーの検出ウィンドウも提供される
+- **Check Duplicates** で、複数のテーブルにあるキーを見つけられる
+- **Check Missing** で、テキストのないキーを言語ごとに見つけられる（開いているシーンはそのまま）
+
+テーブルは、`Global.en.tsv` と `Global.ja.tsv` のように、言語ごとに1つの TSV ファイルを持ちます。`Global` のほかに、シーン、Prefab、category ごとのテーブルがあります。ゲームが使うのは、`ITextTableLoader` が読み込むテーブルだけです。新しいテーブルは、そこにも追加してください。**Add Language** は、すべてのテーブルに新しい言語のファイルを作ります。
+
+編集した内容は、**Save** を押すまで書き込まれません。未保存の変更から離れる前には確認が表示され、Unity がスクリプトを再読み込みしても変更は残ります。他の人がその間にファイルで変えたテキストを置き換える前にも、確認が表示されます。読めない TSV ファイル（他のアプリが使っている、UTF-8 ではない、など）がある間は、何も保存されません。
+
+> **補足:** 空のままのテキストは、TSV ファイルに書き込まれません。ゲームには代わりにキーが表示されるので、翻訳が足りないことに気づけます。
 
 ---
 

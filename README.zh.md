@@ -282,8 +282,8 @@ await languageService.SetLanguage("zh", cancellationToken);
 通过代码注册键：
 
 ```csharp
-// 仅编辑器：生成 TSV 条目并重写为 new TextData("key")
-var data = TextData.CreateTextData("Home", "HomeTitle", "欢迎");
+// 仅编辑器：生成 TSV 条目并重写为 new TextData("HomeTitle")
+var data = TextData.CreateTextData("Home", "Title", "欢迎");
 lhText.SetTextData(data);
 ```
 

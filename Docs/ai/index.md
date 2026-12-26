@@ -200,6 +200,10 @@ ReadOnlyReactiveProperty<string> CurrentLanguage { get; }
 string GetText(ITextData textData);
 ```
 
+A key without a text in the current language is returned as it is, with a warning in the log.
+
+`TextData.CreateTextData(category, textKey, text, textParams)` exists only in the editor. `Lighthouse > TextTable > Generate TextTable raw from scripts` adds the text of a new key to `{category}.{language}.tsv` and rewrites the call to `new TextData("{category}{textKey}", textParams)`. A key that already has this text in a table keeps its table and its translations, and languages without a text get this one. A call stays as it is when its key only has other texts, or when the category, the textKey and the text are not one string literal each.
+
 ### IInputLayerController
 **File:** `LighthouseExtends/InputLayer/Runtime/Scripts/IInputLayerController.cs`  
 **Namespace:** `LighthouseExtends.InputLayer`  
