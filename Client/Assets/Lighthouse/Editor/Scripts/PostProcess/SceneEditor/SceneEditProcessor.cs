@@ -26,7 +26,9 @@ namespace Lighthouse.Editor.PostProcess.SceneEditor
                 return;
             }
 
-            Setup(LighthouseEditor.GetOrCreateSettings<SceneEditSettings>());
+            // Not at once: when a project is opened for the first time, for example after a clone, its settings are not imported yet.
+            // Default settings would replace them.
+            EditorApplication.delayCall += () => Setup(LighthouseEditor.GetOrCreateSettings<SceneEditSettings>());
         }
 
         // Tests call this with their own settings, also in batch mode.

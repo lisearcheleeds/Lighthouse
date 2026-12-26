@@ -7,7 +7,6 @@ using LighthouseExtends.ScreenStack.Editor.ScriptableObject;
 using UnityEditor;
 using UnityEditor.Compilation;
 using UnityEngine;
-using Assembly = System.Reflection.Assembly;
 
 namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
 {
@@ -57,10 +56,9 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
         {
             var rootType = typeof(ScreenStackBase);
 
-            return AppDomain.CurrentDomain.GetAssemblies()
-                .SelectMany(SafeGetTypes)
-                .Where(t => t.IsAbstract && !t.IsInterface)
-                .Where(t => t == rootType || InheritsFrom(t, rootType))
+            return TypeCache.GetTypesDerivedFrom(rootType)
+                .Append(rootType)
+                .Where(t => t.IsAbstract)
                 .Select(t => new ScreenStackDialogBaseClassInfo
                 {
                     TypeName = t.Name,
@@ -73,6 +71,13 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
 
         public static void GenerateFiles(string dialogName, ScreenStackDialogBaseClassInfo baseClass,
             ScreenStackGenerateSettings settings, ScreenStackScriptTemplate template)
+        {
+            GenerateFiles(dialogName, baseClass, settings, template, _ => true);
+        }
+
+        // canOverwrite is called with the paths of the files that exist with another content. When it returns false, nothing is written.
+        internal static void GenerateFiles(string dialogName, ScreenStackDialogBaseClassInfo baseClass,
+            ScreenStackGenerateSettings settings, ScreenStackScriptTemplate template, Func<string[], bool> canOverwrite)
         {
             if (settings == null)
             {
@@ -121,15 +126,9 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
             };
 
             var outputAssetDir = $"{outputRoot}/{dialogName}";
-            var outputFsDir = AssetPathToFsPath(outputAssetDir);
-
-            if (!Directory.Exists(outputFsDir))
-            {
-                Directory.CreateDirectory(outputFsDir);
-            }
-
             var templateFsDir = AssetPathToFsPath(templateDirPath);
             var txtFiles = Directory.GetFiles(templateFsDir, "*.txt", SearchOption.TopDirectoryOnly);
+            var files = new List<(string AssetPath, string Content)>();
 
             foreach (var txtFilePath in txtFiles)
             {
@@ -151,10 +150,25 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 var outputFileNamePattern = firstLine.Substring(OutputDirective.Length).Trim();
                 var outputFileName = replacements.Aggregate(outputFileNamePattern, (current, pair) => current.Replace(pair.Key, pair.Value));
                 var templateContent = allText.Substring(firstNewlineIndex + 1);
+                if (templateContent.Length == 0)
+                {
+                    continue;
+                }
 
-                var outputAssetPath = $"{outputAssetDir}/{outputFileName}";
-                WriteFromTemplate(templateContent, replacements, AssetPathToFsPath(outputAssetPath));
-                AssetDatabase.ImportAsset(outputAssetPath, ImportAssetOptions.ForceSynchronousImport);
+                var content = replacements.Aggregate(templateContent, (current, pair) => current.Replace(pair.Key, pair.Value));
+                files.Add(($"{outputAssetDir}/{outputFileName}", content));
+            }
+
+            var changedFiles = files.Where(file => HasOtherContent(file.AssetPath, file.Content)).Select(file => file.AssetPath).ToArray();
+            if (0 < changedFiles.Length && !canOverwrite(changedFiles))
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(AssetPathToFsPath(outputAssetDir));
+            foreach (var (assetPath, content) in files)
+            {
+                WriteFile(content, assetPath);
             }
 
             Debug.Log(
@@ -200,46 +214,41 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
             return null;
         }
 
-        static void WriteFromTemplate(string template, Dictionary<string, string> replacements, string fsPath)
+        static bool HasOtherContent(string assetPath, string content)
         {
-            if (string.IsNullOrEmpty(template))
+            var fsPath = AssetPathToFsPath(assetPath);
+            return File.Exists(fsPath) && File.ReadAllText(fsPath, Encoding.UTF8) != content;
+        }
+
+        static void WriteFile(string content, string assetPath)
+        {
+            var fsPath = AssetPathToFsPath(assetPath);
+            if (HasOtherContent(assetPath, content))
+            {
+                Debug.LogWarning($"[ScreenStackDialogScriptGenerator] Overwriting: {Path.GetFileName(fsPath)}");
+            }
+            else if (File.Exists(fsPath))
             {
                 return;
             }
 
-            var content = replacements.Aggregate(template, (current, pair) => current.Replace(pair.Key, pair.Value));
+            WriteAndImport(content, fsPath, assetPath);
 
-            if (File.Exists(fsPath))
+            // While a new *LifetimeScope.cs is imported, VContainer replaces its content with an empty class
+            // (see VContainerSettings.DisableScriptModifier). Put the generated code back.
+            if (File.ReadAllText(fsPath, Encoding.UTF8) != content)
             {
-                var existing = File.ReadAllText(fsPath, Encoding.UTF8);
-                if (existing == content)
-                {
-                    return;
-                }
-
-                Debug.LogWarning($"[ScreenStackDialogScriptGenerator] Overwriting: {Path.GetFileName(fsPath)}");
+                WriteAndImport(content, fsPath, assetPath);
             }
+        }
 
+        static void WriteAndImport(string content, string fsPath, string assetPath)
+        {
             File.WriteAllText(fsPath, content, new UTF8Encoding(false));
+            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
         }
 
         static string AssetPathToFsPath(string assetPath) => ScreenStackEditorPaths.AssetPathToFsPath(assetPath);
-
-        static bool InheritsFrom(Type type, Type baseType)
-        {
-            var current = type.BaseType;
-            while (current != null && current != typeof(object))
-            {
-                if (current == baseType)
-                {
-                    return true;
-                }
-
-                current = current.BaseType;
-            }
-
-            return false;
-        }
 
         static string ToCamelCase(string s)
         {
@@ -249,18 +258,6 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
             }
 
             return char.ToLowerInvariant(s[0]) + s.Substring(1);
-        }
-
-        static IEnumerable<Type> SafeGetTypes(Assembly assembly)
-        {
-            try
-            {
-                return assembly.GetTypes();
-            }
-            catch
-            {
-                return Array.Empty<Type>();
-            }
         }
     }
 }

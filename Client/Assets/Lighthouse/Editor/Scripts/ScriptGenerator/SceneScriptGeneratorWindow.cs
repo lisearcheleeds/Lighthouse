@@ -85,11 +85,15 @@ namespace Lighthouse.Editor.ScriptGenerator
             RefreshBaseClasses();
         }
 
+        // Also called when the window gets the focus. The selected class stays selected, unless it does not fit the scene type any more.
         void RefreshBaseClasses()
         {
+            var selectedLabel = baseClassLabels.ElementAtOrDefault(selectedBaseClassIndex);
             baseClasses = SceneScriptGenerator.CollectBaseClasses(sceneType);
             baseClassLabels = baseClasses.Select(b => b.DropdownLabel).ToArray();
-            selectedBaseClassIndex = FindDefaultIndex();
+
+            var selectedIndex = System.Array.IndexOf(baseClassLabels, selectedLabel);
+            selectedBaseClassIndex = 0 <= selectedIndex ? selectedIndex : FindDefaultIndex();
         }
 
         // A template only fits one type of scene. Projects with their own templates keep the current selection.
@@ -219,6 +223,9 @@ namespace Lighthouse.Editor.ScriptGenerator
                 if (GUILayout.Button("Generate", GUILayout.Height(32)))
                 {
                     Generate();
+
+                    // The question about existing files may have interrupted the layout.
+                    GUIUtility.ExitGUI();
                 }
             }
         }
@@ -231,7 +238,17 @@ namespace Lighthouse.Editor.ScriptGenerator
                 sceneType,
                 baseClasses[selectedBaseClassIndex],
                 settings,
-                template);
+                template,
+                AskBeforeOverwriting);
+        }
+
+        static bool AskBeforeOverwriting(string[] assetPaths)
+        {
+            return EditorUtility.DisplayDialog(
+                "Scene Script Generator",
+                $"These files exist already, with another content:\n\n{string.Join("\n", assetPaths)}",
+                "Overwrite",
+                "Cancel");
         }
     }
 }

@@ -17,6 +17,7 @@ namespace Lighthouse.Tests.PlayMode
         readonly List<UnityScene> scenes = new();
         readonly SceneManagerAPI previousApi;
 
+        AsyncOperation lastLoad;
         string launcherSceneName;
         UnityScene launcherScene;
 
@@ -45,12 +46,12 @@ namespace Lighthouse.Tests.PlayMode
             launcherSceneName = sceneName;
         }
 
-        // The roots of the registered scenes that are loaded now.
+        // The registered roots of the scenes that are loaded now. A component may have added more roots to its scene.
         public IReadOnlyList<GameObject> GetRoots()
         {
             return scenes
                 .Where(scene => scene.isLoaded)
-                .Select(scene => scene.GetRootGameObjects().Single())
+                .Select(scene => scene.GetRootGameObjects().First())
                 .ToArray();
         }
 
@@ -67,33 +68,48 @@ namespace Lighthouse.Tests.PlayMode
                 return base.LoadSceneAsyncByNameOrIndex(sceneName, sceneBuildIndex, parameters, mustCompleteNextFrame);
             }
 
-            var replacedScenes = parameters.loadSceneMode == LoadSceneMode.Single
-                ? GetRoots().Select(replacedRoot => replacedRoot.scene).ToArray()
-                : Array.Empty<UnityScene>();
+            // Unity activates one scene per frame. What starts after UnloadUnusedAssets ends in a later frame than what started before it.
+            if (lastLoad is { isDone: false })
+            {
+                Resources.UnloadUnusedAssets();
+            }
+
+            // Finds nothing. It ends like the loading of a scene: in a later frame, before Update.
+            AsyncOperation operation = Resources.LoadAsync(runtimeSceneName);
+            lastLoad = operation;
+            if (parameters.loadSceneMode == LoadSceneMode.Additive)
+            {
+                operation.completed += _ => CreateScene(runtimeSceneName, runtimeSceneName, addComponents);
+                return operation;
+            }
+
+            var replacedScenes = GetRoots().Select(replacedRoot => replacedRoot.scene).ToArray();
 
             // After a reboot that has failed, the next one replaces the Launcher scene by itself. CreateScene cannot use the name twice.
             var isReplacingItself = replacedScenes.Any(replacedScene => replacedScene.name == runtimeSceneName);
-            var scene = SceneManager.CreateScene(isReplacingItself ? $"{runtimeSceneName} (new)" : runtimeSceneName);
-            scenes.Add(scene);
-            if (runtimeSceneName == launcherSceneName)
-            {
-                launcherScene = scene;
-            }
-
-            var root = new GameObject(runtimeSceneName);
-            root.SetActive(false);
-            addComponents(root);
-            SceneManager.MoveGameObjectToScene(root, scene);
-            root.SetActive(true);
-
-            // The scene is ready. Callers only need some operation that they can wait for. This one finds nothing.
-            AsyncOperation operation = Resources.LoadAsync(runtimeSceneName);
+            CreateScene(isReplacingItself ? $"{runtimeSceneName} (new)" : runtimeSceneName, runtimeSceneName, addComponents);
             foreach (var replacedScene in replacedScenes)
             {
                 operation = SceneManager.UnloadSceneAsync(replacedScene);
             }
 
             return operation;
+        }
+
+        void CreateScene(string sceneName, string rootName, Action<GameObject> addComponents)
+        {
+            var scene = SceneManager.CreateScene(sceneName);
+            scenes.Add(scene);
+            if (rootName == launcherSceneName)
+            {
+                launcherScene = scene;
+            }
+
+            var root = new GameObject(rootName);
+            root.SetActive(false);
+            addComponents(root);
+            SceneManager.MoveGameObjectToScene(root, scene);
+            root.SetActive(true);
         }
 
         bool IsLauncher(int buildIndex)

@@ -68,7 +68,10 @@ namespace Lighthouse.Editor.PostProcess.PlayModeStart
         static void Apply(bool canWriteStartScene)
         {
             var settings = LighthouseEditor.GetOrCreateSettings<PlayModeStartSceneSettings>();
-            Apply(settings, PlayModeTestRunGuard.IsTestRunActive, canWriteStartScene);
+            if (settings != null)
+            {
+                Apply(settings, PlayModeTestRunGuard.IsTestRunActive, canWriteStartScene);
+            }
         }
 
         // null may be written at any time: it never takes over the start of Play Mode, so the result does not depend on

@@ -9,6 +9,7 @@ using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using VContainer;
 
 namespace Lighthouse.Tests.PlayMode
@@ -116,6 +117,16 @@ namespace Lighthouse.Tests.PlayMode
         protected T GetScene<T>(string sceneName)
         {
             return sceneApi.GetRoots().Single(r => r.name == sceneName).GetComponent<T>();
+        }
+
+        protected ISceneCamera[] GetCameras(string sceneName)
+        {
+            return sceneApi.GetRoots().Single(r => r.name == sceneName).GetComponentsInChildren<ISceneCamera>(true);
+        }
+
+        protected static UniversalAdditionalCameraData GetCameraData(ISceneCamera sceneCamera)
+        {
+            return sceneCamera.GetCamera().GetUniversalAdditionalCameraData();
         }
 
         protected string GetNames(bool isActive)

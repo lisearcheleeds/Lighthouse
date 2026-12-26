@@ -60,6 +60,43 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
         }
 
         [Test]
+        public void FindScreenStackType_ForTheDataOfABaseClass_ReturnsTheBaseClass()
+        {
+            var types = new[] { typeof(DerivedDialog), typeof(NestedOwner.Dialog), typeof(BaseDialog) };
+
+            Assert.AreEqual(typeof(BaseDialog), ScreenStackEntityFactoryGenerator.FindScreenStackType(types, typeof(Uri)));
+            Assert.AreEqual(typeof(DerivedDialog), ScreenStackEntityFactoryGenerator.FindScreenStackType(types, typeof(Version)));
+            Assert.IsNull(ScreenStackEntityFactoryGenerator.FindScreenStackType(types, typeof(Exception)));
+        }
+
+        // The generated code can name only the second one. The first one is still reported when there is no other.
+        [Test]
+        public void FindScreenStackType_PrefersATypeThatCanBeReferenced()
+        {
+            Assert.AreEqual(
+                typeof(IntDialog),
+                ScreenStackEntityFactoryGenerator.FindScreenStackType(new[] { typeof(GenericDialog<>), typeof(IntDialog) }, typeof(Uri)));
+            Assert.AreEqual(
+                typeof(GenericDialog<>),
+                ScreenStackEntityFactoryGenerator.FindScreenStackType(new[] { typeof(GenericDialog<>) }, typeof(Uri)));
+        }
+
+        // The compiler refuses a case that an earlier case matches already.
+        [Test]
+        public void AddMapping_PutsADataClassBeforeItsBaseClass()
+        {
+            var mappings = new List<(Type Data, Type ScreenStack)>();
+            foreach (var dataType in new[] { typeof(Uri), typeof(SystemException), typeof(ArgumentNullException), typeof(ArgumentException), typeof(Version) })
+            {
+                ScreenStackEntityFactoryGenerator.AddMapping(mappings, dataType, typeof(NestedOwner.Dialog));
+            }
+
+            CollectionAssert.AreEqual(
+                new[] { typeof(Uri), typeof(ArgumentNullException), typeof(ArgumentException), typeof(SystemException), typeof(Version) },
+                mappings.ConvertAll(m => m.Data));
+        }
+
+        [Test]
         public void CanBeReferenced_PublicTypes_ReturnsTrue()
         {
             Assert.IsTrue(ScreenStackEntityFactoryGenerator.CanBeReferenced(typeof(Uri)));
@@ -108,7 +145,7 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
                 new[] { "Assets/Other.cs", null, string.Empty }, generated));
         }
 
-        // These types do not implement IScreenStackData / IScreenStackSetup, so the real generator never collects them.
+        // These types do not implement IScreenStackData / IScreenStack, so the real generator never collects them.
         public class NestedOwner
         {
             public class Data
@@ -125,6 +162,31 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
             public class Data
             {
             }
+        }
+
+        public class BaseDialog : IScreenStackSetup<Uri>
+        {
+            public void Setup(Uri screenStackData)
+            {
+            }
+        }
+
+        public class DerivedDialog : BaseDialog, IScreenStackSetup<Version>
+        {
+            public void Setup(Version screenStackData)
+            {
+            }
+        }
+
+        public class GenericDialog<T> : IScreenStackSetup<Uri>
+        {
+            public void Setup(Uri screenStackData)
+            {
+            }
+        }
+
+        public class IntDialog : GenericDialog<int>
+        {
         }
 
         public class GenericData<T>
