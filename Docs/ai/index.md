@@ -205,6 +205,8 @@ void PopLayer();
 void PopLayer(IInputLayer target);
 ```
 
+Events go from the top layer down and stop at the first layer that returns true or has `BlocksAllInput = true`. `canceled` also goes to the layers below that point that received the `started` or `performed` of the action and are still pushed, so a layer always learns that a press it received has ended.
+
 ---
 
 ## Scene Base Classes

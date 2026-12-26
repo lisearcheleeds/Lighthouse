@@ -771,6 +771,8 @@ public class HomeInputLayer : IInputLayer
 | `return false` | イベントを通過させる。下位レイヤーに渡る |
 | `BlocksAllInput = true` | 消費/非消費に関わらず、下位レイヤーへの伝播をすべて遮断 |
 
+`canceled` だけは例外です。アクションの `started` か `performed` を受け取ったレイヤーには、スタックに残っている間、上位レイヤーが消費・遮断していても、そのアクションの `canceled` が必ず届きます。放した時に何かを始めるレイヤーは、上位レイヤーが遮断している間にも呼ばれることを前提に書いてください。
+
 同じ `ActionMap` を参照するレイヤーが残っている場合、ポップ時に `ActionMap` は無効化されません。
 
 ---
