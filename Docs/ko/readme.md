@@ -301,10 +301,19 @@ await applicationLauncher.Reboot();               // 타이틀로 돌아갈 때,
 임의로 열린 씬(예: 모듈 씬)에서 Play Mode에 들어가면 프로덕트가 시작되기 전에 그 씬의 LifetimeScope가 구성되어 시작이 깨집니다. `PlayModeStartSceneSettings`를 사용하면 에디터는 항상 정해진 시작 씬에서 Play Mode에 들어갑니다.
 
 - 설정 에셋: `Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset` (메뉴 `Lighthouse/Settings/PlayModeStartSceneSettings`). `SceneEditSettings`와 마찬가지로 에디터가 스크립트를 로드할 때 기능의 활성화 여부와 관계없이 자동으로 생성됩니다(batch mode와 플레이어 빌드 중은 제외). 메뉴를 열 때도 생성됩니다. 기본적으로 비활성화되어 있으므로 Play Mode는 바뀌지 않습니다.
-- `enablePlayModeStartScene`: 기본값은 비활성화. 패키지를 가져와도 Play Mode의 시작 방식은 바뀌지 않습니다.
+- `enablePlayModeStartScene`: 기본값은 비활성화. 패키지를 가져와도 Play Mode의 시작 방식은 바뀌지 않습니다. 비활성화되어 있는 동안에는 프로젝트나 다른 도구가 `EditorSceneManager.playModeStartScene`으로 설정한 시작 씬을 건드리지 않습니다.
 - `startScene`: Play Mode를 시작할 씬. 활성화되어 있는데 시작 씬이 설정되지 않은 경우 오류로 로그에 출력하고, 열린 씬에서 Play Mode를 시작합니다.
 - `excludedScenes`: 단독으로 재생하기 위한 씬(벤치마크, 샌드박스 등). 이 중 하나가 활성 씬일 때는 그 씬에서 Play Mode를 시작합니다.
 - Unity Test Framework의 테스트 실행 중에는 시작 씬을 바꾸지 않습니다. Test Framework는 선택적 참조(`versionDefines`)이며, 없으면 PlayMode 테스트용 씬(`Assets/InitTestScene*`)만으로 감지합니다.
+
+---
+
+### Play Mode 진입 시의 컴파일 감시 (에디터 전용)
+
+Play Mode에 들어갈 때의 도메인 리로드를 비활성화한 경우(Enter Play Mode Options), 진입 도중에 스크립트 컴파일이 끼어들면 도메인이 도중에 다시 로드되어 첫 씬이 주입 전에 실행됩니다. 예를 들어 브랜치를 전환한 직후에 Play를 누르면 발생합니다. `PlayModeCompileGuard`는 이때 Play Mode 진입을 취소하고 오류를 로그에 출력합니다.
+
+- 컴파일이 끝나기를 기다린 후 다시 Play Mode에 들어가세요
+- 설정은 없습니다. 도메인 리로드가 활성화되어 있으면 아무것도 하지 않습니다
 
 ---
 

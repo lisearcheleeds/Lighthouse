@@ -418,9 +418,13 @@ Fixes the scene the Editor enters Play Mode from. Applied by the internal `PlayM
 
 | Field | Description |
 |---|---|
-| `enablePlayModeStartScene` | Default off. When off, Play Mode starts from the open scene as usual |
+| `enablePlayModeStartScene` | Default off. When off, Play Mode starts from the open scene as usual, and a start scene that the project or another tool set with `EditorSceneManager.playModeStartScene` is left as it is |
 | `startScene` | The scene Play Mode starts from. Enabled with no start scene logs an error and Play Mode starts from the open scene |
 | `excludedScenes` | Scenes played on their own (benchmarks, sandboxes). While one of them is the active scene, Play Mode starts from it |
+
+### PlayModeCompileGuard
+**File:** `Lighthouse/Editor/Scripts/PostProcess/PlayModeStart/PlayModeCompileGuard.cs` (internal, no settings)  
+While domain reload on entering Play Mode is disabled, cancels entering Play Mode when scripts are compiling or start compiling during the entry, and logs an error. Wait for the compilation to finish, then enter Play Mode again. Does nothing with domain reload enabled.
 
 ---
 

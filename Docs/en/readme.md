@@ -301,10 +301,19 @@ On every rebuild the stack is built only from the current camera list: the new B
 Entering Play Mode from an arbitrary open scene (for example a module scene) builds that scene's LifetimeScope before the product starts, which breaks the startup. `PlayModeStartSceneSettings` makes the Editor always enter Play Mode from a fixed start scene.
 
 - Settings asset: `Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset` (menu `Lighthouse/Settings/PlayModeStartSceneSettings`). Created automatically when the Editor loads scripts, whether the feature is enabled or not (except in batch mode and while building a player), or when the menu is opened, like `SceneEditSettings`. It is disabled by default, so Play Mode does not change.
-- `enablePlayModeStartScene`: disabled by default, so importing the package does not change how Play Mode starts.
+- `enablePlayModeStartScene`: disabled by default, so importing the package does not change how Play Mode starts. While it is disabled, a start scene that the project or another tool set with `EditorSceneManager.playModeStartScene` is left as it is.
 - `startScene`: the scene Play Mode starts from. Enabled with no start scene is reported as an error and Play Mode starts from the open scene.
 - `excludedScenes`: scenes meant to be played on their own (benchmarks, sandboxes). While one of them is the active scene, Play Mode starts from it.
 - During a Unity Test Framework run the start scene is never redirected. The Test Framework is an optional reference (`versionDefines`); without it only the PlayMode test scene (`Assets/InitTestScene*`) is detected.
+
+---
+
+### Play Mode Compile Guard (Editor only)
+
+With the domain reload on entering Play Mode disabled (Enter Play Mode Options), a script compilation that cuts into the entry reloads the domain halfway, and the first scene runs before its injection. This happens when you press Play right after switching branches, for example. `PlayModeCompileGuard` cancels entering Play Mode in that case and logs an error.
+
+- Wait for the compilation to finish, then enter Play Mode again
+- There is nothing to configure. With domain reload enabled the guard does nothing
 
 ---
 

@@ -74,6 +74,8 @@ See the setup guide (Step 5) for the full sequence and rules.
 
 Entering Play Mode from an arbitrary open scene builds that scene's scopes before the product starts. `PlayModeStartSceneSettings` (`Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset`, menu `Lighthouse/Settings/PlayModeStartSceneSettings`) makes the Editor always enter Play Mode from `startScene` instead. It is disabled by default. While one of `excludedScenes` is the active scene, Play Mode starts from that scene as usual. During a Unity Test Framework run the start scene is never redirected.
 
+When Enter Play Mode Options are enabled with domain reload disabled, `PlayModeCompileGuard` cancels entering Play Mode while scripts need compiling or are compiling (for example right after switching branches), and logs an error. A compile and domain reload that cut into the entry would otherwise run the first scene before its injection. Wait for the compilation to finish, then enter Play Mode again. With domain reload enabled the guard does nothing.
+
 ---
 
 ## Documentation

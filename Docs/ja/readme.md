@@ -301,10 +301,19 @@ URP のカメラスタックを遷移のたびに自動で再構築します。
 任意の開いているシーン（たとえばモジュールシーン）から Play Mode に入ると、プロダクトが起動する前にそのシーンの LifetimeScope が構築され、起動が壊れます。`PlayModeStartSceneSettings` を使うと、エディターは常に決まった開始シーンから Play Mode に入ります。
 
 - 設定アセット: `Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset`（メニュー `Lighthouse/Settings/PlayModeStartSceneSettings`）。`SceneEditSettings` と同じく、エディターがスクリプトを読み込んだときに機能の有効・無効に関係なく自動で作られます（batch mode とプレイヤーのビルド中を除く）。メニューを開いたときにも作られます。既定で無効なので、Play Mode は変わりません。
-- `enablePlayModeStartScene`: 既定で無効。パッケージを取り込んでも Play Mode の開始のしかたは変わりません。
+- `enablePlayModeStartScene`: 既定で無効。パッケージを取り込んでも Play Mode の開始のしかたは変わりません。無効の間は、プロジェクトやほかのツールが `EditorSceneManager.playModeStartScene` で設定した開始シーンに触りません。
 - `startScene`: Play Mode を開始するシーン。有効なのに開始シーンが未設定の場合はエラーとしてログに出し、開いているシーンから Play Mode を開始します。
 - `excludedScenes`: 単体で再生するためのシーン（ベンチマーク、サンドボックスなど）。いずれかがアクティブシーンのときは、そのシーンから Play Mode を開始します。
 - Unity Test Framework のテスト実行中は開始シーンを切り替えません。Test Framework は任意の参照（`versionDefines`）で、無い場合は PlayMode テスト用のシーン（`Assets/InitTestScene*`）だけで検出します。
+
+---
+
+### Play Mode 開始時のコンパイルの見張り（エディター専用）
+
+Play Mode に入るときのドメインリロードを無効にしていると（Enter Play Mode Options）、開始の途中にスクリプトのコンパイルが割り込んだときにドメインが途中で作り直され、最初のシーンが注入の前に動いてしまいます。たとえば、ブランチを切り替えた直後に Play を押すと起きます。`PlayModeCompileGuard` は、このとき Play Mode に入るのを取り消し、エラーをログに出します。
+
+- コンパイルが終わるのを待ってから、もう一度 Play Mode に入ってください
+- 設定はありません。ドメインリロードが有効なときは何もしません
 
 ---
 
