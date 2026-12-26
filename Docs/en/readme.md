@@ -538,7 +538,7 @@ If the content regenerated after a reset is the same as the content that failed 
 **Package:** `com.lisearcheleeds.lighthouse-extends.addressable`  
 **Dependencies:** UniTask · Unity Addressables
 
-A ref-counted Addressables wrapper with scoped asset lifetime management and parallel loading support. Assets are tracked per address; multiple scopes sharing the same address reuse the underlying `AsyncOperationHandle`, and `Addressables.Release` is called only when the last handle is disposed.
+A ref-counted Addressables wrapper with scoped asset lifetime management and parallel loading support. Assets are tracked per address and type; multiple scopes sharing the same asset reuse the underlying `AsyncOperationHandle`, and `Addressables.Release` is called only when the last handle is disposed.
 
 ### IAssetManager
 
@@ -631,6 +631,8 @@ if (!result.IsSuccess(audioReq))
 ### Cancellation Behaviour
 
 Passing a `CancellationToken` cancels the **await** but does not cancel the underlying Addressables operation — because that handle may be shared with other callers. If the token fires, an `OperationCanceledException` is thrown and the reference count for that address is decremented. The handle is not added to the scope.
+
+`TryLoadAsync` throws as well, because a cancellation is not a failed request. The assets that were loaded before it are released.
 
 ---
 

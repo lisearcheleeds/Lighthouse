@@ -173,7 +173,7 @@ UniTask<IAssetHandle<T>> LoadIfExistsAsync<T>(string address, CancellationToken 
 // ExistsAsync / LoadIfExistsAsync: only for assets whose absence is valid by design. Required assets use LoadAsync and fail loudly.
 UniTask<IReadOnlyList<IAssetHandle<T>>> LoadAsync<T>(IReadOnlyList<string> addresses, CancellationToken ct = default);
 UniTask<IReadOnlyList<T>> LoadByLabelAsync<T>(string label, CancellationToken ct = default);
-UniTask<ParallelLoadResult> TryLoadAsync(ParallelLoadData data, CancellationToken ct = default);
+UniTask<ParallelLoadResult> TryLoadAsync(ParallelLoadData data, CancellationToken ct = default); // failed requests are in the result, a cancellation throws
 void Dispose();   // releases every handle acquired through the scope
 ```
 

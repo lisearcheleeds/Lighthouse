@@ -538,7 +538,7 @@ DI 스코프를 넘어 스택 API에 접근하기 위한 프록시 클래스입�
 **패키지:** `com.lisearcheleeds.lighthouse-extends.addressable`  
 **의존 패키지:** UniTask · Unity Addressables
 
-참조 카운트 방식의 Addressables 래퍼입니다. 스코프 단위의 에셋 수명 관리와 병렬 로드를 지원합니다. 주소별로 참조 카운트를 관리하며, 동일 주소를 여러 스코프가 공유할 경우 같은 `AsyncOperationHandle`을 재사용합니다. 마지막 핸들이 해제될 때 비로소 `Addressables.Release`가 호출됩니다.
+참조 카운트 방식의 Addressables 래퍼입니다. 스코프 단위의 에셋 수명 관리와 병렬 로드를 지원합니다. 주소와 타입별로 참조 카운트를 관리하며, 같은 에셋을 여러 스코프가 공유할 경우 같은 `AsyncOperationHandle`을 재사용합니다. 마지막 핸들이 해제될 때 비로소 `Addressables.Release`가 호출됩니다.
 
 ### IAssetManager
 
@@ -631,6 +631,8 @@ if (!result.IsSuccess(audioReq))
 ### 취소 동작
 
 `CancellationToken`을 전달하면 **await**가 취소되지만, 해당 핸들을 다른 호출자가 공유하고 있을 수 있으므로 Addressables 내부 로드는 취소되지 않습니다. 토큰이 발동되면 `OperationCanceledException`이 발생하고 해당 주소의 참조 카운트가 감소합니다. 핸들은 스코프에 추가되지 않습니다.
+
+`TryLoadAsync`에서도 예외가 발생합니다. 취소는 요청 실패로 취급하지 않습니다. 그때까지 로드한 에셋은 해제됩니다.
 
 ---
 

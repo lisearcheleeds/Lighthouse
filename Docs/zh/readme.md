@@ -538,7 +538,7 @@ public class SampleDialogData : IScreenStackData
 **包名：** `com.lisearcheleeds.lighthouse-extends.addressable`  
 **依赖包：** UniTask · Unity Addressables
 
-引用计数式 Addressables 封装，支持基于作用域的资源生命周期管理和并行加载。按地址追踪引用计数；多个作用域共享同一地址时复用同一 `AsyncOperationHandle`，仅在最后一个句柄被释放时才调用 `Addressables.Release`。
+引用计数式 Addressables 封装，支持基于作用域的资源生命周期管理和并行加载。按地址和类型追踪引用计数；多个作用域共享同一资源时复用同一 `AsyncOperationHandle`，仅在最后一个句柄被释放时才调用 `Addressables.Release`。
 
 ### IAssetManager
 
@@ -631,6 +631,8 @@ if (!result.IsSuccess(audioReq))
 ### 取消行为
 
 传入 `CancellationToken` 会取消 **await**，但不会取消底层 Addressables 操作——因为该句柄可能被其他调用方共享。令牌触发后抛出 `OperationCanceledException`，并递减该地址的引用计数。句柄不会被添加到作用域中。
+
+`TryLoadAsync` 同样会抛出异常，因为取消不算作请求失败。此前已加载的资源会被释放。
 
 ---
 
