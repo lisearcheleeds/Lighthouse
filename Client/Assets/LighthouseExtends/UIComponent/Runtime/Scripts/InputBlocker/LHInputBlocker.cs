@@ -9,6 +9,7 @@ namespace LighthouseExtends.UIComponent.InputBlocker
 {
     /// <summary>
     /// Implements IInputBlocker with a full-screen canvas that is shown while at least one block is held.
+    /// It covers the screen for pointers. An LHButton behind it cannot be pressed with a key or a gamepad either.
     /// Blocks on the system layer are drawn with systemBlockSortingOrder and take precedence over the others.
     /// </summary>
     public class LHInputBlocker : MonoBehaviour, IInputBlocker
@@ -22,10 +23,23 @@ namespace LighthouseExtends.UIComponent.InputBlocker
         readonly List<BlockHandle> systemBlocks = new();
         readonly List<BlockHandle> blocks = new();
 
+        // The last block has ended, but blockerObject still covers the screen.
+        bool hasToUncover;
+
+        bool IInputBlocker.IsBlocked => IsBlocked;
+
+        internal bool IsBlocked => 0 < systemBlocks.Count || 0 < blocks.Count;
+        internal Canvas Canvas => blockerCanvas;
+
         [Inject]
         public void Construct(ISceneCameraManager sceneCameraManager)
         {
             blockerCanvas.worldCamera = sceneCameraManager.UICamera.GetCamera();
+        }
+
+        internal bool IsCoverOfAnEndedBlock(GameObject target)
+        {
+            return hasToUncover && target.transform.IsChildOf(blockerObject.transform);
         }
 
         IDisposable IInputBlocker.Block<T>(bool isSystemLayer)
@@ -68,19 +82,28 @@ namespace LighthouseExtends.UIComponent.InputBlocker
                 return;
             }
 
-            if (systemBlocks.Count > 0)
+            hasToUncover = !IsBlocked && isActiveAndEnabled;
+            if (hasToUncover)
             {
-                blockerCanvas.sortingOrder = systemBlockSortingOrder;
-                blockerObject.gameObject.SetActive(true);
+                return;
             }
-            else if (blocks.Count > 0)
+
+            if (IsBlocked)
             {
-                blockerCanvas.sortingOrder = blockSortingOrder;
-                blockerObject.gameObject.SetActive(true);
+                blockerCanvas.sortingOrder = 0 < systemBlocks.Count ? systemBlockSortingOrder : blockSortingOrder;
             }
-            else
+
+            blockerObject.SetActive(IsBlocked);
+        }
+
+        // A raycast finds what is switched on or moved in this frame, for example behind a dialog that has just opened, only in the next frame.
+        // So the screen stays covered until here. Otherwise a pointer could still reach what the dialog covers.
+        void LateUpdate()
+        {
+            if (hasToUncover)
             {
-                blockerObject.gameObject.SetActive(false);
+                hasToUncover = false;
+                blockerObject.SetActive(false);
             }
         }
 

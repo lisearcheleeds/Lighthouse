@@ -18,5 +18,11 @@ namespace Lighthouse.Input
         /// Releases the newest block that is still held for the owner type T on the given layer. Does nothing when there is none.
         /// </summary>
         void UnBlock<T>(bool isSystemLayer = false);
+
+        /// <summary>
+        /// True while at least one block is held. For input that a cover over the screen does not stop, like keys.
+        /// An implementation that leaves this out does not stop them.
+        /// </summary>
+        bool IsBlocked => false;
     }
 }

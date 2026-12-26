@@ -52,6 +52,15 @@ namespace LighthouseExtends.UIComponent.Button
             }
         }
 
+        // Keys and gamepads press the selected button without a raycast, also behind a dialog or during a scene transition.
+        public override void OnSubmit(BaseEventData eventData)
+        {
+            if (!LHButtonHitChecker.IsInputBlocked(this))
+            {
+                base.OnSubmit(eventData);
+            }
+        }
+
         // Selectable calls this when it drops the pressed state without a pointer event:
         // the button was hidden or destroyed, or the application lost focus. No pointer event may follow.
         protected override void InstantClearState()
