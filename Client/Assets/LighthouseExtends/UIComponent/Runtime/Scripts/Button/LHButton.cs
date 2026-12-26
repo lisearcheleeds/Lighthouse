@@ -5,6 +5,8 @@ namespace LighthouseExtends.UIComponent.Button
 {
     public class LHButton : UnityEngine.UI.Button
     {
+        // The press was accepted and can still end in a click. This outlives holding the pointer:
+        // the pointer is given back on release, and the click arrives right after it.
         bool isUsing;
         int currentPointerId;
 
@@ -23,12 +25,10 @@ namespace LighthouseExtends.UIComponent.Button
 
         public override void OnPointerUp(PointerEventData eventData)
         {
-            if (!isUsing)
-            {
-                return;
-            }
-
             base.OnPointerUp(eventData);
+
+            // A press that turned into a drag ends here, without a click or an exit.
+            ExclusiveInputService.Instance?.ReleasePointerId(eventData.pointerId);
         }
 
         public override void OnPointerClick(PointerEventData eventData)
@@ -52,6 +52,18 @@ namespace LighthouseExtends.UIComponent.Button
             }
         }
 
+        // Selectable calls this when it drops the pressed state without a pointer event:
+        // the button was hidden or destroyed, or the application lost focus. No pointer event may follow.
+        protected override void InstantClearState()
+        {
+            base.InstantClearState();
+
+            if (isUsing)
+            {
+                Release();
+            }
+        }
+
         void OnApplicationPause(bool pause)
         {
             if (!pause || !isUsing)
@@ -59,7 +71,6 @@ namespace LighthouseExtends.UIComponent.Button
                 return;
             }
 
-            Release();
             InstantClearState();
         }
 
