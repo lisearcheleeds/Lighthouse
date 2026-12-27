@@ -166,6 +166,29 @@ namespace LighthouseExtends.UIComponent.Tests.PlayMode
             }
         }
 
+        // Nothing covers the screen then, not even in the frame in which the block begins.
+        [UnityTest]
+        public IEnumerator Button_IsPressed_WhenTheInputBlockerIsSwitchedOffOrGone([Values] bool isDestroyed)
+        {
+            var inputBlocker = CreateInputBlocker();
+            using (inputBlocker.Block<LHButtonHitCheckerTest>())
+            {
+                yield return AssertPressed(submit: false, tryClick: false);
+
+                var owner = ((LHInputBlocker)inputBlocker).gameObject;
+                if (isDestroyed)
+                {
+                    Object.Destroy(owner);
+                }
+                else
+                {
+                    owner.SetActive(false);
+                }
+
+                yield return AssertPressed(submit: true, tryClick: true);
+            }
+        }
+
         // For example, a button that cancels what the user is waiting for.
         [UnityTest]
         public IEnumerator Button_InTheCoverOfAnInputBlocker_IsPressed()
