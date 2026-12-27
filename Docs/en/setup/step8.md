@@ -428,13 +428,10 @@ namespace YourProduct.View.Base
             return inputActions.Scene;
         }
 
+        // Not called during a transition: step 4 registers the input layers so that they stop while the input is blocked.
         protected virtual void OnBack()
         {
-            // Input layers are called during a transition too, and BackScene would throw then.
-            if (!sceneManager.IsTransition)
-            {
-                sceneManager.BackScene().Forget();
-            }
+            sceneManager.BackScene().Forget();
         }
 
         protected override async UniTask OnEnter(ISceneTransitionContext context, CancellationToken cancelToken)

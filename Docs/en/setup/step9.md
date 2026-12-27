@@ -401,7 +401,9 @@ namespace YourProduct.View.Base
             await base.OnEnter(isResume);
 
             currentInputLayer = new DefaultScreenStackInputLayer(inputActions, OnBack);
-            inputLayerController.PushLayer(currentInputLayer, inputActions.Scene);
+
+            // The dialog only uses Back. The priority 1 keeps it above the scene, which has 0, whichever is pushed later.
+            inputLayerController.PushLayer(currentInputLayer, new[] { inputActions.Scene.Back }, 1);
         }
 
         public override async UniTask OnLeave()

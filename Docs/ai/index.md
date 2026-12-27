@@ -215,15 +215,42 @@ A key without a text in the current language is returned as it is, with a warnin
 ### IInputLayerController
 **File:** `LighthouseExtends/InputLayer/Runtime/Scripts/IInputLayerController.cs`  
 **Namespace:** `LighthouseExtends.InputLayer`  
-**DI registration:** `builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces()`
+**DI registration:** with `IInputBlocker`, so that the layers stop while the input is blocked, see [DI Registration Pattern](#di-registration-pattern-productlifetimescope). `builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces()` also works, but then the layers receive input during scene transitions too
 
 ```csharp
-void PushLayer(IInputLayer layer, InputActionMap actionMap);
-void PopLayer();
+void PushLayer(IInputLayer layer, InputActionMap actionMap); // enables the map; the layer receives every enabled action, also of other maps
+void PushLayer(IInputLayer layer, IEnumerable<InputAction> actions, int priority = 0); // enables only these actions; the layer receives no others
+void PopLayer(); // pops the layer that was pushed last; disables its actions that no other layer uses
 void PopLayer(IInputLayer target);
 ```
 
-Events go from the top layer down and stop at the first layer that returns true or has `BlocksAllInput = true`. `canceled` also goes to the layers below that point that received the `started` or `performed` of the action and are still pushed, so a layer always learns that a press it received has ended.
+A layer is above all layers with a lower priority. With the same priority, the last one pushed is on top.
+
+Events go from the top layer down and stop at the first layer that returns true or has `BlocksAllInput = true`. `canceled` also goes to the layers below that point that received the `started` or `performed` of the action and are still pushed. (The Input System sends no `canceled` after the `performed` of a Tap, SlowTap or MultiTap, and none for a PassThrough action. A layer that misses this `performed` receives the next `canceled` of the action, if there is one.) While the input is blocked, the layers receive only the `canceled` of presses that they received before: a button that is pressed meanwhile stays ignored until it is pressed again, and the value of a stick counts again with its first change after the block.
+
+Layers only stop events. Code that reads a value itself (`action.ReadValue`, `Keyboard.current`) gets it anyway.
+
+### IInputBlocker
+**File:** `Lighthouse/Runtime/Scripts/Input/IInputBlocker.cs`  
+**Namespace:** `Lighthouse.Input`  
+**Implementation:** `LHInputBlocker` of UIComponent, which covers the screen. The scene system blocks the input during a transition, ScreenStack while a dialog opens or closes
+
+```csharp
+IDisposable Block<T>(bool isSystemLayer = false); // T is the owner; the input is blocked while at least one block is held
+void UnBlock<T>(bool isSystemLayer = false);      // releases the newest block of T
+bool IsBlocked { get; }                           // implement it too: the default is false, and then input layers and keys are not stopped
+```
+
+### LHButton, LHButtonHitChecker
+**Files:** `LighthouseExtends/UIComponent/Runtime/Scripts/Button/`  
+**Namespace:** `LighthouseExtends.UIComponent.Button`
+
+`LHButton` extends `UnityEngine.UI.Button`. It ignores a second finger (needs `builder.RegisterExclusiveInput()`), and it ignores keys and gamepads while an `LHInputBlocker` or an `LHRaycastTargetObject`, like the one behind a dialog, covers the center and the corners of its visible part. For a button that is out of sight or has no raycast target, only what covers the whole screen counts.
+
+```csharp
+static bool LHButtonHitChecker.TryClick(LHButton button);   // like a tap on the center of its visible part or on its pivot: does nothing when the button is covered or not interactable
+static bool LHButtonHitChecker.IsHittable(LHButton button); // only checks
+```
 
 ---
 
@@ -501,8 +528,11 @@ builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton).Don
 builder.RegisterExclusiveInput(); // the only way to register ExclusiveInputService (internal type); created at scope build so LHButton's guard is active
 builder.Register<AssetManager>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<ScreenStackModuleProxy>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.RegisterInstance(inputActions.asset); // InputActionAsset
-builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<IInputLayerController>(container =>
+{
+    var inputBlocker = container.Resolve<IInputBlocker>();
+    return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked); // inputActions.asset is the InputActionAsset
+}, Lifetime.Singleton);
 builder.RegisterInstance(supportedLanguageSettings); // ScriptableObject
 builder.Register<SupportedLanguageService>(Lifetime.Singleton).AsImplementedInterfaces();
 builder.Register<LanguageService>(Lifetime.Singleton).AsImplementedInterfaces();

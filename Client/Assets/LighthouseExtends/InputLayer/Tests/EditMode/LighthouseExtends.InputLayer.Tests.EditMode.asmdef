@@ -4,6 +4,8 @@
     "references": [
         "LighthouseExtends.InputLayer.Runtime",
         "Unity.InputSystem",
+        "Unity.InputSystem.TestFramework",
+        "VContainer",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

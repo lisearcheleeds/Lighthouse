@@ -866,13 +866,33 @@ lhText.SetTextData(new TextData("RetryCount", new Dictionary<string, object> { [
 
 `InputActionAsset` 위에서 스택 기반의 입력 디스패치를 제공합니다. 이벤트는 가장 위의 레이어부터 순서대로 전달되며 소비 또는 차단되면 아래 레이어에는 전달되지 않습니다.
 
+### 등록
+
+```csharp
+builder.Register<IInputLayerController>(container =>
+{
+    var inputBlocker = container.Resolve<IInputBlocker>();
+    return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
+}, Lifetime.Singleton);
+```
+
+씬 전환 중이나 다이얼로그가 열리고 닫히는 동안처럼 `IInputBlocker`가 입력을 차단하는 동안에는 레이어에 새 입력이 전달되지 않습니다. 입력 차단기보다 앞에 표시되는 시스템 다이얼로그의 레이어에도 전달되지 않습니다. 그보다 먼저 누른 조작을 받은 레이어에 그 조작의 `canceled`만 전달됩니다. 그동안 누른 버튼은 다시 누를 때까지 무시됩니다. 스틱 등의 값은 차단이 끝난 뒤의 첫 변화부터 다시 전달됩니다.
+
+두 번째 인수를 전달하지 않으면 입력이 차단된 동안에도 레이어에 전달됩니다. `builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces()`도 같은 동작이며, `InputActionAsset`을 컨테이너에서 가져옵니다.
+
 ### 사용 방법
 
 ```csharp
-// 레이어 푸시 (ActionMap이 자동으로 활성화됨)
+// 레이어를 푸시하고 ActionMap을 활성화. 다른 맵의 액션까지 포함하여 활성화된 모든 액션이 전달됨
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// 가장 위의 레이어 팝
+// 레이어를 푸시하고 지정한 액션만 활성화. 다른 액션은 전달되지 않음
+inputLayerController.PushLayer(myLayer, new[] { inputActions.Scene.Back });
+
+// 우선순위를 지정 (기본값: 0). 우선순위가 높은 레이어는 나중에 무엇을 푸시해도 위에 남음
+inputLayerController.PushLayer(myLayer, new[] { inputActions.Scene.Back }, 1);
+
+// 마지막으로 푸시한 레이어 팝
 inputLayerController.PopLayer();
 
 // 특정 레이어를 지정하여 팝
@@ -915,7 +935,14 @@ public class HomeInputLayer : IInputLayer
 
 `canceled`만은 예외입니다. 액션의 `started` 또는 `performed`를 받은 레이어에는, 스택에 남아 있는 동안 상위 레이어가 이벤트를 소비하거나 차단하더라도 그 액션의 `canceled`가 반드시 전달됩니다. 놓을 때 무언가를 시작하는 레이어는, 상위 레이어가 모든 입력을 차단하는 동안에도 호출된다는 점을 전제로 작성하세요.
 
-같은 `ActionMap`을 참조하는 레이어가 남아 있으면 팝 시 `ActionMap`은 비활성화되지 않습니다.
+단, **Tap**, **Slow Tap**, **Multi Tap** 의 `performed` 뒤와 **Pass Through** 액션에서는 Input System이 `canceled`를 보내지 않습니다. 이 `performed`를 받지 못한 레이어에는 그 액션의 다음 `canceled`가 있으면 그것이 전달됩니다.
+
+팝한 레이어의 액션은 비활성화됩니다. 단, 스택에 남아 있는 다른 레이어가 사용하는 액션은 활성 상태로 남습니다.
+
+다음 두 가지에 주의하세요.
+
+- 차단되는 것은 이벤트뿐입니다. `action.ReadValue`나 `Keyboard.current`로 값을 직접 읽는 코드에는 다이얼로그 뒤에서도, 입력이 차단된 동안에도 값이 전달됩니다.
+- 활성화된 두 맵에 같은 키를 할당하면 액션이 두 개 발생합니다. 한쪽을 소비해도 다른 한쪽은 하위 레이어에 전달됩니다.
 
 ---
 
@@ -932,7 +959,21 @@ UI에 관한 범용 컴포넌트 군입니다. `LHCanvasSceneObject`와 `LHInput
 
 - 여러 `LHButton`이 동시에 탭된 경우 첫 번째 탭만 유효
 - 앱이 백그라운드로 전환되면 누름 상태를 자동 리셋
-- `ExclusiveInputService`가 미등록인 경우 일반 `Button`과 같은 동작
+- `ExclusiveInputService`가 미등록인 경우 일반 `Button`처럼 여러 버튼을 동시에 누를 수 있음
+- 키나 게임패드의 결정 조작은 앞에 무엇이 있든 선택된 버튼을 누름. `LHButton`은 씬 전환 중이나 다이얼로그 뒤에서처럼 보이는 부분의 중심과 네 모서리가 `LHInputBlocker` 또는 `LHRaycastTargetObject`로 덮여 있는 동안 이 조작을 무시. 위에 겹친 작은 버튼의 히트 영역만으로는 무시하지 않음. 보이지 않는 버튼이나 레이캐스트를 받는 Graphic이 없는 버튼에는 화면 전체를 덮는 것만 해당
+
+### LHButtonHitChecker
+
+보이는 부분의 중심이나 피벗 위치를 탭했을 때와 같이 코드에서 `LHButton`을 누릅니다. 버튼이 조작할 수 없는 상태이거나 무언가에 덮여 있으면 아무 일도 일어나지 않습니다. 화면의 버튼과 같은 조작을 키로도 할 수 있게 할 때 사용합니다:
+
+```csharp
+void OnBack()
+{
+    LHButtonHitChecker.TryClick(closeButton);
+}
+```
+
+`TryClick`은 버튼을 눌렀는지를 반환합니다. `IsHittable`은 지금 누를 수 있는지만 확인합니다.
 
 ### ExclusiveInputService
 
@@ -964,6 +1005,8 @@ using (inputBlocker.Block<HomePresenter>())
     await LoadAsync();
 }
 ```
+
+`IsBlocked`는 차단이 남아 있는 동안 `true`입니다. [InputLayer](#inputlayer)는 이것을 사용하여 키 조작도 막습니다. `IInputBlocker`를 직접 구현하는 경우 `IsBlocked`도 구현하세요. 기본값은 `false`이므로 그대로 두면 키 조작이 차단되지 않습니다.
 
 ### DefaultCanvasSceneEditorOnlyObject
 

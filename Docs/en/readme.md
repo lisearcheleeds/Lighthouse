@@ -866,13 +866,33 @@ If `TextTableService` is not registered, the key string is displayed as-is. If `
 
 Provides stack-based input dispatching over an `InputActionAsset`. Events are passed from the top layer downward and stop when consumed or blocked.
 
+### Registration
+
+```csharp
+builder.Register<IInputLayerController>(container =>
+{
+    var inputBlocker = container.Resolve<IInputBlocker>();
+    return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
+}, Lifetime.Singleton);
+```
+
+While `IInputBlocker` blocks the input, for example during a scene transition or while a dialog opens or closes, the layers receive no new input, not even the layer of a system dialog in front of the input blocker. They only receive the `canceled` of a press that they received before. A button that is pressed meanwhile stays ignored until it is pressed again. The value of a stick reaches the layers again with its first change after the block.
+
+Without the second argument, the layers also receive input while it is blocked. `builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces()` does the same and takes the `InputActionAsset` from the container.
+
 ### Usage
 
 ```csharp
-// Push a layer (ActionMap is automatically enabled)
+// Push a layer and enable the ActionMap. The layer receives every enabled action, also those of other maps
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// Pop the top layer
+// Push a layer and enable only these actions. The layer receives no others
+inputLayerController.PushLayer(myLayer, new[] { inputActions.Scene.Back });
+
+// With a priority (default: 0). A layer with a higher priority stays above the others, whatever is pushed later
+inputLayerController.PushLayer(myLayer, new[] { inputActions.Scene.Back }, 1);
+
+// Pop the layer that was pushed last
 inputLayerController.PopLayer();
 
 // Pop a specific layer by reference
@@ -915,7 +935,14 @@ public class HomeInputLayer : IInputLayer
 
 `canceled` is the exception: a layer that received the `started` or `performed` of an action always receives its `canceled` while it stays in the stack, even if an upper layer consumed the event or blocks all input. A layer that starts something on release has to expect this call while an upper layer blocks all input.
 
-When popping a layer, the `ActionMap` is not disabled if other remaining layers still reference it.
+The Input System sends no `canceled` after the `performed` of a **Tap**, **Slow Tap** or **Multi Tap**, and none for a **Pass Through** action. A layer that misses this `performed` receives the next `canceled` of the action, if there is one.
+
+Popping a layer disables its actions, except those that another layer in the stack still uses.
+
+Keep in mind:
+
+- Layers only stop events. Code that reads a value itself, for example with `action.ReadValue` or `Keyboard.current`, gets it even behind a dialog or while the input is blocked.
+- A key that is bound in two enabled maps triggers two actions. When a layer consumes one of them, the other one still goes to the layers below.
 
 ---
 
@@ -932,7 +959,21 @@ A button component inheriting from `UnityEngine.UI.Button`. Works with `Exclusiv
 
 - If multiple `LHButton` instances are tapped simultaneously, only the first tap is accepted
 - Automatically resets the pressed state when the app goes to the background
-- Behaves identically to a standard `Button` if `ExclusiveInputService` is not registered
+- If `ExclusiveInputService` is not registered, several buttons can be tapped at the same time, as with a standard `Button`
+- A key or a gamepad presses the selected button, whatever is in front of it. `LHButton` ignores this while an `LHInputBlocker` or an `LHRaycastTargetObject` covers the center and the corners of its visible part, as during a scene transition or behind a dialog. The hit area of a smaller button on top of it is not enough. For a button that is out of sight or has no raycast target, only what covers the whole screen counts
+
+### LHButtonHitChecker
+
+Presses an `LHButton` from code, like a tap on the center of its visible part or on its pivot. Nothing happens when the button is not interactable or something covers it. With this, a key can do the same as a button on the screen:
+
+```csharp
+void OnBack()
+{
+    LHButtonHitChecker.TryClick(closeButton);
+}
+```
+
+`TryClick` returns whether the button was pressed. `IsHittable` only checks whether it can be pressed now.
 
 ### ExclusiveInputService
 
@@ -964,6 +1005,8 @@ using (inputBlocker.Block<HomePresenter>())
     await LoadAsync();
 }
 ```
+
+`IsBlocked` is `true` while a block is held. The [input layers](#inputlayer) use it to ignore keys as well. If you implement `IInputBlocker` yourself, implement `IsBlocked` too: its default is `false`, and then nothing stops the keys.
 
 ### DefaultCanvasSceneEditorOnlyObject
 

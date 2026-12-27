@@ -428,13 +428,10 @@ namespace YourProduct.View.Base
             return inputActions.Scene;
         }
 
+        // 跳转过程中不会被调用：按照 Step 4 的注册，在屏蔽输入期间 InputLayer 也会停止。
         protected virtual void OnBack()
         {
-            // 在跳转过程中也会调用 InputLayer，此时调用 BackScene 会抛出异常。
-            if (!sceneManager.IsTransition)
-            {
-                sceneManager.BackScene().Forget();
-            }
+            sceneManager.BackScene().Forget();
         }
 
         protected override async UniTask OnEnter(ISceneTransitionContext context, CancellationToken cancelToken)

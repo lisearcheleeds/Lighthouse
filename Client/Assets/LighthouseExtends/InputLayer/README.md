@@ -1,6 +1,6 @@
 # Lighthouse Extends — InputLayer
 
-Stack-based input dispatch over `InputActionAsset`. Events are dispatched from the top layer downward and stop when consumed (`return true`) or blocked (`BlocksAllInput = true`). The `canceled` of an action always reaches the layers that received its `started` or `performed`. An `ActionMap` is disabled on pop only when no remaining layers reference it.
+Stack-based input dispatch over `InputActionAsset`. Events are dispatched from the top layer downward and stop when consumed (`return true`) or blocked (`BlocksAllInput = true`). The `canceled` of an action always reaches the layers that received its `started` or `performed`. An action is disabled on pop only when no remaining layer uses it.
 
 **Version:** 1.1.0 · **Unity:** 6000.0+
 
@@ -26,6 +26,17 @@ builder.RegisterInstance(inputActions);
 builder.RegisterInstance(inputActions.asset); // the InputActionAsset that the controller listens to
 builder.RegisterDisposeCallback(_ => inputActions.Dispose());
 builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces();
+```
+
+With Lighthouse, replace the last line. The layers then ignore keys while the input is blocked, for example during a scene transition:
+
+```csharp
+// IInputBlocker is in the namespace Lighthouse.Input
+builder.Register<IInputLayerController>(container =>
+{
+    var inputBlocker = container.Resolve<IInputBlocker>();
+    return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
+}, Lifetime.Singleton);
 ```
 
 ### Implement IInputLayer
@@ -54,9 +65,11 @@ public class HomeInputLayer : IInputLayer
 ### Push / Pop
 
 ```csharp
-inputLayerController.PushLayer(myLayer, myActionMap);   // ActionMap auto-enabled
-inputLayerController.PopLayer();                        // removes top layer
-inputLayerController.PopLayer(myLayer);                 // removes specific layer by reference
+inputLayerController.PushLayer(myLayer, myActionMap);           // ActionMap auto-enabled. The layer receives every enabled action, also of other maps
+inputLayerController.PushLayer(myLayer, new[] { myAction });    // enables only these actions, and the layer receives no others
+inputLayerController.PushLayer(myLayer, new[] { myAction }, 1); // stays above the layers with a lower priority (default: 0)
+inputLayerController.PopLayer();                                // removes the layer that was pushed last
+inputLayerController.PopLayer(myLayer);                         // removes specific layer by reference
 ```
 
 ---

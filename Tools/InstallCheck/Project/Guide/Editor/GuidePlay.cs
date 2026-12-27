@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Cysharp.Threading.Tasks;
+using Lighthouse.Input;
 using Lighthouse.Scene;
 using LighthouseExtends.UIComponent.EditorTool;
 using TMPro;
@@ -70,15 +71,29 @@ namespace InstallCheck
             await OpenDialog(false);
         }
 
-        // The Back action closes the dialog first, and leaves the scene only after that.
+        // The Back action closes the dialog first, and leaves the scene only after that. While the input is blocked, it does nothing.
         public static async UniTask Back()
         {
             await OpenDialog();
-            await PressBack();
+
+            // The click has selected the button behind the dialog. Enter must not open a second dialog with it.
+            CoreCheck.Check(EventSystem.current.currentSelectedGameObject == Find("OpenDialogButton"), "The button behind the dialog is not selected.");
+            await Press(Key.Enter);
+            await Press(Key.Escape);
             await WaitFor(() => GameObject.Find("CloseButton") == null, "the dialog to close");
             CoreCheck.Check(IsLoaded("Home"), "The Back action also left the scene behind the dialog.");
 
-            await PressBack();
+            // Like during the animations of a transition.
+            using (Resolve<IInputBlocker>().Block<object>())
+            {
+                await Press(Key.Escape);
+            }
+
+            CoreCheck.Check(IsLoaded("Home") && !Resolve<ISceneManager>().IsTransition, "The Back action works while the input is blocked.");
+
+            await Press(Key.Escape);
+            CoreCheck.Check(Resolve<ISceneManager>().IsTransition, "The transition has not started or ended too early.");
+            await Press(Key.Escape);
             await WaitForScene("Title");
         }
 
@@ -129,14 +144,14 @@ namespace InstallCheck
             await WaitFor(() => Raycast(Find("CloseButton")) == Find("CloseButton"), "the button of the dialog");
         }
 
-        static async UniTask PressBack()
+        static async UniTask Press(Key key)
         {
             // Without this, a game view without focus gets no input.
             InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
             InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
 
             var keyboard = InputSystem.GetDevice<Keyboard>() ?? InputSystem.AddDevice<Keyboard>();
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
             await UniTask.DelayFrame(2);
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
             await UniTask.DelayFrame(2);

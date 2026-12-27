@@ -866,13 +866,33 @@ lhText.SetTextData(new TextData("RetryCount", new Dictionary<string, object> { [
 
 在 `InputActionAsset` 上提供基于栈的输入分发。事件从最顶层开始依次传递，被消费或阻断后不再传递到下方。
 
+### 注册
+
+```csharp
+builder.Register<IInputLayerController>(container =>
+{
+    var inputBlocker = container.Resolve<IInputBlocker>();
+    return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
+}, Lifetime.Singleton);
+```
+
+在 `IInputBlocker` 屏蔽输入期间（例如场景过渡中，或对话框打开、关闭的过程中），层不会收到新的输入，显示在输入屏蔽器前方的系统对话框的层也不会收到。层只会收到在此之前已收到的按下操作的 `canceled`。在此期间按下的按钮，在再次按下之前会一直被忽略。摇杆等的值从屏蔽结束后的第一次变化起重新传递。
+
+如果不传入第二个参数，在屏蔽输入期间层也会收到输入。`builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces()` 的行为相同，并从容器中获取 `InputActionAsset`。
+
 ### 使用方法
 
 ```csharp
-// 推入层（ActionMap 自动启用）
+// 推入层并启用 ActionMap。层会收到所有已启用的 Action，包括其他 Map 中的
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// 弹出最顶层
+// 推入层并只启用指定的 Action。层不会收到其他 Action
+inputLayerController.PushLayer(myLayer, new[] { inputActions.Scene.Back });
+
+// 指定优先级（默认为 0）。无论之后推入什么，优先级高的层始终在上方
+inputLayerController.PushLayer(myLayer, new[] { inputActions.Scene.Back }, 1);
+
+// 弹出最后推入的层
 inputLayerController.PopLayer();
 
 // 指定层并弹出
@@ -915,7 +935,14 @@ public class HomeInputLayer : IInputLayer
 
 只有 `canceled` 例外：收到过某个 Action 的 `started` 或 `performed` 的层，只要仍在栈中，即使上层消费了事件或阻断了所有输入，也一定会收到该 Action 的 `canceled`。在松开时开始某个处理的层，需要考虑到上层阻断所有输入期间也会被调用。
 
-若存在其他仍引用同一 `ActionMap` 的层，弹出时不会禁用该 `ActionMap`。
+另外，在 **Tap**、**Slow Tap**、**Multi Tap** 的 `performed` 之后，以及对于 **Pass Through** 类型的 Action，Input System 不会发送 `canceled`。没有收到这次 `performed` 的层，会收到该 Action 的下一次 `canceled`（如果有）。
+
+弹出层时会禁用该层的 Action，但栈中其他层仍在使用的 Action 会保持启用。
+
+请注意以下两点：
+
+- 被阻止的只有事件。通过 `action.ReadValue` 或 `Keyboard.current` 直接读取值的代码，即使在对话框背后或在屏蔽输入期间，也会得到值。
+- 如果在两个已启用的 Map 中绑定同一个按键，会触发两个 Action。即使消费了其中一个，另一个仍会传递到下层。
 
 ---
 
@@ -932,7 +959,21 @@ public class HomeInputLayer : IInputLayer
 
 - 多个 `LHButton` 同时被点击时，仅第一个点击有效
 - 应用进入后台时自动重置按下状态
-- 未注册 `ExclusiveInputService` 时与普通 `Button` 行为相同
+- 未注册 `ExclusiveInputService` 时，与普通 `Button` 一样，可以同时点击多个按钮
+- 无论前方有什么，键盘和手柄的确认操作都会按下当前选中的按钮。当按钮可见部分的中心和四角都被 `LHInputBlocker` 或 `LHRaycastTargetObject` 覆盖时（例如场景过渡中或在对话框背后），`LHButton` 会忽略该操作。仅有叠在上面的小按钮的点击区域时不会忽略。对于看不见的按钮，或没有接收射线检测的 Graphic 的按钮，只有覆盖整个屏幕的对象才算
+
+### LHButtonHitChecker
+
+从代码中按下 `LHButton`，与点击其可见部分的中心或轴心（Pivot）的效果相同。当按钮不可交互或被覆盖时，什么都不会发生。用于让按键执行与屏幕上的按钮相同的操作：
+
+```csharp
+void OnBack()
+{
+    LHButtonHitChecker.TryClick(closeButton);
+}
+```
+
+`TryClick` 返回是否按下了按钮。`IsHittable` 只检查当前能否按下。
 
 ### ExclusiveInputService
 
@@ -964,6 +1005,8 @@ using (inputBlocker.Block<HomePresenter>())
     await LoadAsync();
 }
 ```
+
+只要还有屏蔽未解除，`IsBlocked` 就为 `true`。[InputLayer](#inputlayer) 用它来同时忽略按键。如果自行实现 `IInputBlocker`，请同时实现 `IsBlocked`：其默认值为 `false`，否则按键不会被阻止。
 
 ### DefaultCanvasSceneEditorOnlyObject
 

@@ -28,7 +28,18 @@ Extends `UnityEngine.UI.Button`. Integrates with `ExclusiveInputService` to acce
 builder.RegisterExclusiveInput();
 ```
 
-Without `ExclusiveInputService`, `LHButton` behaves identically to a standard `Button`.
+Without `ExclusiveInputService`, a second finger can press another button, as with a standard `Button`.
+
+A key or a gamepad does not press the button while an `LHInputBlocker` or an `LHRaycastTargetObject` covers the center and the corners of its visible part, as during a scene transition or behind a dialog. A standard `Button` reacts there.
+
+### LHButtonHitChecker
+
+Presses an `LHButton` from code, like a tap on the center of its visible part or on its pivot. Nothing happens when the button is not interactable or something covers it.
+
+```csharp
+// For example for the back button of Android. Returns whether the button was pressed.
+LHButtonHitChecker.TryClick(closeButton);
+```
 
 ### LHInputBlocker
 
@@ -42,7 +53,7 @@ using (inputBlocker.Block<HomePresenter>())
 }
 ```
 
-`Block<T>()` and `UnBlock<T>()` can also be called in pairs. Each block is released once, by whichever comes first.
+`Block<T>()` and `UnBlock<T>()` can also be called in pairs. Each block is released once, by whichever comes first. `IsBlocked` tells whether a block is held. An implementation of your own has to implement it too, otherwise keys are not blocked.
 
 ### LHRaycastTargetObject
 

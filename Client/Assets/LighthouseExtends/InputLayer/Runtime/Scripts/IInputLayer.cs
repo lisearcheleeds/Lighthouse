@@ -21,6 +21,8 @@ namespace LighthouseExtends.InputLayer
         /// Always called with the canceled of an action whose started or performed this layer received, even if an upper layer
         /// consumed the event or blocks all input. Not called after the layer is popped.
         /// A layer that starts something on release has to expect this call while an upper layer blocks all input.
+        /// The Input System sends no canceled after the performed of a Tap, SlowTap or MultiTap, and none for a PassThrough action.
+        /// A layer that misses this performed receives the next canceled of the action, if there is one.
         /// </summary>
         bool OnActionCanceled(InputAction.CallbackContext callbackContext);
     }

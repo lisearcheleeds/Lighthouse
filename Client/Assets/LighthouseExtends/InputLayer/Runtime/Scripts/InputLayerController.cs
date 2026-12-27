@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Interactions;
 using VContainer;
 
 namespace LighthouseExtends.InputLayer
@@ -10,67 +11,104 @@ namespace LighthouseExtends.InputLayer
     /// <summary>
     /// Implements IInputLayerController. Subscribes to all actions in the InputActionAsset and dispatches
     /// from the top of the stack downward, stopping on consumption or BlocksAllInput.
-    /// Below that point, canceled still goes to the layers that received the started or performed of the same action.
-    /// An ActionMap is disabled on Pop only when no remaining layer references it.
+    /// Below that point, the layers that received a press still receive its canceled.
+    /// An action is disabled on Pop only when no remaining layer uses it.
     /// </summary>
     public class InputLayerController : IInputLayerController, IDisposable
     {
         readonly InputActionAsset inputActionAsset;
+        readonly Func<bool> isBlocked;
 
-        readonly List<LayerEntry> layerStack = new();
-
-        // The maps of the layers popped while canceled is being dispatched. They are disabled after the dispatch:
-        // disabling a map resets its actions, and the context that the remaining layers read would point to another action.
-        readonly List<InputActionMap> mapsToDisable = new();
-        int canceledDispatchDepth;
+        // The top layer is first. A push or pop makes a new array, because a layer may do that while an event goes through the layers.
+        LayerEntry[] layers = Array.Empty<LayerEntry>();
         int pushCount;
 
-        class LayerEntry
+        // The events that go through the layers now. More than one when a layer disables another action that is pressed.
+        readonly List<ActionEvent> currentEvents = new();
+
+        // The actions whose last started came while the input was blocked.
+        readonly HashSet<InputAction> ignoredActions = new();
+
+        readonly struct ActionEvent
         {
-            // The actions whose started or performed the layer received, and whose canceled it has not received yet.
-            // started does not clear it: an analog button sends started again on its way back to zero, in the middle of one press.
-            readonly HashSet<InputAction> heldActions = new();
+            // Cannot be read any more after the action has been disabled.
+            public InputAction.CallbackContext Context { get; }
+
+            public InputAction Action { get; }
+
+            // The phase of the context is another one when an earlier callback of the same event has disabled the action.
+            public InputActionPhase Phase { get; }
+
+            public bool HasInteraction { get; }
+
+            // The canceled, or the performed of a tap. The Input System sends no canceled after that.
+            public bool IsEndOfPress { get; }
+
+            public ActionEvent(InputAction.CallbackContext context, InputActionPhase phase)
+            {
+                Context = context;
+                Action = context.action;
+                Phase = phase;
+                HasInteraction = context.interaction != null;
+                IsEndOfPress = phase == InputActionPhase.Canceled
+                    || (phase == InputActionPhase.Performed && context.interaction is TapInteraction or SlowTapInteraction or MultiTapInteraction);
+            }
+        }
+
+        sealed class LayerEntry
+        {
+            // The actions that the layer received started or performed of, until the press ends.
+            readonly HashSet<InputAction> pressedActions = new();
 
             public IInputLayer Layer { get; }
+
+            // Null for a layer that receives only its own actions.
             public InputActionMap ActionMap { get; }
 
-            // Larger for a layer pushed later, so the stack is always in descending order.
+            public IReadOnlyList<InputAction> Actions { get; }
+            public int Priority { get; }
             public int PushOrder { get; }
+            public bool IsPopped { get; set; }
 
-            public LayerEntry(IInputLayer layer, InputActionMap actionMap, int pushOrder)
+            public LayerEntry(IInputLayer layer, InputActionMap actionMap, IReadOnlyList<InputAction> actions, int priority, int pushOrder)
             {
                 Layer = layer;
                 ActionMap = actionMap;
+                Actions = actions;
+                Priority = priority;
                 PushOrder = pushOrder;
             }
 
-            public bool IsHolding(InputAction action)
+            public bool Receives(InputAction action)
             {
-                return heldActions.Contains(action);
+                return ActionMap != null || Actions.Contains(action);
             }
 
-            // heldActions changes before the layer is called: a layer that pops another one can disable an ActionMap,
-            // and that cancels the actions in progress before the call returns.
-            public bool Press(
-                InputAction action,
-                InputAction.CallbackContext ctx,
-                Func<IInputLayer, InputAction.CallbackContext, bool> handler)
+            public bool HasPress(InputAction action)
             {
-                heldActions.Add(action);
-                return Call(ctx, handler);
+                return !IsPopped && pressedActions.Contains(action);
             }
 
-            public bool Release(InputAction action, InputAction.CallbackContext ctx)
+            public bool Call(in ActionEvent actionEvent)
             {
-                heldActions.Remove(action);
-                return Call(ctx, (layer, c) => layer.OnActionCanceled(c));
-            }
+                // Before the call, because the layer may disable the action, and that cancels it before the call returns.
+                if (actionEvent.IsEndOfPress)
+                {
+                    pressedActions.Remove(actionEvent.Action);
+                }
+                else
+                {
+                    pressedActions.Add(actionEvent.Action);
+                }
 
-            bool Call(InputAction.CallbackContext ctx, Func<IInputLayer, InputAction.CallbackContext, bool> handler)
-            {
                 try
                 {
-                    return handler(Layer, ctx);
+                    return actionEvent.Phase switch
+                    {
+                        InputActionPhase.Started => Layer.OnActionStarted(actionEvent.Context),
+                        InputActionPhase.Performed => Layer.OnActionPerformed(actionEvent.Context),
+                        _ => Layer.OnActionCanceled(actionEvent.Context),
+                    };
                 }
                 catch (Exception e)
                 {
@@ -81,9 +119,18 @@ namespace LighthouseExtends.InputLayer
         }
 
         [Inject]
-        public InputLayerController(InputActionAsset inputActionAsset)
+        public InputLayerController(InputActionAsset inputActionAsset) : this(inputActionAsset, () => false)
+        {
+        }
+
+        /// <summary>
+        /// While isBlocked returns true, the layers receive only what they would receive below a layer with BlocksAllInput: the canceled
+        /// of a press that they received before. A press that begins then is ignored, also when isBlocked returns false before it ends.
+        /// </summary>
+        public InputLayerController(InputActionAsset inputActionAsset, Func<bool> isBlocked)
         {
             this.inputActionAsset = inputActionAsset;
+            this.isBlocked = isBlocked;
 
             foreach (var map in inputActionAsset.actionMaps)
             {
@@ -103,30 +150,41 @@ namespace LighthouseExtends.InputLayer
                 throw new ArgumentException($"[InputLayer] layer or actionMap is null");
             }
 
-            pushCount++;
-            layerStack.Insert(0, new LayerEntry(layer, actionMap, pushCount));
+            Push(layer, actionMap, actionMap.actions, 0);
             actionMap.Enable();
+        }
+
+        void IInputLayerController.PushLayer(IInputLayer layer, IEnumerable<InputAction> actions, int priority)
+        {
+            var ownActions = actions?.ToArray();
+            if (layer == null || ownActions == null || ownActions.Contains(null))
+            {
+                throw new ArgumentException("[InputLayer] The layer, the actions or one of them is null");
+            }
+
+            Push(layer, null, ownActions, priority);
+            foreach (var action in ownActions)
+            {
+                action.Enable();
+            }
         }
 
         void IInputLayerController.PopLayer()
         {
-            if (layerStack.Count == 0)
+            var entry = layers.OrderBy(e => e.PushOrder).LastOrDefault();
+            if (entry != null)
             {
-                return;
+                Pop(entry);
             }
-
-            RemoveLayerAt(0);
         }
 
         void IInputLayerController.PopLayer(IInputLayer target)
         {
-            var index = layerStack.FindIndex(e => e.Layer == target);
-            if (index < 0)
+            var entry = layers.FirstOrDefault(e => e.Layer == target);
+            if (entry != null)
             {
-                return;
+                Pop(entry);
             }
-
-            RemoveLayerAt(index);
         }
 
         void IDisposable.Dispose()
@@ -142,105 +200,138 @@ namespace LighthouseExtends.InputLayer
             }
         }
 
-        void RemoveLayerAt(int index)
+        void Push(IInputLayer layer, InputActionMap actionMap, IReadOnlyList<InputAction> actions, int priority)
         {
-            var removedMap = layerStack[index].ActionMap;
-            layerStack.RemoveAt(index);
-            if (0 < canceledDispatchDepth)
+            pushCount++;
+            var entry = new LayerEntry(layer, actionMap, actions, priority, pushCount);
+
+            // The new layer is above the ones with the same priority.
+            layers = layers.Prepend(entry).OrderByDescending(e => e.Priority).ToArray();
+        }
+
+        void Pop(LayerEntry entry)
+        {
+            entry.IsPopped = true;
+            layers = layers.Where(e => e != entry).ToArray();
+            var unusedActions = entry.Actions.Where(a => !IsUsed(a)).ToArray();
+
+            // When a layer is popped in OnActionCanceled: the context cannot be read any more after the action has been disabled.
+            foreach (var actionEvent in currentEvents.Where(e => e.Phase == InputActionPhase.Canceled && unusedActions.Contains(e.Action)).ToArray())
             {
-                mapsToDisable.Add(removedMap);
-                return;
+                SendToLayersWithPress(actionEvent);
             }
 
-            DisableIfUnused(removedMap);
-        }
-
-        void DisableIfUnused(InputActionMap actionMap)
-        {
-            if (layerStack.All(e => e.ActionMap != actionMap))
+            if (entry.ActionMap != null && unusedActions.Length == entry.Actions.Count)
             {
-                actionMap.Disable();
+                entry.ActionMap.Disable();
             }
-        }
-
-        void OnActionStarted(InputAction.CallbackContext ctx)
-        {
-            DispatchPress(ctx, (layer, c) => layer.OnActionStarted(c));
-        }
-
-        void OnActionPerformed(InputAction.CallbackContext ctx)
-        {
-            DispatchPress(ctx, (layer, c) => layer.OnActionPerformed(c));
-        }
-
-        void DispatchPress(InputAction.CallbackContext ctx, Func<IInputLayer, InputAction.CallbackContext, bool> handler)
-        {
-            var action = ctx.action;
-            foreach (var entry in layerStack)
+            else
             {
-                if (entry.Press(action, ctx, handler) || entry.Layer.BlocksAllInput)
+                foreach (var action in unusedActions)
                 {
-                    break;
+                    action.Disable();
                 }
             }
+
+            // Disabling an action that is pressed cancels it. A layer that is pushed then finds the action still enabled.
+            foreach (var action in unusedActions.Where(IsUsed))
+            {
+                action.Enable();
+            }
         }
 
-        void OnActionCanceled(InputAction.CallbackContext ctx)
+        bool IsUsed(InputAction action)
         {
-            canceledDispatchDepth++;
+            return layers.Any(e => e.Actions.Contains(action));
+        }
+
+        void OnActionStarted(InputAction.CallbackContext context)
+        {
+            OnAction(new ActionEvent(context, InputActionPhase.Started));
+        }
+
+        void OnActionPerformed(InputAction.CallbackContext context)
+        {
+            OnAction(new ActionEvent(context, InputActionPhase.Performed));
+        }
+
+        void OnActionCanceled(InputAction.CallbackContext context)
+        {
+            OnAction(new ActionEvent(context, InputActionPhase.Canceled));
+        }
+
+        void OnAction(in ActionEvent actionEvent)
+        {
+            currentEvents.Add(actionEvent);
             try
             {
-                DispatchCanceled(ctx);
+                if (!IsIgnored(actionEvent))
+                {
+                    Dispatch(actionEvent);
+                }
+
+                if (actionEvent.Phase == InputActionPhase.Canceled)
+                {
+                    SendToLayersWithPress(actionEvent);
+                }
             }
             finally
             {
-                canceledDispatchDepth--;
-                DisablePendingMaps();
+                currentEvents.RemoveAt(currentEvents.Count - 1);
             }
         }
 
-        // Goes down the stack once. After a layer consumed the event or blocked all input, only the layers that received
-        // the press are called. The next layer is looked up each time, because a layer may push or pop layers while it is called.
-        void DispatchCanceled(InputAction.CallbackContext ctx)
+        bool IsIgnored(in ActionEvent actionEvent)
         {
-            var action = ctx.action;
-            var isStopped = false;
-            for (var entry = FindBelow(int.MaxValue); entry != null; entry = FindBelow(entry.PushOrder))
+            if (isBlocked())
             {
-                if (isStopped && !entry.IsHolding(action))
+                if (actionEvent.Phase == InputActionPhase.Started)
+                {
+                    ignoredActions.Add(actionEvent.Action);
+                }
+
+                return true;
+            }
+
+            // Without an interaction, performed comes at the moment of a press, and with every new value of a stick.
+            if (actionEvent.Phase == InputActionPhase.Started || (actionEvent.Phase == InputActionPhase.Performed && !actionEvent.HasInteraction))
+            {
+                ignoredActions.Remove(actionEvent.Action);
+            }
+
+            return ignoredActions.Contains(actionEvent.Action);
+        }
+
+        void Dispatch(in ActionEvent actionEvent)
+        {
+            var phase = actionEvent.Action.phase;
+            var currentLayers = layers;
+            foreach (var entry in currentLayers)
+            {
+                if (entry.IsPopped)
                 {
                     continue;
                 }
 
-                if (entry.Release(action, ctx) || entry.Layer.BlocksAllInput)
+                var isConsumed = entry.Receives(actionEvent.Action) && entry.Call(actionEvent);
+
+                // A pop can disable the action. The layers below have received canceled then.
+                var isEnded = layers != currentLayers && actionEvent.Action.phase != phase;
+                if (isConsumed || entry.Layer.BlocksAllInput || isEnded)
                 {
-                    isStopped = true;
+                    return;
                 }
             }
         }
 
-        LayerEntry FindBelow(int pushOrder)
+        void SendToLayersWithPress(in ActionEvent actionEvent)
         {
-            foreach (var entry in layerStack)
+            foreach (var entry in layers)
             {
-                if (entry.PushOrder < pushOrder)
+                if (entry.HasPress(actionEvent.Action))
                 {
-                    return entry;
+                    entry.Call(actionEvent);
                 }
-            }
-
-            return null;
-        }
-
-        // Does nothing while an outer dispatch of canceled is running.
-        // Disabling a map can cancel other actions, whose dispatch comes back here before Disable returns.
-        void DisablePendingMaps()
-        {
-            while (canceledDispatchDepth == 0 && 0 < mapsToDisable.Count)
-            {
-                var actionMap = mapsToDisable[0];
-                mapsToDisable.RemoveAt(0);
-                DisableIfUnused(actionMap);
             }
         }
     }

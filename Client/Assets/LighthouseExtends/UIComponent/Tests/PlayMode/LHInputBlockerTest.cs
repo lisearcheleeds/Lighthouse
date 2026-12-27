@@ -1,8 +1,10 @@
+using System.Collections;
 using System.Reflection;
 using Lighthouse.Input;
 using LighthouseExtends.UIComponent.InputBlocker;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
 
 namespace LighthouseExtends.UIComponent.Tests.PlayMode
@@ -15,9 +17,21 @@ namespace LighthouseExtends.UIComponent.Tests.PlayMode
         GameObject root;
         GameObject blockerObject;
         Canvas canvas;
+        LHInputBlocker component;
         IInputBlocker inputBlocker;
 
-        bool IsBlocked => blockerObject.activeSelf;
+        bool IsBlocked
+        {
+            get
+            {
+                if (inputBlocker.IsBlocked)
+                {
+                    Assert.IsTrue(blockerObject.activeSelf);
+                }
+
+                return inputBlocker.IsBlocked;
+            }
+        }
 
         [SetUp]
         public void SetUp()
@@ -28,7 +42,7 @@ namespace LighthouseExtends.UIComponent.Tests.PlayMode
             blockerObject.transform.SetParent(root.transform);
             blockerObject.SetActive(false);
 
-            var component = root.AddComponent<LHInputBlocker>();
+            component = root.AddComponent<LHInputBlocker>();
             SetField(component, "blockerCanvas", canvas);
             SetField(component, "blockerObject", blockerObject);
             SetField(component, "systemBlockSortingOrder", SystemOrder);
@@ -43,9 +57,9 @@ namespace LighthouseExtends.UIComponent.Tests.PlayMode
         }
 
         [Test]
-        public void Block_IsHeldUntilTheHandleIsDisposed()
+        public void Block_IsHeldUntilTheHandleIsDisposed([Values] bool isSystemLayer)
         {
-            var handle = inputBlocker.Block<OwnerA>();
+            var handle = inputBlocker.Block<OwnerA>(isSystemLayer);
             Assert.IsTrue(IsBlocked);
 
             handle.Dispose();
@@ -53,12 +67,12 @@ namespace LighthouseExtends.UIComponent.Tests.PlayMode
         }
 
         [Test]
-        public void Block_IsHeldUntilUnBlock()
+        public void Block_IsHeldUntilUnBlock([Values] bool isSystemLayer)
         {
-            inputBlocker.Block<OwnerA>();
+            inputBlocker.Block<OwnerA>(isSystemLayer);
             Assert.IsTrue(IsBlocked);
 
-            inputBlocker.UnBlock<OwnerA>();
+            inputBlocker.UnBlock<OwnerA>(isSystemLayer);
             Assert.IsFalse(IsBlocked);
         }
 
@@ -137,6 +151,36 @@ namespace LighthouseExtends.UIComponent.Tests.PlayMode
             system.Dispose();
             Assert.AreEqual(DefaultOrder, canvas.sortingOrder);
             Assert.IsTrue(IsBlocked);
+        }
+
+        [UnityTest]
+        public IEnumerator Screen_IsCoveredUntilTheEndOfTheFrameInWhichTheLastBlockEnds()
+        {
+            inputBlocker.Block<OwnerA>().Dispose();
+            Assert.IsTrue(blockerObject.activeSelf);
+
+            yield return null;
+            Assert.IsFalse(blockerObject.activeSelf);
+        }
+
+        [UnityTest]
+        public IEnumerator Screen_StaysCovered_WhenTheNextBlockBeginsInTheSameFrame()
+        {
+            inputBlocker.Block<OwnerA>().Dispose();
+            inputBlocker.Block<OwnerB>();
+
+            yield return null;
+            Assert.IsTrue(IsBlocked);
+        }
+
+        // Such a component has no end of the frame.
+        [Test]
+        public void Screen_IsUncoveredAtOnce_WhenTheBlockerIsDisabled()
+        {
+            component.enabled = false;
+            inputBlocker.Block<OwnerA>().Dispose();
+
+            Assert.IsFalse(blockerObject.activeSelf);
         }
 
         [Test]
