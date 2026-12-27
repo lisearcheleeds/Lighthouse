@@ -7,12 +7,12 @@ namespace LighthouseExtends.Addressable
 {
     public sealed class ParallelLoadData
     {
-        internal readonly List<Func<AssetManager, CancellationToken, UniTask<IAssetHandle>>> loaders = new();
+        internal readonly List<Func<IAssetScope, CancellationToken, UniTask<IAssetHandle>>> loaders = new();
 
         public AssetRequest<T> Add<T>(string address) where T : UnityEngine.Object
         {
             var index = loaders.Count;
-            loaders.Add(async (manager, ct) => await manager.LoadInternalAsync<T>(address, ct));
+            loaders.Add(async (scope, ct) => await scope.LoadAsync<T>(address, ct));
             return new AssetRequest<T>(index);
         }
     }

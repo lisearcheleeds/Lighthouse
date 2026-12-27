@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 
@@ -8,7 +9,9 @@ namespace LighthouseExtends.Addressable
     internal sealed class AssetScope : IAssetScope
     {
         readonly AssetManager manager;
-        readonly List<IDisposable> handles = new();
+
+        // Without the ones that have been disposed, because a handle keeps its asset in memory.
+        readonly HashSet<IDisposable> handles = new();
 
         bool disposed;
 
@@ -19,38 +22,21 @@ namespace LighthouseExtends.Addressable
 
         public async UniTask<IAssetHandle<T>> LoadAsync<T>(string address, CancellationToken ct = default) where T : UnityEngine.Object
         {
-            if (disposed)
-            {
-                throw new ObjectDisposedException(nameof(AssetScope));
-            }
+            ThrowIfDisposed();
 
             var handle = await manager.LoadInternalAsync<T>(address, ct);
-
-            // Scope may have been disposed while awaiting; release the handle immediately.
-            if (disposed)
-            {
-                handle.Dispose();
-                throw new ObjectDisposedException(nameof(AssetScope));
-            }
-
-            handles.Add(handle);
+            Add(handle);
+            handle.Disposed += () => handles.Remove(handle);
             return handle;
         }
 
         public async UniTask<bool> ExistsAsync<T>(string address, CancellationToken ct = default) where T : UnityEngine.Object
         {
-            if (disposed)
-            {
-                throw new ObjectDisposedException(nameof(AssetScope));
-            }
+            ThrowIfDisposed();
 
             var exists = await manager.ExistsInternalAsync<T>(address, ct);
 
-            if (disposed)
-            {
-                throw new ObjectDisposedException(nameof(AssetScope));
-            }
-
+            ThrowIfDisposed();
             return exists;
         }
 
@@ -67,10 +53,7 @@ namespace LighthouseExtends.Addressable
 
         public async UniTask<IReadOnlyList<IAssetHandle<T>>> LoadAsync<T>(IReadOnlyList<string> addresses, CancellationToken ct = default) where T : UnityEngine.Object
         {
-            if (disposed)
-            {
-                throw new ObjectDisposedException(nameof(AssetScope));
-            }
+            ThrowIfDisposed();
 
             var acquired = new List<IAssetHandle<T>>(addresses.Count);
 
@@ -78,29 +61,16 @@ namespace LighthouseExtends.Addressable
             {
                 for (var i = 0; i < addresses.Count; i++)
                 {
-                    var handle = await manager.LoadInternalAsync<T>(addresses[i], ct);
-
-                    if (disposed)
-                    {
-                        handle.Dispose();
-                        throw new ObjectDisposedException(nameof(AssetScope));
-                    }
-
-                    acquired.Add(handle);
+                    acquired.Add(await LoadAsync<T>(addresses[i], ct));
                 }
             }
             catch
             {
-                foreach (var h in acquired)
+                foreach (var handle in acquired)
                 {
-                    h.Dispose();
+                    handle.Dispose();
                 }
                 throw;
-            }
-
-            foreach (var h in acquired)
-            {
-                handles.Add(h);
             }
 
             return acquired;
@@ -108,41 +78,28 @@ namespace LighthouseExtends.Addressable
 
         public async UniTask<IReadOnlyList<T>> LoadByLabelAsync<T>(string label, CancellationToken ct = default) where T : UnityEngine.Object
         {
-            if (disposed)
-            {
-                throw new ObjectDisposedException(nameof(AssetScope));
-            }
+            ThrowIfDisposed();
 
             var handle = await manager.LoadAssetsInternalAsync<T>(label, ct);
-
-            // Scope may have been disposed while awaiting; release the handle immediately.
-            if (disposed)
-            {
-                handle.Dispose();
-                throw new ObjectDisposedException(nameof(AssetScope));
-            }
-
-            handles.Add(handle);
+            Add(handle);
             return handle.Assets;
         }
 
         public async UniTask<ParallelLoadResult> TryLoadAsync(ParallelLoadData data, CancellationToken ct = default)
         {
-            if (disposed)
-            {
-                throw new ObjectDisposedException(nameof(AssetScope));
-            }
+            ThrowIfDisposed();
 
             var count = data.loaders.Count;
 
             var tasks = new UniTask<IAssetHandle>[count];
             for (var i = 0; i < count; i++)
             {
-                tasks[i] = data.loaders[i](manager, ct);
+                tasks[i] = data.loaders[i](this, ct);
             }
 
             var loaded = new IAssetHandle[count];
             var succeeded = new bool[count];
+            var isCanceled = false;
 
             for (var i = 0; i < count; i++)
             {
@@ -151,30 +108,48 @@ namespace LighthouseExtends.Addressable
                     loaded[i] = await tasks[i];
                     succeeded[i] = true;
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    isCanceled = true;
+                }
                 catch
                 {
                     succeeded[i] = false;
                 }
             }
 
+            if (isCanceled)
+            {
+                foreach (var handle in loaded)
+                {
+                    handle?.Dispose();
+                }
+
+                ct.ThrowIfCancellationRequested();
+            }
+
+            ThrowIfDisposed();
+            return new ParallelLoadResult(loaded, succeeded);
+        }
+
+        // The scope may have been disposed while the asset was loading. Then the handle is disposed immediately.
+        void Add(IDisposable handle)
+        {
             if (disposed)
             {
-                foreach (var h in loaded)
-                {
-                    h?.Dispose();
-                }
+                handle.Dispose();
+                ThrowIfDisposed();
+            }
+
+            handles.Add(handle);
+        }
+
+        void ThrowIfDisposed()
+        {
+            if (disposed)
+            {
                 throw new ObjectDisposedException(nameof(AssetScope));
             }
-
-            foreach (var h in loaded)
-            {
-                if (h != null)
-                {
-                    handles.Add(h);
-                }
-            }
-
-            return new ParallelLoadResult(loaded, succeeded);
         }
 
         public void Dispose()
@@ -186,7 +161,8 @@ namespace LighthouseExtends.Addressable
 
             disposed = true;
 
-            foreach (var handle in handles)
+            // A copy, because the handles leave the scope.
+            foreach (var handle in handles.ToArray())
             {
                 handle.Dispose();
             }

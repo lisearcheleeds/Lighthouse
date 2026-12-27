@@ -538,7 +538,7 @@ DI スコープをまたいでスタック API にアクセスするためのプ
 **パッケージ:** `com.lisearcheleeds.lighthouse-extends.addressable`  
 **依存パッケージ:** UniTask · Unity Addressables
 
-参照カウント方式の Addressables ラッパーです。スコープ単位のアセットライフタイム管理と並列ロードをサポートします。アドレスごとに参照カウントを管理し、同一アドレスを複数のスコープが共有する場合は同じ `AsyncOperationHandle` を再利用します。最後のハンドルが解放されたときに初めて `Addressables.Release` が呼ばれます。
+参照カウント方式の Addressables ラッパーです。スコープ単位のアセットライフタイム管理と並列ロードをサポートします。アドレスと型ごとに参照カウントを管理し、同じアセットを複数のスコープが共有する場合は同じ `AsyncOperationHandle` を再利用します。最後のハンドルが解放されたときに初めて `Addressables.Release` が呼ばれます。
 
 ### IAssetManager
 
@@ -631,6 +631,8 @@ if (!result.IsSuccess(audioReq))
 ### キャンセルの挙動
 
 `CancellationToken` を渡すと **await** がキャンセルされますが、同一ハンドルを他の呼び出し元が共有している可能性があるため、Addressables の内部ロードはキャンセルされません。トークンが発火すると `OperationCanceledException` がスローされ、そのアドレスの参照カウントがデクリメントされます。ハンドルはスコープに追加されません。
+
+`TryLoadAsync` も例外をスローします。キャンセルは、リクエストの失敗としては扱いません。それまでにロードしたアセットは解放されます。
 
 ---
 
