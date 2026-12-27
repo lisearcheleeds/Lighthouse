@@ -22,6 +22,7 @@ A variant takes a few minutes, most of it to unpack and import the render pipeli
 | `WORK_DIR` | Folder for the projects and logs. Keep the path short on Windows (260 characters limit) | A new temporary folder |
 | `JOBS` | Number of variants to check at the same time | 2 |
 | `TEMPLATE` | Archive of the Universal 3D template, which the guide starts from | The one of the Unity installation |
+| `UNITYPACKAGE` | `LighthouseAll.unitypackage` that the variant `assets` imports, see [Release](../Release/README.md) | None, the folders are copied |
 
 The exit code is 0 when every variant passed. The projects are kept, so that a failure can be opened in the editor.
 

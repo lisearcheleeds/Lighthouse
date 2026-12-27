@@ -2,7 +2,7 @@
 
 Stack-based input dispatch over `InputActionAsset`. Events are dispatched from the top layer downward and stop when consumed (`return true`) or blocked (`BlocksAllInput = true`). The `canceled` of an action always reaches the layers that received its `started` or `performed`. An action is disabled on pop only when no remaining layer uses it.
 
-**Version:** 1.1.0 · **Unity:** 6000.0+
+**Version:** 1.2.0 · **Unity:** 6000.0+
 
 ---
 

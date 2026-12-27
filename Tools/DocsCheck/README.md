@@ -8,6 +8,7 @@ node Tools/DocsCheck/docs-check.js
 
 - Links between files, and links to headings, lead somewhere.
 - A table of contents has all chapters of its document.
+- All packages, their dependencies on each other and the READMEs name the same version.
 - Menus that the text names (**Lighthouse > Settings > GenerateSettings**) exist in the code.
 - The translations have the same headings and the same code as the English documents. Comments, drawings, texts in quotes
   and language codes may differ.
