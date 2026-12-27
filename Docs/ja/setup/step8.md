@@ -475,7 +475,7 @@ namespace YourProduct.View.Base
 
 InputLayer を使う場合は、これで、`Back` アクションで前のシーンに戻れます。
 
-Animation を使う場合は、シーンの一部を表示時と非表示時に動かせます。そのオブジェクトに `Animator` と `LHSceneTransitionAnimator` を追加し、**Animator** と、In と Out のクリップを設定します。
+Animation を使う場合は、シーンの一部を表示時と非表示時に動かせます。**Assets > Create > Animation > Animation Clip** で In と Out のクリップを作り、動かすオブジェクトに `Animator` と `LHSceneTransitionAnimator` を追加して、クリップを **In Animation Clips** と **Out Animation Clips** に設定します。オブジェクトを選択している間は、Animation ウィンドウでクリップを編集できます。
 
 ### 8-8. SaveSceneState と遷移のリダイレクト
 

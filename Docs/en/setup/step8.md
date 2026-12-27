@@ -475,7 +475,7 @@ For new scenes, choose `YourProductCanvasMainSceneBase` as **Base Class** in the
 
 With InputLayer, the scenes now go back with the `Back` action.
 
-With Animation, you can animate a part of a scene when it appears and disappears: add an `Animator` and an `LHSceneTransitionAnimator` to it, and assign the **Animator** and the In and Out clips.
+With Animation, you can animate a part of a scene when it appears and disappears. Create an In and an Out clip with **Assets > Create > Animation > Animation Clip**, add an `Animator` and an `LHSceneTransitionAnimator` to the object that you want to animate, and assign the clips to **In Animation Clips** and **Out Animation Clips**. While the object is selected, you can edit them in the Animation window.
 
 ### 8-8. SaveSceneState and Transition Redirect
 

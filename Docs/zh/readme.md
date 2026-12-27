@@ -643,10 +643,13 @@ if (!result.IsSuccess(audioReq))
 
 ### LHTransitionAnimator
 
-连接到场景或对话框的 InAnimation / OutAnimation 钩子的组件。
+连接到场景或对话框的 `ResetInAnimation` / `InAnimation` / `OutAnimation` 钩子的组件。
 
 ```csharp
-// 示例：重写 SceneBase.InAnimation 并调用
+// 示例：在场景的钩子中调用。ResetInAnimation 会在进入动画开始前显示第一帧
+public override void ResetInAnimation(ISceneTransitionContext context)
+    => transitionAnimator.ResetInAnimation();
+
 protected override UniTask InAnimation(ISceneTransitionContext context)
     => transitionAnimator.InAnimation();
 
@@ -656,16 +659,30 @@ protected override UniTask OutAnimation(ISceneTransitionContext context)
 
 | Inspector 设置 | 说明 |
 |---|---|
-| `inAnimationClips` | 进入时依次播放的 AnimationClip 数组 |
+| `animator` | 播放剪辑的 `Animator`。为空时使用同一 GameObject 上的组件 |
+| `inAnimationClips` | 进入时播放的 AnimationClip 数组。所有剪辑同时播放，动画在最长的剪辑结束时结束 |
 | `inDelayMilliSec` | 进入动画开始前的等待时间（毫秒） |
-| `outAnimationClips` | 离开时依次播放的 AnimationClip 数组 |
-| `outDelayMilliSec` | 离开动画开始前的等待时间 |
+| `outAnimationClips` | 离开时播放的 AnimationClip 数组，同样全部同时播放 |
+| `outDelayMilliSec` | 离开动画开始前的等待时间（毫秒） |
 
-In 和 Out 采用互斥控制，一方播放时调用另一方会自动停止当前播放。
+- 等待时间和剪辑都按真实时间推进，`Time.timeScale` 为 `0` 时也不会停止。
+- 以最后一次调用为准。正在播放的动画，以及仍在等待开始的动画，都会因下一次调用而停止。
+- 因其他调用而停止的 `InAnimation()` 和 `OutAnimation()` 会正常结束，不会抛出异常。
+- 在 Animation 窗口中创建的剪辑默认开启 **Loop Time**，请将其关闭。否则放在最后一帧的关键帧（例如隐藏对象）不会生效。通过 **Assets > Create > Animation > Animation Clip** 创建的剪辑默认关闭该选项。
 
 ### LHSceneTransitionAnimator / LHSceneTransitionAnimatorManager
 
-管理跨多个场景的复杂过渡演出的组件。`LHSceneTransitionAnimatorManager` 统一控制多个 `LHSceneTransitionAnimator`。
+`LHSceneTransitionAnimatorManager` 统一播放同一场景中的多个 `LHSceneTransitionAnimator`。请在场景的 `ResetInAnimation`、`InAnimation` 和 `OutAnimation` 中调用它（参见 [设置指南 Step 8](./setup/step8.md)）。开启 **Is Auto Collect** 时，编辑器会收集处于激活状态的子对象上的组件。点击 **Collect Animators** 可立即收集。
+
+`LHSceneTransitionAnimator` 是带有以下设置的 `LHTransitionAnimator`，默认全部开启。
+
+| Inspector 设置 | 关闭后 |
+|---|---|
+| `invokeResetInAnimation` | 管理器的 `ResetInAnimation` 不再包含该组件 |
+| `invokeInAnimation` | 管理器的 `InAnimation` 不再包含该组件 |
+| `invokeOutAnimation` | 管理器的 `OutAnimation` 不再包含该组件 |
+
+只关闭 `invokeInAnimation` 时，对象会停留在进入动画的第一帧，直到自行调用该组件的 `InAnimation()`。
 
 ---
 

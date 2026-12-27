@@ -475,7 +475,7 @@ namespace YourProduct.View.Base
 
 使用 InputLayer 时，现在可以通过 `Back` 操作返回上一个场景。
 
-使用 Animation 时，可以让场景的某一部分在出现和消失时播放动画：为该对象添加 `Animator` 和 `LHSceneTransitionAnimator`，并设置 **Animator** 以及 In 和 Out 剪辑。
+使用 Animation 时，可以让场景的某一部分在出现和消失时播放动画。通过 **Assets > Create > Animation > Animation Clip** 创建 In 和 Out 剪辑，为要播放动画的对象添加 `Animator` 和 `LHSceneTransitionAnimator`，然后把剪辑设置到 **In Animation Clips** 和 **Out Animation Clips**。选中该对象时，可以在 Animation 窗口中编辑剪辑。
 
 ### 8-8. SaveSceneState 与跳转重定向
 

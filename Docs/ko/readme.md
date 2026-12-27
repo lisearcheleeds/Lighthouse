@@ -643,10 +643,13 @@ if (!result.IsSuccess(audioReq))
 
 ### LHTransitionAnimator
 
-씬이나 다이얼로그의 InAnimation / OutAnimation 훅에 연결하여 사용하는 컴포넌트입니다.
+씬이나 다이얼로그의 `ResetInAnimation` / `InAnimation` / `OutAnimation` 훅에 연결하여 사용하는 컴포넌트입니다.
 
 ```csharp
-// 예시: SceneBase.InAnimation을 오버라이드하여 호출
+// 예시: 씬의 훅에서 호출. ResetInAnimation은 진입 애니메이션이 시작될 때까지 첫 프레임을 표시
+public override void ResetInAnimation(ISceneTransitionContext context)
+    => transitionAnimator.ResetInAnimation();
+
 protected override UniTask InAnimation(ISceneTransitionContext context)
     => transitionAnimator.InAnimation();
 
@@ -656,16 +659,30 @@ protected override UniTask OutAnimation(ISceneTransitionContext context)
 
 | 인스펙터 설정 | 설명 |
 |---|---|
-| `inAnimationClips` | 진입 시 순서대로 재생할 AnimationClip 배열 |
+| `animator` | 클립을 재생하는 `Animator`. 비어 있으면 같은 GameObject의 것을 사용 |
+| `inAnimationClips` | 진입 시 재생할 AnimationClip 배열. 모두 동시에 재생되며 가장 긴 클립과 함께 끝남 |
 | `inDelayMilliSec` | 진입 애니메이션 시작 전 대기 시간 (밀리초) |
-| `outAnimationClips` | 이탈 시 순서대로 재생할 AnimationClip 배열 |
-| `outDelayMilliSec` | 이탈 애니메이션 시작 전 대기 시간 |
+| `outAnimationClips` | 이탈 시 재생할 AnimationClip 배열. 역시 모두 동시에 재생 |
+| `outDelayMilliSec` | 이탈 애니메이션 시작 전 대기 시간 (밀리초) |
 
-In과 Out은 배타 제어되어 있어 하나가 재생 중에 다른 하나를 호출하면 자동으로 정지됩니다.
+- 대기 시간과 클립은 실제 시간으로 진행됩니다. `Time.timeScale`이 `0`이어도 멈추지 않습니다.
+- 마지막 호출이 우선합니다. 재생 중인 애니메이션도, 시작을 기다리는 애니메이션도 다음 호출로 정지됩니다.
+- 다른 호출로 정지된 `InAnimation()`과 `OutAnimation()`은 예외 없이 끝납니다.
+- Animation 창에서 만든 클립은 **Loop Time** 이 켜져 있으니 끄세요. 켜 두면 마지막 프레임에 둔 키(오브젝트를 숨기는 키 등)가 적용되지 않습니다. **Assets > Create > Animation > Animation Clip** 으로 만든 클립은 처음부터 꺼져 있습니다.
 
 ### LHSceneTransitionAnimator / LHSceneTransitionAnimatorManager
 
-여러 씬에 걸친 복잡한 트랜지션 연출을 관리하는 컴포넌트입니다. `LHSceneTransitionAnimatorManager`가 여러 `LHSceneTransitionAnimator`를 묶어서 제어합니다.
+`LHSceneTransitionAnimatorManager`는 한 씬에 있는 여러 `LHSceneTransitionAnimator`를 함께 재생합니다. 씬의 `ResetInAnimation`, `InAnimation`, `OutAnimation`에서 호출하세요([세팅 가이드 Step 8](./setup/step8.md)). **Is Auto Collect** 가 켜져 있으면 에디터가 활성화된 자식 오브젝트의 컴포넌트를 수집합니다. **Collect Animators** 를 누르면 바로 수집합니다.
+
+`LHSceneTransitionAnimator`는 다음 설정이 있는 `LHTransitionAnimator`입니다. 처음에는 모두 켜져 있습니다.
+
+| 인스펙터 설정 | 끄면 |
+|---|---|
+| `invokeResetInAnimation` | 매니저의 `ResetInAnimation` 대상에서 제외됨 |
+| `invokeInAnimation` | 매니저의 `InAnimation` 대상에서 제외됨 |
+| `invokeOutAnimation` | 매니저의 `OutAnimation` 대상에서 제외됨 |
+
+`invokeInAnimation`만 끄면, 컴포넌트의 `InAnimation()`을 직접 호출할 때까지 진입 애니메이션의 첫 프레임에 머무릅니다.
 
 ---
 

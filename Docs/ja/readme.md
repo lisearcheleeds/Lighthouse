@@ -643,10 +643,13 @@ if (!result.IsSuccess(audioReq))
 
 ### LHTransitionAnimator
 
-シーンやダイアログの InAnimation / OutAnimation フックに接続して使うコンポーネントです。
+シーンやダイアログの `ResetInAnimation` / `InAnimation` / `OutAnimation` フックに接続して使うコンポーネントです。
 
 ```csharp
-// SceneBase.InAnimation をオーバーライドして呼び出す例
+// シーンのフックから呼び出す例。ResetInAnimation は、入場アニメーションが始まるまで最初のフレームを表示する
+public override void ResetInAnimation(ISceneTransitionContext context)
+    => transitionAnimator.ResetInAnimation();
+
 protected override UniTask InAnimation(ISceneTransitionContext context)
     => transitionAnimator.InAnimation();
 
@@ -656,16 +659,30 @@ protected override UniTask OutAnimation(ISceneTransitionContext context)
 
 | インスペクター設定 | 説明 |
 |---|---|
-| `inAnimationClips` | 入場時に順番に再生する AnimationClip 配列 |
+| `animator` | クリップを再生する `Animator`。空の場合は、同じ GameObject のものを使う |
+| `inAnimationClips` | 入場時に再生する AnimationClip 配列。すべて同時に再生し、いちばん長いクリップで終わる |
 | `inDelayMilliSec` | 入場アニメーション開始前の待機時間（ミリ秒） |
-| `outAnimationClips` | 離脱時に順番に再生する AnimationClip 配列 |
-| `outDelayMilliSec` | 離脱アニメーション開始前の待機時間 |
+| `outAnimationClips` | 離脱時に再生する AnimationClip 配列。こちらもすべて同時に再生する |
+| `outDelayMilliSec` | 離脱アニメーション開始前の待機時間（ミリ秒） |
 
-In と Out は排他制御されており、一方が再生中に他方を呼ぶと自動で停止します。
+- 待機時間もクリップも、実時間で進みます。`Time.timeScale` が `0` の間も止まりません。
+- 最後の呼び出しが優先されます。再生中のアニメーションも、開始を待っているアニメーションも、次の呼び出しで止まります。
+- 別の呼び出しで止められた `InAnimation()` と `OutAnimation()` は、例外を投げずに終わります。
+- Animation ウィンドウで作ったクリップは、**Loop Time** がオンになっています。オフにしてください。オンのままだと、最後のフレームに置いたキー（オブジェクトを隠すキーなど）が効きません。**Assets > Create > Animation > Animation Clip** で作ったクリップは、最初からオフです。
 
 ### LHSceneTransitionAnimator / LHSceneTransitionAnimatorManager
 
-複数のシーンにまたがるより複雑なトランジション演出を管理するコンポーネントです。`LHSceneTransitionAnimatorManager` が複数の `LHSceneTransitionAnimator` を束ねて制御します。
+`LHSceneTransitionAnimatorManager` は、1 つのシーンにある複数の `LHSceneTransitionAnimator` をまとめて再生します。シーンの `ResetInAnimation`・`InAnimation`・`OutAnimation` から呼び出してください（[セットアップガイド Step 8](./setup/step8.md)）。**Is Auto Collect** がオンなら、有効な子オブジェクトのコンポーネントをエディターが集めます。**Collect Animators** を押すと、その場で集めます。
+
+`LHSceneTransitionAnimator` は、次の設定を持つ `LHTransitionAnimator` です。最初はすべてオンです。
+
+| インスペクター設定 | オフにすると |
+|---|---|
+| `invokeResetInAnimation` | マネージャーの `ResetInAnimation` の対象から外れる |
+| `invokeInAnimation` | マネージャーの `InAnimation` の対象から外れる |
+| `invokeOutAnimation` | マネージャーの `OutAnimation` の対象から外れる |
+
+`invokeInAnimation` だけをオフにすると、コンポーネントの `InAnimation()` を自分で呼ぶまで、入場アニメーションの最初のフレームのままになります。
 
 ---
 

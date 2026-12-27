@@ -28,6 +28,9 @@ public class HomeScene : CanvasMainSceneBase<HomeTransitionData>
 {
     [SerializeField] LHTransitionAnimator transitionAnimator;
 
+    public override void ResetInAnimation(ISceneTransitionContext context)
+        => transitionAnimator.ResetInAnimation();
+
     protected override UniTask InAnimation(ISceneTransitionContext context)
         => transitionAnimator.InAnimation();
 
@@ -40,12 +43,13 @@ public class HomeScene : CanvasMainSceneBase<HomeTransitionData>
 
 | Field | Description |
 |---|---|
-| `inAnimationClips` | Clips played sequentially on entry |
-| `inDelayMilliSec` | Delay before in-animation starts (ms) |
-| `outAnimationClips` | Clips played sequentially on leave |
-| `outDelayMilliSec` | Delay before out-animation starts (ms) |
+| `animator` | Plays the clips. When it is empty, the one on the same GameObject is used |
+| `inAnimationClips` | Clips played at the same time on entry |
+| `inDelayMilliSec` | Delay before in-animation starts (ms, in real time) |
+| `outAnimationClips` | Clips played at the same time on leave |
+| `outDelayMilliSec` | Delay before out-animation starts (ms, in real time) |
 
-In and Out are mutually exclusive — starting one stops the other automatically.
+In and Out are mutually exclusive — starting one stops the other automatically, also while it waits for its delay.
 
 ---
 

@@ -643,10 +643,13 @@ Components for playing `AnimationClip` In/Out animations via `PlayableGraph`.
 
 ### LHTransitionAnimator
 
-A component that connects to the `InAnimation` / `OutAnimation` hooks of scenes and dialogs.
+A component that connects to the `ResetInAnimation` / `InAnimation` / `OutAnimation` hooks of scenes and dialogs.
 
 ```csharp
-// Example: override SceneBase.InAnimation to call it
+// Example: call it from the hooks of a scene. ResetInAnimation shows the first frame until the in-animation starts
+public override void ResetInAnimation(ISceneTransitionContext context)
+    => transitionAnimator.ResetInAnimation();
+
 protected override UniTask InAnimation(ISceneTransitionContext context)
     => transitionAnimator.InAnimation();
 
@@ -656,16 +659,30 @@ protected override UniTask OutAnimation(ISceneTransitionContext context)
 
 | Inspector Setting | Description |
 |---|---|
-| `inAnimationClips` | Array of AnimationClips played in sequence on entry |
+| `animator` | The `Animator` that plays the clips. When it is empty, the one on the same GameObject is used |
+| `inAnimationClips` | AnimationClips played on entry. All of them are played at the same time, and the animation ends with the longest one |
 | `inDelayMilliSec` | Wait time before the in-animation starts (milliseconds) |
-| `outAnimationClips` | Array of AnimationClips played in sequence on leave |
-| `outDelayMilliSec` | Wait time before the out-animation starts |
+| `outAnimationClips` | AnimationClips played on leave, also all at the same time |
+| `outDelayMilliSec` | Wait time before the out-animation starts (milliseconds) |
 
-In and Out are mutually exclusive — calling one while the other is playing automatically stops it.
+- The wait time and the clips run in real time, also while `Time.timeScale` is `0`.
+- The last call counts. It stops the animation that is playing, and also one that is still waiting to start.
+- `InAnimation()` and `OutAnimation()` end normally when another call stops them. No exception is thrown.
+- Clips created in the Animation window have **Loop Time** on. Turn it off, or a key at the very end, for example one that hides an object, has no effect. In clips created with **Assets > Create > Animation > Animation Clip** it is off.
 
 ### LHSceneTransitionAnimator / LHSceneTransitionAnimatorManager
 
-Components for managing more complex transition effects spanning multiple scenes. `LHSceneTransitionAnimatorManager` bundles and controls multiple `LHSceneTransitionAnimator` instances.
+`LHSceneTransitionAnimatorManager` plays several `LHSceneTransitionAnimator` components of a scene together. Call it from `ResetInAnimation`, `InAnimation` and `OutAnimation` of the scene (see [Setup Guide Step 8](./setup/step8.md)). With **Is Auto Collect** on, the Editor collects the components of the active child objects. **Collect Animators** does it at once.
+
+`LHSceneTransitionAnimator` is an `LHTransitionAnimator` with these settings. All of them are on by default.
+
+| Inspector Setting | When it is off |
+|---|---|
+| `invokeResetInAnimation` | `ResetInAnimation` of the manager leaves this component out |
+| `invokeInAnimation` | `InAnimation` of the manager leaves this component out |
+| `invokeOutAnimation` | `OutAnimation` of the manager leaves this component out |
+
+With only `invokeInAnimation` off, the object stays at the first frame of its in-animation until you call `InAnimation()` of the component yourself.
 
 ---
 

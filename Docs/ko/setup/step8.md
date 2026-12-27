@@ -475,7 +475,7 @@ namespace YourProduct.View.Base
 
 InputLayer를 사용한다면 이제 `Back` 액션으로 이전 씬으로 돌아갈 수 있습니다.
 
-Animation을 사용한다면 씬의 일부가 나타나거나 사라질 때 애니메이션을 재생할 수 있습니다. 그 오브젝트에 `Animator`와 `LHSceneTransitionAnimator`를 추가하고 **Animator** 와 In, Out 클립을 설정합니다.
+Animation을 사용한다면 씬의 일부가 나타나거나 사라질 때 애니메이션을 재생할 수 있습니다. **Assets > Create > Animation > Animation Clip** 으로 In 클립과 Out 클립을 만들고, 애니메이션을 적용할 오브젝트에 `Animator`와 `LHSceneTransitionAnimator`를 추가한 다음 **In Animation Clips** 와 **Out Animation Clips** 에 클립을 설정합니다. 오브젝트를 선택한 동안에는 Animation 창에서 클립을 편집할 수 있습니다.
 
 ### 8-8. SaveSceneState와 전환 리다이렉트
 

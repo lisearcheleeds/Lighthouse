@@ -82,6 +82,7 @@ namespace InstallCheck
             HasBaseClass ? WriteFilesOf("8-7") : null,
             HasBaseClass ? new GuideStage("8-7: scripts", ChangeBaseClass) : null,
             HasAnimation ? new GuideStage("8-7: scenes", AssignAnimatorManagers) : null,
+            HasAnimation ? new GuideStage("8-7: animation", AddTransitionAnimator, GuidePlay.Animation) : null,
             HasScreenStack ? new GuideStage("9-1", CreateScreenStackSceneFile) : null,
             HasScreenStack ? new GuideStage("9-2", GenerateDialog, verify: () => CoreCheck.Check(File.Exists($"{Generated}/ScreenStackEntityFactory.g.cs"), "The factory was not generated.")) : null,
             HasScreenStack ? WriteFilesOf("9-3") : null,
@@ -441,6 +442,35 @@ namespace InstallCheck
                     Set(root.GetComponent($"{sceneName}Scene"), guide["Scene Transition Animator Manager"], animatorManager);
                 });
             }
+        }
+
+        static void AddTransitionAnimator()
+        {
+            var guide = new GuideSection("8-7");
+            var inClip = CreateClip(guide, "LogoIn", 0, GuidePlay.AnimatedLogoHeight);
+            var outClip = CreateClip(guide, "LogoOut", GuidePlay.AnimatedLogoHeight, 0);
+            EditScene($"{Scenes}/MainScene/Title/Title.unity", () =>
+            {
+                var logo = AddChild(GameObject.Find("Canvas"), "Logo", typeof(Image), typeof(Animator));
+                var transitionAnimator = AddComponent(logo, guide["LHSceneTransitionAnimator"]);
+                Set(transitionAnimator, guide["In Animation Clips"], new[] { inClip });
+                Set(transitionAnimator, guide["Out Animation Clips"], new[] { outClip });
+            });
+
+            OpenLauncher();
+        }
+
+        static AnimationClip CreateClip(GuideSection guide, string name, float from, float to)
+        {
+            // In batch mode, Unity does not ask for the name.
+            ExecuteMenu(guide["Assets > Create > Animation > Animation Clip"]);
+            var path = $"{Resources}/{name}.anim";
+            var error = AssetDatabase.MoveAsset("Assets/New Animation.anim", path);
+            CoreCheck.Check(error == "", $"The clip was not created: {error}");
+
+            var clip = Load<AnimationClip>(path);
+            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(RectTransform), "m_AnchoredPosition.y"), AnimationCurve.Linear(0, from, 0.3f, to));
+            return clip;
         }
 
         static void CreateScreenStackSceneFile()
