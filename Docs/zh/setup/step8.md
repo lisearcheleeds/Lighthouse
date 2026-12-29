@@ -503,3 +503,16 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 > 在其他阶段抛出时，会以 `InvalidOperationException` 的形式提醒开发者。
 
 > 不能重定向到当前显示的场景，这同样会导致 `InvalidOperationException`。如果可以从主页场景开始这次跳转，请重定向到其他场景，或者在调用 `TransitionScene` 之前检查是否过期。
+
+### 8-9. 代码剥离
+
+容器通过反射创建你的 Presenter 和服务。将 **Managed Stripping Level**（**Project Settings > Player > Other Settings**）设为高于 **Minimal** 的级别时，Unity 无法识别这种用法，可能会删除它们的构造函数。构建出的应用会在启动时因 `Type does not found injectable constructor` 而停止。请创建 `Assets/link.xml` 来保留产品的程序集和 VContainer：
+
+```xml
+<linker>
+    <assembly fullname="YourProduct.Runtime" preserve="all"/>
+    <assembly fullname="VContainer" preserve="all"/>
+</linker>
+```
+
+使用 IL2CPP 的默认值 **Minimal** 时不需要这个文件。无论使用哪个级别，都不需要为 Lighthouse 的包添加条目。

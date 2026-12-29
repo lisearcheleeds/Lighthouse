@@ -6,12 +6,14 @@ using Cysharp.Threading.Tasks;
 using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
 using UnityEngine;
+using UnityEngine.Scripting;
 
 namespace Lighthouse.Scene
 {
     /// <summary>
     /// Implements IModuleSceneManager, tracking loaded module scenes in a list and applying Diff-based load/unload.
     /// </summary>
+    [Preserve]
     public class ModuleSceneManager : IModuleSceneManager
     {
         Func<IDisposable> enqueueParentLifetimeScope;

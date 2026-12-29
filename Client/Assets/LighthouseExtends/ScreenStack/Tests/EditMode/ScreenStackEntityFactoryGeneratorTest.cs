@@ -31,6 +31,18 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
                 content);
         }
 
+        // With a Managed Stripping Level above Minimal, a player can lack a constructor without [Inject].
+        [Test]
+        public void BuildContent_DefaultTemplate_KeepsTheConstructor()
+        {
+            var template = File.ReadAllText(ScreenStackEditorPaths.AssetPathToFsPath(
+                $"{ScreenStackEditorPaths.PackageBasePath}/Editor/Scripts/ScriptGenerator/ScreenStackEntityFactoryTemplate.txt"));
+
+            var content = ScreenStackEntityFactoryGenerator.BuildContent(template, "Factory", "Product", new List<(Type Data, Type ScreenStack)>());
+
+            StringAssert.IsMatch(@"\[Inject\]\s+public Factory\(", content);
+        }
+
         [Test]
         public void BuildContent_NestedTypes_WritesDeclaringTypeInName()
         {

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using Lighthouse.Editor.ScriptGenerator;
 using Lighthouse.Editor.ScriptableObject;
 using Lighthouse.Scene.SceneCamera;
@@ -10,6 +11,7 @@ using LighthouseExtends.UIComponent.InputBlocker;
 using LighthouseExtends.UIComponent.RaycastTargetObject;
 using TMPro;
 using UnityEditor;
+using UnityEditor.Compilation;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -83,6 +85,7 @@ namespace InstallCheck
             HasBaseClass ? new GuideStage("8-7: scripts", ChangeBaseClass) : null,
             HasAnimation ? new GuideStage("8-7: scenes", AssignAnimatorManagers) : null,
             HasAnimation ? new GuideStage("8-7: animation", AddTransitionAnimator, GuidePlay.Animation) : null,
+            new GuideStage("8-9", CreateLinkFile),
             HasScreenStack ? new GuideStage("9-1", CreateScreenStackSceneFile) : null,
             HasScreenStack ? new GuideStage("9-2", GenerateDialog, verify: () => CoreCheck.Check(File.Exists($"{Generated}/ScreenStackEntityFactory.g.cs"), "The factory was not generated.")) : null,
             HasScreenStack ? WriteFilesOf("9-3") : null,
@@ -472,6 +475,18 @@ namespace InstallCheck
             var clip = Load<AnimationClip>(path);
             AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(RectTransform), "m_AnchoredPosition.y"), AnimationCurve.Linear(0, from, 0.3f, to));
             return clip;
+        }
+
+        // The check builds no player, and Unity ignores a wrong name. So at least the names must be right.
+        static void CreateLinkFile()
+        {
+            var guide = new GuideSection("8-9");
+            var content = guide.GetSnippet("<linker>");
+            WriteFile(guide["Assets/link.xml"], content);
+
+            var assemblies = CompilationPipeline.GetAssemblies().Select(x => x.name).ToArray();
+            var names = XDocument.Parse(content).Descendants("assembly").Select(x => x.Attribute("fullname").Value).ToArray();
+            CoreCheck.Check(names.Length > 0 && names.All(assemblies.Contains), $"There are not all of these assemblies: {string.Join(", ", names)}.");
         }
 
         static void CreateScreenStackSceneFile()

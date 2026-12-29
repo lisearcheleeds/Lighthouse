@@ -12,7 +12,9 @@ namespace LighthouseExtends.Animation
     /// </summary>
     public class LHSceneTransitionAnimatorManager : MonoBehaviour
     {
+#pragma warning disable CS0414 // Only read in the editor.
         [SerializeField] bool isAutoCollect = true;
+#pragma warning restore CS0414
 
         [SerializeField] MonoBehaviour[] sceneTransitionAnimatorList;
 

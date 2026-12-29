@@ -62,6 +62,7 @@ The `guide` variants start from the Universal 3D template, like a reader of the 
 - **Playing** happens after the sections that say "press Play", with an animation in the title scene (section 8-7), and once more with a reboot (section 5-4). Buttons are clicked with a real raycast at the place where they are drawn, keys are pressed on a keyboard device, texts are compared with
   the tables, and screenshots are written to the `Guide` folder of the project. There must be exactly one camera, one EventSystem and one Audio Listener.
 - **The object for the editor** (section 1-4), which Lighthouse places in open scenes, is off in batch mode. The check turns it on, because it must not get into Play Mode.
+- **`link.xml`** (section 8-9) is only checked for the names of its assemblies. The check builds no player.
 - An error in the log, a compile error, or a section that takes longer than five minutes stops the check.
 
 These variants need a graphics device, so they run without `-nographics`.

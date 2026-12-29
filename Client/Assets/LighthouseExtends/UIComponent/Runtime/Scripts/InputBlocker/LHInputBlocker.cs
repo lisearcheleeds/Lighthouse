@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Lighthouse.Input;
 using Lighthouse.Scene.SceneCamera;
 using UnityEngine;
@@ -14,6 +15,8 @@ namespace LighthouseExtends.UIComponent.InputBlocker
     /// </summary>
     public class LHInputBlocker : MonoBehaviour, IInputBlocker
     {
+        static readonly List<LHInputBlocker> inputBlockers = new();
+
         [SerializeField] Canvas blockerCanvas;
         [SerializeField] int systemBlockSortingOrder;
         [SerializeField] int blockSortingOrder;
@@ -26,6 +29,9 @@ namespace LighthouseExtends.UIComponent.InputBlocker
         // The last block has ended, but blockerObject still covers the screen.
         bool hasToUncover;
 
+        // The ones that cover the screen now. A blocker that is switched off covers nothing.
+        internal static IEnumerable<LHInputBlocker> AllBlocking => inputBlockers.Where(x => x.IsBlocked && x.gameObject.activeInHierarchy);
+
         bool IInputBlocker.IsBlocked => IsBlocked;
 
         internal bool IsBlocked => 0 < systemBlocks.Count || 0 < blocks.Count;
@@ -35,6 +41,16 @@ namespace LighthouseExtends.UIComponent.InputBlocker
         public void Construct(ISceneCameraManager sceneCameraManager)
         {
             blockerCanvas.worldCamera = sceneCameraManager.UICamera.GetCamera();
+        }
+
+        void Awake()
+        {
+            inputBlockers.Add(this);
+        }
+
+        void OnDestroy()
+        {
+            inputBlockers.Remove(this);
         }
 
         internal bool IsCoverOfAnEndedBlock(GameObject target)

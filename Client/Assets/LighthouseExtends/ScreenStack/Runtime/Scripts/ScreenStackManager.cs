@@ -53,6 +53,7 @@ namespace LighthouseExtends.ScreenStack
         // The last exception of the factory. The open screen stacks are as they were before that command.
         Exception factoryException;
 
+        [Inject]
         public ScreenStackManager()
         {
             StartLifetime();

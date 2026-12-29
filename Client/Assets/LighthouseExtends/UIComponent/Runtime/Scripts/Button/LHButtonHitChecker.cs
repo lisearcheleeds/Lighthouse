@@ -78,8 +78,8 @@ namespace LighthouseExtends.UIComponent.Button
         static bool IsBehindAnInputBlocker(LHButton button)
         {
             var canvas = button.GetComponentInParent<Canvas>();
-            return canvas != null && Object.FindObjectsByType<LHInputBlocker>(FindObjectsSortMode.None)
-                .Any(x => x.IsBlocked && !IsOnTheBlocker(x) && 0 <= GetOrder(x.Canvas).CompareTo(GetOrder(canvas)));
+            return canvas != null && LHInputBlocker.AllBlocking
+                .Any(x => !IsOnTheBlocker(x) && 0 <= GetOrder(x.Canvas).CompareTo(GetOrder(canvas)));
 
             // For example, a button that cancels what the user is waiting for.
             bool IsOnTheBlocker(LHInputBlocker inputBlocker)

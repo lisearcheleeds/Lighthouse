@@ -183,7 +183,7 @@ namespace Lighthouse.Editor.ScriptGenerator
                 }
 
                 var content = replacements.Aggregate(templateContent, (current, pair) => current.Replace(pair.Key, pair.Value));
-                files.Add(($"{outputAssetDir}/{outputFileName}", content));
+                files.Add(($"{outputAssetDir}/{outputFileName}", RemoveNeedlessUsings(content)));
             }
 
             var changedFiles = files.Where(file => HasOtherContent(file.AssetPath, file.Content)).Select(file => file.AssetPath).ToArray();
@@ -238,6 +238,13 @@ namespace Lighthouse.Editor.ScriptGenerator
             }
 
             return null;
+        }
+
+        // A base class without a namespace, or in a namespace that the template uses anyway, leaves a line that the compiler rejects or warns about.
+        static string RemoveNeedlessUsings(string content)
+        {
+            var usings = new HashSet<string> { "using ;" };
+            return string.Join("\n", content.Split('\n').Where(line => !line.StartsWith("using ") || usings.Add(line.TrimEnd())));
         }
 
         static bool HasOtherContent(string assetPath, string content)
