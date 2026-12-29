@@ -55,7 +55,7 @@ Scene List:
   3: Assets/.../Scene/ModuleScene/Background/Background.unity
 ```
 
-> この一覧を変更すると、`SceneIdGenerator` が `LighthouseGenerated` フォルダの `YourProductMainSceneId` / `YourProductModuleSceneId` クラスを自動的に再生成します。ID の名前は、シーンファイルの名前と同じです。
+> この一覧を変更すると、`SceneIdGenerator` が `LighthouseGenerated` フォルダの `YourProductMainSceneId` / `YourProductModuleSceneId` クラスを自動的に再生成します。ID の名前は、シーンファイルの名前と同じです。番号は一覧の順番で決まり、並べ替えると変わります。ID を保存するときは、番号ではなく `Name` を使ってください。
 
 ### 6-3. 手動生成
 

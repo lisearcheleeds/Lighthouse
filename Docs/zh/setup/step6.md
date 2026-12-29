@@ -55,7 +55,7 @@ Scene List:
   3: Assets/.../Scene/ModuleScene/Background/Background.unity
 ```
 
-> 当这个列表发生变更时，`SceneIdGenerator` 会自动重新生成 `LighthouseGenerated` 文件夹中的 `YourProductMainSceneId` / `YourProductModuleSceneId` 类。ID 的名称与场景文件的名称相同。
+> 当这个列表发生变更时，`SceneIdGenerator` 会自动重新生成 `LighthouseGenerated` 文件夹中的 `YourProductMainSceneId` / `YourProductModuleSceneId` 类。ID 的名称与场景文件的名称相同。编号由列表中的顺序决定，调整顺序后会改变。保存 ID 时，请使用 `Name`，而不是编号。
 
 ### 6-3. 手动生成
 

@@ -501,3 +501,5 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 
 > `LHSceneInterceptException` は `LoadNextSceneStatePhase`（`CanTransitionIntercept = true`）でのみ有効です。  
 > それ以外のフェーズで投げた場合は `InvalidOperationException` として実装者に通知されます。
+
+> 表示中のシーンへはリダイレクトできません。これも `InvalidOperationException` になります。ホームシーンからこの遷移を始めることがあるときは、別のシーンへリダイレクトするか、`TransitionScene` を呼ぶ前に期限を確認してください。

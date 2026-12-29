@@ -87,7 +87,11 @@ new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 });
 ```
 
-Scenes belonging to the same `SceneGroup` are cached. Scene loading and unloading only occurs when crossing group boundaries, so the granularity of groups lets you balance performance and memory usage.
+All main scenes of a `SceneGroup` are loaded when the group is entered, and stay loaded until it is left. So the granularity of groups lets you balance performance and memory usage.
+
+Module scenes follow the main scene on screen instead. A module that the next main scene does not use is unloaded, also inside a group, and loaded again when it is needed. In the example above, every transition from `Detail` to `Home` loads `Footer`. Give the main scenes of a group the same modules if nothing should be loaded between them.
+
+The main scenes that are not on screen are switched off, so their `Update` is not called. The entry points of VContainer, such as `ITickable`, do not belong to a GameObject: they run as long as the scene is loaded. Let them do nothing before `OnEnter` and after `OnLeave`.
 
 ---
 
@@ -148,6 +152,8 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 }
 ```
 
+`OnEnter` switches the GameObject of this component on, and `OnLeave` switches it off. Put everything that the scene shows below it. Other root objects of the scene file stay on, also while another main scene of the group is on screen.
+
 #### CanvasMainSceneBase\<TTransitionData\>
 
 Base class for main scenes with a UI Canvas. Automatically controls `CanvasGroup` alpha (0 on load, 1 on enter, 0 on leave). Requires `CanvasGroup` and `SceneCanvasInitializer` components.
@@ -157,6 +163,40 @@ Base class for main scenes with a UI Canvas. Automatically controls `CanvasGroup
 #### ModuleSceneBase
 
 Base class for module scenes (headers, footers, etc.) shared across multiple main scenes. Automatically toggles the GameObject's active state based on `SceneTransitionDiff`.
+
+The hooks are called in every transition, also when the module stays on screen:
+
+- `Cross`: `OnEnter`, then `InAnimation` and `OutAnimation`, then `OnLeave`. Inside a `SceneGroup`, a module that comes or goes gets all of them too
+- `Exclusive`: `OutAnimation`, `OnLeave`, `OnEnter`, `InAnimation`
+
+So what a module switches on in `OnEnter` and off in `OnLeave` is off after a `Cross` transition, although the module is still on screen. A subscription that starts in `OnEnter` starts a second time before `OnLeave` ends one of the two. Use `OnSetup` and `OnDestroy` for such pairs instead. `SceneTransitionDiff` tells whether the module really comes or goes, for example for its animation:
+
+```csharp
+// A header that stays on screen is not animated
+public override void ResetInAnimation(ISceneTransitionContext context)
+{
+    if (IsNew(context))
+    {
+        animator.ResetInAnimation();
+    }
+}
+
+protected override UniTask InAnimation(ISceneTransitionContext context)
+{
+    return IsNew(context) ? animator.InAnimation() : UniTask.CompletedTask;
+}
+
+protected override UniTask OutAnimation(ISceneTransitionContext context)
+{
+    var isLeaving = context.SceneTransitionDiff.DeactivateSceneModuleIds.Contains(ModuleSceneId);
+    return isLeaving ? animator.OutAnimation() : UniTask.CompletedTask;
+}
+
+bool IsNew(ISceneTransitionContext context)
+{
+    return context.SceneTransitionDiff.ActivateSceneModuleIds.Contains(ModuleSceneId);
+}
+```
 
 #### CanvasModuleSceneBase
 
@@ -177,10 +217,34 @@ Lifecycle hooks available in all scene base classes.
 | `OutAnimation(context)` | When playing the out-animation | `OnBeginOutAnimation` / `OnCompleteOutAnimation` also available |
 | `OnLeave(context, ct)` | On leave | Also called before a reboot. `context.SceneTransitionDiff.NextMainSceneId` is `null` then |
 | `OnUnload()` | When the scene group is unloaded | Also called before a reboot |
-| `OnSceneTransitionFinished(diff)` | After the transition fully completes | |
+| `OnSceneTransitionFinished(diff)` | At the end of the transition, after the animations | `IsTransition` is still `true`. To start another transition from here, wait until it is `false` |
 | `ResetInAnimation(context)` | After the load phase and after `OnEnter` | Sets the initial state of InAnimation. Called in every transition |
 
 From `context` (`ISceneTransitionContext`) you can access `TransitionData`, `SceneTransitionDiff`, `TransitionDirectionType`, `TransitionType`, `CurrentHistoryEntryId`, `NextHistoryEntryId`, and more.
+
+#### Where to Load Data
+
+| Place | Timing | The next scene |
+|---|---|---|
+| `LoadSceneState` of the transition data | In every transition, before the current scene is left | Not loaded yet, unless it is in the same group. Nothing is injected into transition data |
+| `OnSetup()` | Before the first `OnEnter` | Hidden |
+| An override of `OnEnter(context, ct)`, before it calls the base method | On every entry | Hidden |
+| `OnEnter(data, context, ct)` | After that | Visible already |
+
+The base method of `OnEnter(context, ct)` switches the scene on. Load what the scene needs before you call it:
+
+```csharp
+protected override async UniTask OnEnter(ISceneTransitionContext context, CancellationToken ct)
+{
+    var data = (ShopTransitionData)context.TransitionData;
+    items = await itemRepository.LoadItems(data.ShopId, ct);
+
+    // The scene becomes visible
+    await base.OnEnter(context, ct);
+}
+```
+
+If the previous or the next scene has a camera of its own, a loading screen on the UI camera needs `UICameraFallback` in the meantime (see [SceneCameraManager](#scenecameramanager)).
 
 ---
 

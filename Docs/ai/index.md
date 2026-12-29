@@ -144,6 +144,8 @@ IReadOnlyList<ModuleSceneBase> GetLoadedScenes();   // the scenes that a reboot 
 SceneGroup GetSceneGroup(MainSceneId mainSceneId);
 ```
 
+All main scenes of a group are loaded when it is entered, and stay loaded until it is left. The ones that are not on screen are switched off, but the entry points of their scopes (`ITickable` and others) go on.
+
 ### IScreenStackModule
 **File:** `LighthouseExtends/ScreenStack/Runtime/Scripts/IScreenStackModule.cs`  
 **Namespace:** `LighthouseExtends.ScreenStack`  
@@ -264,9 +266,10 @@ static bool LHButtonHitChecker.IsHittable(LHButton button); // only checks
 |---|---|
 | `MainSceneId MainSceneId` | Returns this scene's ID (required) |
 | `SaveSceneState(CancellationToken)` | Called before leaving this scene. Persist state or call server here. Also called before a reboot. There is no time limit, so set one for a server call. The transition cannot be redirected here, only in `TransitionDataBase.LoadSceneState`. |
-| `OnEnter(TTransitionData, ISceneTransitionContext, CancellationToken)` | Called when the scene is entered |
+| `OnEnter(ISceneTransitionContext, CancellationToken)` | Called when the scene is entered. The base method switches the GameObject on, so the scene is hidden before that call. Load what the scene needs on every entry before calling it (`context.TransitionData` has the data), and what it needs only once in `OnSetup` |
+| `OnEnter(TTransitionData, ISceneTransitionContext, CancellationToken)` | Called by that base method. The scene is visible already |
 | `OnLeave(ISceneTransitionContext, CancellationToken)` | Called when the scene is left, also before a reboot (`context.SceneTransitionDiff.NextMainSceneId` is null then) |
-| `OnSceneTransitionFinished(SceneTransitionDiff)` | Called after the full transition completes |
+| `OnSceneTransitionFinished(SceneTransitionDiff)` | Called at the end of the transition. `ISceneManager.IsTransition` is still true, so a transition started here is refused. Wait until it is false |
 
 ### CanvasMainSceneBase\<TTransitionData\>
 **File:** `Lighthouse/Runtime/Scripts/Scene/SceneBase/CanvasMainSceneBase.cs`  
@@ -284,6 +287,10 @@ Extends `MainSceneBase<TTransitionData>`. Use this for scenes with a Canvas.
 | Override point | Description |
 |---|---|
 | `ModuleSceneId ModuleSceneId` | Returns this module's ID (required) |
+
+- `OnEnter`, `InAnimation`, `OutAnimation` and `OnLeave` are called in every transition, also when the module stays on screen. In a `Cross` transition inside a `SceneGroup`, every loaded module gets all four, also one that only comes or goes. In every `Cross` transition `OnEnter` comes before `OnLeave`: what is switched on in `OnEnter` and off in `OnLeave` is off afterwards although the module is on screen, and a subscription that is kept in a field is replaced before it is disposed. Use `OnSetup` and `OnDestroy` for such pairs.
+- `SceneTransitionDiff.ActivateSceneModuleIds` and `DeactivateSceneModuleIds` contain the modules that really come and go.
+- A module that the next main scene does not use is unloaded, also inside a `SceneGroup`.
 
 ### CanvasModuleSceneBase
 **File:** `Lighthouse/Runtime/Scripts/Scene/SceneBase/CanvasModuleSceneBase.cs`  
@@ -413,6 +420,7 @@ Runs automatically on `EditorBuildSettings.sceneListChanged`. Can also be trigge
 - **Menu:** `Lighthouse > Generate > Auto > Generate "MainSceneId" manually`
 - **Menu:** `Lighthouse > Generate > Auto > Generate "ModuleSceneId" manually`
 - **How it works:** Scans Build Settings scene paths for entries containing `MainScene` or `ModuleScene` and generates the corresponding SceneId class. A scene with both keywords anywhere in its path gets an id in both classes.
+- **Ids:** the name is the name of the scene file. The number follows the order in Build Settings and can change, so save `Name`, not `Id`.
 - **Before setup:** writes nothing and logs one warning until `Generated File Directory` is set in `GenerateSettings`.
 
 ### SceneScriptGenerator
