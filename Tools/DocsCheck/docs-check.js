@@ -2,6 +2,7 @@
 // Checks the documentation without Unity. See README.md in this folder.
 const fs = require('fs');
 const path = require('path');
+const { findVersions } = require('../Release/set-version.js');
 
 const ROOT = path.resolve(__dirname, '../..');
 const LANGUAGES = ['en', 'ja', 'ko', 'zh'];
@@ -200,13 +201,21 @@ function compare(english, translation) {
   });
 }
 
+// The packages are released together. The version of the Lighthouse package is the right one.
+function checkVersions() {
+  const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'Client/Assets/Lighthouse/package.json'), 'utf8'));
+  for (const place of findVersions().filter((x) => x.version !== version)) {
+    report(path.join(ROOT, place.file), place.line, `The version is ${place.version}, but the Lighthouse package has ${version}.`);
+  }
+}
+
 function getTranslation(file, language) {
   const relativePath = path.relative(ROOT, file).replace(/\\/g, '/');
   return path.join(ROOT, relativePath === 'README.md' ? `README.${language}.md` : relativePath.replace('Docs/en/', `Docs/${language}/`));
 }
 
 const ignored = path.join(ROOT, 'Docs/ja/zundamon');
-const files = ['README.md', ...LANGUAGES.slice(1).map((language) => `README.${language}.md`)].map((name) => path.join(ROOT, name))
+const files = ['CHANGELOG.md', 'README.md', ...LANGUAGES.slice(1).map((language) => `README.${language}.md`)].map((name) => path.join(ROOT, name))
   .concat(findFiles(path.join(ROOT, 'Docs'), (name) => name.endsWith('.md')))
   .concat(findFiles(path.join(ROOT, 'Tools'), (name) => name.endsWith('.md')))
   .concat(findFiles(path.join(ROOT, 'Client/Assets/Lighthouse'), (name) => name.endsWith('.md')))
@@ -232,6 +241,8 @@ for (const file of englishFiles) {
     }
   }
 }
+
+checkVersions();
 
 errors.forEach((error) => console.log(error));
 console.log(`${files.length} files, ${errors.length} problems`);

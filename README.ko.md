@@ -1,5 +1,5 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-![Version](https://img.shields.io/badge/version-1.1.0-brightgreen)
+![Version](https://img.shields.io/badge/version-1.2.0-brightgreen)
 
 **[English](README.md) | [日本語](README.ja.md) | [中文](README.zh.md)**
 
@@ -7,7 +7,7 @@
 
 [VContainer](https://github.com/hadashiA/VContainer)와 [UniTask](https://github.com/Cysharp/UniTask)를 기반으로 구조화된 씬 관리 시스템, 다이얼로그 스택, 확장 가능한 런타임 모듈을 제공하는 Unity 애플리케이션 프레임워크입니다.
 
-현재 버전은 **1.1.0**입니다.
+현재 버전은 **1.2.0**입니다.
 
 <img width="1677" height="938" alt="lighthouse" src="https://github.com/user-attachments/assets/f0e9c5de-f858-4e0d-be63-7e57a4d6558c" />
 
@@ -71,17 +71,17 @@ Lighthouse와 필요한 확장을 설치합니다. 일부 확장은 Lighthouse�
     }
   ],
   "dependencies": {
-    "com.lisearcheleeds.lighthouse": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/Lighthouse#v1.1.0",
+    "com.lisearcheleeds.lighthouse": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/Lighthouse#v1.2.0",
 
-    "com.lisearcheleeds.lighthouse-extends.animation":   "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Animation#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.inputlayer":  "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/InputLayer#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.language":    "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Language#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.font":        "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Font#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.texttable":   "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextTable#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.1.0",
+    "com.lisearcheleeds.lighthouse-extends.animation":   "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Animation#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.inputlayer":  "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/InputLayer#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.language":    "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Language#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.font":        "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Font#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.texttable":   "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextTable#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.2.0",
 
     "org.nuget.r3": "1.3.0"
   }
@@ -106,12 +106,12 @@ Lighthouse와 필요한 확장을 설치합니다. 일부 확장은 Lighthouse�
     }
   ],
   "dependencies": {
-    "com.lisearcheleeds.lighthouse": "1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.addressable": "1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.animation": "1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.inputlayer": "1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.screenstack": "1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "1.1.0",
+    "com.lisearcheleeds.lighthouse": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.addressable": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.animation": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.inputlayer": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.screenstack": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "1.2.0",
 
     "org.nuget.r3": "1.3.0"
   }

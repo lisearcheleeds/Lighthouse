@@ -8,6 +8,7 @@
 #   TEMPLATE  archive of the Universal 3D template (default: the one of the Unity installation)
 #   WORK_DIR  folder for the projects and logs (default: a new temporary folder). Keep it short on Windows.
 #   JOBS      number of variants to check at the same time (default: 2)
+#   UNITYPACKAGE  file that the variant "assets" imports (default: none, the folders are copied)
 set -u
 
 ALL_VARIANTS="core dialog addressable animation inputlayer texttable all assets guide guide-core guide-dialog"
@@ -47,17 +48,6 @@ source_dir() {
 # "name version" lines from the dependencies of a package.json
 dependencies_in() {
   sed -n '/"dependencies"/,/}/p' "$1" | sed -n 's/^ *"\([^"]*\)": *"\([^"]*\)".*$/\1 \2/p'
-}
-
-find_unity() {
-  local version candidate
-  version="$(sed -n 's/^m_EditorVersion: //p' "$CLIENT_DIR/ProjectSettings/ProjectVersion.txt" | tr -d '\r')"
-  for candidate in \
-    "/Applications/Unity/Hub/Editor/$version/Unity.app/Contents/MacOS/Unity" \
-    "/c/Program Files/Unity/Hub/Editor/$version/Editor/Unity.exe" \
-    "$HOME/Unity/Hub/Editor/$version/Editor/Unity"; do
-    if [ -x "$candidate" ]; then echo "$candidate"; return; fi
-  done
 }
 
 find_template() {
@@ -124,7 +114,10 @@ create_project() {
     echo '}'
   } > "$project/Packages/manifest.json"
 
-  if [ "$variant" = assets ]; then
+  if [ "$variant" = assets ] && [ -n "${UNITYPACKAGE:-}" ]; then
+    # On its own, because the scripts of the check do not compile before the packages are there.
+    "$UNITY" -batchmode -nographics -quit --burst-disable-compilation -projectPath "$project" -importPackage "$UNITYPACKAGE" -logFile "$project-import.log" || return 1
+  elif [ "$variant" = assets ]; then
     mkdir -p "$project/Assets/LighthouseExtends"
     for package in $(packages_of "$variant"); do
       cp -R "$(source_dir "$package")" "$project/Assets/$([ "$package" = Core ] || echo LighthouseExtends/)"
@@ -165,7 +158,7 @@ check_variant() {
   if has_package "$variant" Core; then generate=InstallCheck.CoreCheck.Generate; verify=InstallCheck.CoreCheck.Verify; fi
   if has_package "$variant" ScreenStack; then generate=InstallCheck.ScreenStackCheck.Generate; fi
 
-  create_project "$variant" "$project"
+  create_project "$variant" "$project" || { echo "  The project could not be created."; return 1; }
   if is_guide "$variant"; then
     # Quits on its own, and needs a graphics device: buttons are clicked where they are drawn.
     run_unity "$project" InstallCheck.GuideCheck.Run "$project.log" || return 1
@@ -193,7 +186,7 @@ for variant in "$@"; do
   if ! packages_of "$variant" > /dev/null; then echo "Unknown variant: $variant (known: $ALL_VARIANTS)"; exit 2; fi
 done
 
-UNITY="${UNITY:-$(find_unity)}"
+UNITY="${UNITY:-$("$TOOL_DIR/../find-unity.sh")}"
 if [ -z "$UNITY" ]; then echo "Unity was not found. Set UNITY to the path of the executable."; exit 2; fi
 
 TEMPLATE="${TEMPLATE:-$(find_template)}"

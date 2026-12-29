@@ -151,6 +151,12 @@ namespace InstallCheck
             InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
 
             var keyboard = InputSystem.GetDevice<Keyboard>() ?? InputSystem.AddDevice<Keyboard>();
+            if (!keyboard.enabled)
+            {
+                // The game view lost the focus before the settings above, and the keyboard is still there from an earlier section.
+                InputSystem.EnableDevice(keyboard);
+            }
+
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
             await UniTask.DelayFrame(2);
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
