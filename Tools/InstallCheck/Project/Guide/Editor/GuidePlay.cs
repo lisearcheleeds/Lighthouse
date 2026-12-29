@@ -3,15 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Cysharp.Threading.Tasks;
-using Lighthouse.Input;
 using Lighthouse.Scene;
 using LighthouseExtends.UIComponent.EditorTool;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.LowLevel;
 using VContainer;
 using VContainer.Unity;
 using Object = UnityEngine.Object;
@@ -23,8 +20,6 @@ namespace InstallCheck
     /// </summary>
     static class GuidePlay
     {
-        public const float AnimatedLogoHeight = 150;
-
         const double TimeLimitSeconds = 30;
 
         public static async UniTask TitleAndHome()
@@ -48,17 +43,6 @@ namespace InstallCheck
             SaveScreenshot("home");
         }
 
-        // The logo is at 0 in the scene. Only the clip moves it to the other height.
-        public static async UniTask Animation()
-        {
-            await WaitForScene("Title");
-            var height = ((RectTransform)Find("Logo").transform).anchoredPosition.y;
-            CoreCheck.Check(Mathf.Approximately(height, AnimatedLogoHeight), $"The in-animation ended at {height}.");
-
-            Click("StartButton");
-            await WaitForScene("Home");
-        }
-
         public static async UniTask Dialog()
         {
             await OpenDialog();
@@ -69,32 +53,6 @@ namespace InstallCheck
 
             // Nothing may stay in front of the scene.
             await OpenDialog(false);
-        }
-
-        // The Back action closes the dialog first, and leaves the scene only after that. While the input is blocked, it does nothing.
-        public static async UniTask Back()
-        {
-            await OpenDialog();
-
-            // The click has selected the button behind the dialog. Enter must not open a second dialog with it.
-            CoreCheck.Check(EventSystem.current.currentSelectedGameObject == Find("OpenDialogButton"), "The button behind the dialog is not selected.");
-            await Press(Key.Enter);
-            await Press(Key.Escape);
-            await WaitFor(() => GameObject.Find("CloseButton") == null, "the dialog to close");
-            CoreCheck.Check(IsLoaded("Home"), "The Back action also left the scene behind the dialog.");
-
-            // Like during the animations of a transition.
-            using (Resolve<IInputBlocker>().Block<object>())
-            {
-                await Press(Key.Escape);
-            }
-
-            CoreCheck.Check(IsLoaded("Home") && !Resolve<ISceneManager>().IsTransition, "The Back action works while the input is blocked.");
-
-            await Press(Key.Escape);
-            CoreCheck.Check(Resolve<ISceneManager>().IsTransition, "The transition has not started or ended too early.");
-            await Press(Key.Escape);
-            await WaitForScene("Title");
         }
 
         // Starts again from the home scene, and plays once more. Dialogs that are open must not stay.
@@ -142,25 +100,6 @@ namespace InstallCheck
             await WaitFor(() => GameObject.Find("CloseButton") != null, "the dialog to open");
             await WaitFor(() => Raycast(openButton) != openButton, "the button behind the dialog to be blocked");
             await WaitFor(() => Raycast(Find("CloseButton")) == Find("CloseButton"), "the button of the dialog");
-        }
-
-        static async UniTask Press(Key key)
-        {
-            // Without this, a game view without focus gets no input.
-            InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
-            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
-
-            var keyboard = InputSystem.GetDevice<Keyboard>() ?? InputSystem.AddDevice<Keyboard>();
-            if (!keyboard.enabled)
-            {
-                // The game view lost the focus before the settings above, and the keyboard is still there from an earlier section.
-                InputSystem.EnableDevice(keyboard);
-            }
-
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
-            await UniTask.DelayFrame(2);
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
-            await UniTask.DelayFrame(2);
         }
 
         static async UniTask WaitForScene(string name)

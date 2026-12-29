@@ -22,7 +22,6 @@
     "com.cysharp.unitask": "2.5.10",
     "jp.hadashikick.vcontainer": "1.17.0",
     "com.unity.render-pipelines.universal": "17.0.0",
-    "com.unity.ugui": "2.0.0",
-    "com.unity.test-framework": "1.4.5"
+    "com.unity.ugui": "2.0.0"
   }
 }

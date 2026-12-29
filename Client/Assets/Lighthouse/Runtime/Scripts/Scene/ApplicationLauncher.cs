@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using Lighthouse.Input;
 using UnityEngine;
 using VContainer;
 
@@ -14,6 +15,7 @@ namespace Lighthouse.Scene
     {
         readonly ISceneManager sceneManager;
         readonly IApplicationLaunchProcess launchProcess;
+        readonly IInputBlocker inputBlocker;
         readonly ILauncherSceneLoader launcherSceneLoader;
 
         bool launchCalled;
@@ -24,18 +26,20 @@ namespace Lighthouse.Scene
         public bool IsLaunching => isLaunchRunning || runningReboot != null;
 
         [Inject]
-        public ApplicationLauncher(ISceneManager sceneManager, IApplicationLaunchProcess launchProcess)
-            : this(sceneManager, launchProcess, new BuildIndexLauncherSceneLoader())
+        public ApplicationLauncher(ISceneManager sceneManager, IApplicationLaunchProcess launchProcess, IInputBlocker inputBlocker)
+            : this(sceneManager, launchProcess, inputBlocker, new BuildIndexLauncherSceneLoader())
         {
         }
 
         internal ApplicationLauncher(
             ISceneManager sceneManager,
             IApplicationLaunchProcess launchProcess,
+            IInputBlocker inputBlocker,
             ILauncherSceneLoader launcherSceneLoader)
         {
             this.sceneManager = sceneManager ?? throw new ArgumentNullException(nameof(sceneManager));
             this.launchProcess = launchProcess ?? throw new ArgumentNullException(nameof(launchProcess));
+            this.inputBlocker = inputBlocker ?? throw new ArgumentNullException(nameof(inputBlocker));
             this.launcherSceneLoader = launcherSceneLoader ?? throw new ArgumentNullException(nameof(launcherSceneLoader));
         }
 
@@ -114,22 +118,17 @@ namespace Lighthouse.Scene
 
         async UniTask ReplaceScenesWithLauncher(CancellationToken cancellationToken)
         {
-            var rebootHandle = sceneManager.BeginReboot();
+            inputBlocker.Block<ApplicationLauncher>();
             try
             {
-                await UniTask.WaitWhile(() => sceneManager.IsTransition, cancellationToken: cancellationToken);
-                await sceneManager.PreReboot(() =>
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    return launchProcess.OnPreReboot(cancellationToken);
-                });
-                await launcherSceneLoader.LoadLauncherSceneSingle();
+                await sceneManager.Reboot(
+                    () => launchProcess.OnPreReboot(cancellationToken),
+                    launcherSceneLoader.LoadLauncherSceneSingle,
+                    cancellationToken);
             }
             finally
             {
-                // OnPreReboot may have ended on another thread.
-                await UniTask.SwitchToMainThread();
-                rebootHandle?.Dispose();
+                inputBlocker.UnBlock<ApplicationLauncher>();
             }
         }
 
@@ -141,14 +140,12 @@ namespace Lighthouse.Scene
             }
 
             await launchProcess.OnFirstLaunch(cancellationToken);
-            await UniTask.SwitchToMainThread();
             firstLaunchCompleted = true;
         }
 
         async UniTask RunLaunchAndEnter(CancellationToken cancellationToken)
         {
             await launchProcess.OnLaunch(cancellationToken);
-            await UniTask.SwitchToMainThread();
 
             var entryTransitionData = launchProcess.GetEntryTransitionData();
             if (entryTransitionData == null)

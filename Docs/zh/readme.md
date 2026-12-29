@@ -47,29 +47,13 @@
 
 ### 注册
 
-在作为场景父级的作用域中注册以下全部内容。如果有遗漏，VContainer 会在启动时以异常的形式报告。
+场景系统需要在作为各场景父级的作用域中注册以下内容。缺少任何一项时，VContainer 会在启动时以异常提示。
 
-```csharp
-// Lighthouse 的类
-builder.Register<SceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<SceneTransitionController>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<DefaultSceneTransitionContextFactory>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<DefaultSceneTransitionSequenceProvider>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<MainSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<ModuleSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<SceneCameraManager>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+- Lighthouse 的类：`SceneManager`、`SceneTransitionController`、`DefaultSceneTransitionContextFactory`、`DefaultSceneTransitionSequenceProvider`、`MainSceneManager`、`ModuleSceneManager`、`SceneCameraManager` 和 `ApplicationLauncher`
+- 产品的类：`ISceneGroupProvider` 和 `IApplicationLaunchProcess` 的实现
+- `ICanvasSceneObject`（UI 摄像机）和 `IInputBlocker`。可以使用 UIComponent 包中的 `LHCanvasSceneObject` 和 `LHInputBlocker`
 
-// 产品的类：ISceneGroupProvider 和 IApplicationLaunchProcess
-builder.Register<SceneGroupProvider>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();
-
-// ICanvasSceneObject（UI 摄像机）和 IInputBlocker。这两者是 UIComponent 包中的 LHCanvasSceneObject 和 LHInputBlocker
-builder.RegisterComponentInNewPrefab(canvasSceneObjectPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();
-builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();
-```
-
-这些类和 Prefab 在 [设置指南](./setup.md) 中创建。
+完整的代码请参阅[设置指南的 Step 4](./setup/step4.md#4-2-创建脚本)。
 
 ---
 
@@ -158,7 +142,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 
 适用于拥有 UI Canvas 的主场景的基类。自动控制 `CanvasGroup` 的 Alpha 值（加载时=0，进入时=1，离开时=0）。需要 `CanvasGroup` 和 `SceneCanvasInitializer` 组件。
 
-`SceneCanvasInitializer` 会把 UI 摄像机分配给列表中的 Canvas。**Plane Distance** 是这些 Canvas 与该摄像机的距离，对列表中的所有 Canvas 生效。为 `0` 时，每个 Canvas 保持自己的值。
+`SceneCanvasInitializer` 会把 UI 摄像机分配给列表中的 Canvas。
 
 #### ModuleSceneBase
 
@@ -173,30 +157,14 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 
 ```csharp
 // 一直显示的 Header 不播放动画
-public override void ResetInAnimation(ISceneTransitionContext context)
-{
-    if (IsNew(context))
-    {
-        animator.ResetInAnimation();
-    }
-}
-
 protected override UniTask InAnimation(ISceneTransitionContext context)
 {
-    return IsNew(context) ? animator.InAnimation() : UniTask.CompletedTask;
-}
-
-protected override UniTask OutAnimation(ISceneTransitionContext context)
-{
-    var isLeaving = context.SceneTransitionDiff.DeactivateSceneModuleIds.Contains(ModuleSceneId);
-    return isLeaving ? animator.OutAnimation() : UniTask.CompletedTask;
-}
-
-bool IsNew(ISceneTransitionContext context)
-{
-    return context.SceneTransitionDiff.ActivateSceneModuleIds.Contains(ModuleSceneId);
+    var isNew = context.SceneTransitionDiff.ActivateSceneModuleIds.Contains(ModuleSceneId);
+    return isNew ? animator.InAnimation() : UniTask.CompletedTask;
 }
 ```
+
+在 `ResetInAnimation` 中同样如此判断，在 `OutAnimation` 中则使用 `DeactivateSceneModuleIds`。
 
 #### CanvasModuleSceneBase
 
@@ -219,6 +187,14 @@ bool IsNew(ISceneTransitionContext context)
 | `OnUnload()` | 场景组卸载时 | 重启前也会调用 |
 | `OnSceneTransitionFinished(diff)` | 过渡的最后，动画之后 | `IsTransition` 仍为 `true`。若要从这里开始下一次过渡，请等到它变为 `false` |
 | `ResetInAnimation(context)` | 加载阶段之后以及 `OnEnter` 之后 | 设置 InAnimation 的初始状态。每次过渡都会调用 |
+
+所有钩子都是过渡的一部分。如果要从其中进入下一个场景（例如启动画面），请用 `Forget()` 启动自己的方法，并在其中等待：
+
+```csharp
+// 只有当前过渡结束后，才能开始下一次过渡
+await UniTask.WaitWhile(() => sceneManager.IsTransition, cancellationToken: destroyCancellationToken);
+await sceneManager.TransitionScene(new TitleTransitionData());
+```
 
 从 `context`（`ISceneTransitionContext`）可以访问 `TransitionData`、`SceneTransitionDiff`、`TransitionDirectionType`、`TransitionType`、`CurrentHistoryEntryId`、`NextHistoryEntryId` 等。
 
@@ -244,7 +220,7 @@ protected override async UniTask OnEnter(ISceneTransitionContext context, Cancel
 }
 ```
 
-如果上一个或下一个场景有自己的摄像机，在此期间用 UI 摄像机显示加载画面需要 `UICameraFallback`（参见 [SceneCameraManager](#scenecameramanager)）。
+如果上一个或下一个场景有自己的摄像机，在此期间什么都不会绘制。显示加载画面的方法请参阅 [SceneCameraManager](#scenecameramanager)。
 
 ---
 
@@ -344,9 +320,8 @@ await sceneManager.BackScene(TransitionType.Cross);
 - 需要跟随历史的扩展通过 `ISceneHistory.AddObserver` 注册 `ISceneHistoryObserver`。从历史中移除的条目 ID 会按条目各通知一次。重复注册同一个 observer，或注销未注册的 observer，都会抛出异常
 - 通知的对象是：Back 离开的条目、查找返回目标时跳过的条目、被拦截的 Back 的目标、通过 `backMainSceneId` 截断的条目。在过渡完成时一并通知
 - `PreReboot()` 会通知所有剩余条目。以异常结束的过渡所涉及的条目，也在此时通知
-- observer 抛出异常不会使过渡失败。异常会输出到日志，其余 observer 仍会收到通知
 
-如果自行实现了 `ISceneTransitionContextFactory` 或 `ISceneTransitionController`，请添加 `currentHistoryEntryId` 和 `nextHistoryEntryId` 参数。
+重启之前调用的 `OnLeave` 没有下一个场景，此时 `nextHistoryEntryId`、过渡数据的 `MainSceneId` 和 diff 的 `NextMainSceneId` 为 `null`。
 
 ---
 
@@ -412,7 +387,6 @@ await applicationLauncher.Reboot();               // 返回标题画面、过渡
 - 场景在保存或离开时抛出异常，会输出到日志并继续重启。`OnLeave` 和 `OnUnload` 合计最多等待 5 秒。`SaveSceneState` 没有时间上限，因此在其中进行通信时请自行设置时限。
 - `OnPreReboot` 抛出异常时，重启就此结束，画面上的场景保持不变。传给 `Reboot()` 的 `CancellationToken` 也只能在 `OnPreReboot` 结束之前停止重启，之后会被忽略。
 - 在场景过渡过程中调用 `ISceneManager.PreReboot()` 会抛出 `InvalidOperationException`。
-- 如果自行实现了 `ISceneManager`、`IMainSceneManager`、`IModuleSceneManager` 或 `ISceneTransitionController`，请同时实现 `BeginReboot`、`GetLoadedScenes`、`BlockInput` 和 `UnblockInput`。如果沿用默认实现，重启时不会调用 `OnLeave` 和 `OnUnload`，输入和新的过渡也不会被阻止。
 
 详情请参见 [设置指南 Step 5](./setup/step5.md)。
 
@@ -424,7 +398,7 @@ await applicationLauncher.Reboot();               // 返回标题画面、过渡
 
 - 将主场景通过 `GetSceneCameraList()` 返回的摄像机按 `SceneCameraType` 和 `CameraDefaultDepth` 排序
 - 第一个摄像机设为 **Base**，其余设为 **Overlay**
-- UI 摄像机（Canvas 使用）始终作为最后一个 Overlay 添加
+- UI 摄像机（Canvas 使用）始终在最后。在没有自己摄像机的场景中，UI 摄像机作为 Base
 
 显示 3D 或 2D 世界的场景需要自己的摄像机。在 Camera 所在的 GameObject 上添加 `SceneCamera`，设置 **Scene Camera Type** 和 **Bind Camera**，并在主场景的 `GetSceneCameraList()` 中返回它。UI 会绘制在它之上。模块场景的摄像机不会被收集。
 
@@ -444,7 +418,12 @@ public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
 
 这样的场景的摄像机只在场景可见期间启用，而 URP 只会将 Overlay 摄像机与 Base 摄像机一起渲染。因此，从离开这样的场景到下一个场景可见为止，什么都不会绘制；这样的场景在可见之前加载内容期间也是如此。连 **Screen Space - Overlay** 的 Canvas 也不会绘制，屏幕上会保留最后的画面。重启过程中以及过渡失败之后同样如此。
 
-如果需要在此期间显示加载画面或错误对话框，请在 UI 摄像机所在的 GameObject 上添加 `UICameraFallback`。当没有任何启用的 Base 摄像机在其栈中包含 UI 摄像机时，该组件会渲染 UI 摄像机。如果产品还有其他深度为 0 或更小的 Base 摄像机，UI 会绘制在它之上；否则单独绘制在 **Background Color** 的颜色之上，不会保留最后的画面。如果两个摄像机的 **Viewport Rect** 或渲染器类型不同，URP 无法将它们叠加，UI 同样会单独绘制。如果产品中有需要始终显示在 UI 前面的 Base 摄像机，请将其深度设为大于 UI 摄像机的值，例如 100。
+如果要在此期间显示加载画面或错误对话框，请在产品中准备一个不会被卸载的 Base 摄像机：
+
+1. 在应用运行期间始终保留的对象上（例如产品作用域的 Prefab）添加 Camera。将 **Render Type** 设为 Base，**Culling Mask** 设为 Nothing，**Background Type** 设为 Solid Color，并将深度（**Priority**）设为小于所有其他摄像机的值，例如 `-100`。
+2. 将加载画面放在 **Screen Space - Overlay** 的 Canvas 上。在此期间 UI 摄像机不绘制任何内容，因此 **Screen Space - Camera** 的 Canvas 不可见。
+
+请按照[设置指南的 Step 1](./setup/step1.md)，将 UI 摄像机的 **Render Type** 保存为 Base。如果保存为 Overlay，在没有专用摄像机的场景中，URP 会用黄色填充画面。
 
 每次重建时，栈只根据当前的摄像机列表重新组建：新的 Base 摄像机在被设为 Base 后立即清空其栈，然后按顺序添加 Overlay 摄像机。在 Inspector 中为摄像机配置的栈不会被使用。上一个 Base 摄像机仅在其仍然存活且与新的 Base 摄像机不同时才会被清空（它可能已在 `Exclusive` 过渡中被销毁）。Overlay 摄像机不会被清空。
 
@@ -464,17 +443,17 @@ public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
 
 ### 进入 Play Mode 时的编译保护（仅限编辑器）
 
-如果禁用了进入 Play Mode 时的域重新加载（Enter Play Mode Options），当脚本编译插入到进入过程中时，域会在中途重新加载，首个场景会在注入之前运行。例如，切换分支后立即按下 Play 就会发生。此时 `PlayModeCompileGuard` 会取消进入 Play Mode，并输出错误日志。
+如果禁用了进入 Play Mode 时的域重新加载（Enter Play Mode Options），当脚本编译插入到进入过程中时，域会在中途重新加载，首个场景会在注入之前运行。例如，切换分支后立即按下 Play 就会发生。在 `PlayModeStartSceneSettings` 中开启 **Enable Play Mode Compile Guard** 后，此时会取消进入 Play Mode，并输出错误日志。默认关闭。
 
 - 请等待编译结束后，再次进入 Play Mode
-- 无需任何设置。启用域重新加载时，它不做任何事
+- 启用域重新加载时，它不做任何事
 
 ---
 
 ## ScreenStack
 
 **包名：** `com.lisearcheleeds.lighthouse-extends.screenstack`  
-**依赖包：** `com.lisearcheleeds.lighthouse`（核心）
+**依赖包：** `com.lisearcheleeds.lighthouse`（核心） · `com.lisearcheleeds.lighthouse-extends.uicomponent`
 
 以栈的方式管理对话框和遮罩层的模块。Open / Close 操作被加入队列，在前一个操作完成后依次执行。
 
@@ -554,6 +533,8 @@ public class SampleDialogData : IScreenStackData
 | `PlayOutAnimation()` | 离开动画。通过 `ResetOutAnimation()` 初始化 |
 | `Dispose()` | 关闭后销毁 GameObject |
 
+其他画面在前方打开时，下方的画面会播放离开动画，并保持激活状态。隐藏它的只有这个动画：如果没有动画，它会一直显示在新画面的后面。
+
 ---
 
 ### Suspend / Resume
@@ -578,8 +559,8 @@ public class SampleDialogData : IScreenStackData
 
 用于跨 DI 作用域访问栈 API 的代理类。
 
-- `ScreenStackModuleProxy`（场景作用域）持有对 `ScreenStackModule`（模块作用域）的引用
-- 从场景作用域以 `IScreenStackModule` 方式注入的一方无需关心作用域差异即可使用
+- `ScreenStackModuleProxy`（产品作用域）持有对 `ScreenStackModule`（模块场景的作用域）的引用
+- 无论场景或对话框处于哪个作用域，都可以注入 `IScreenStackModule`
 - 模块场景尚未加载时，调用不会产生任何效果。`Enqueue` 和 `Open` 会输出 Warning
 
 ---
@@ -711,7 +692,7 @@ if (!result.IsSuccess(audioReq))
 ## Animation
 
 **包名：** `com.lisearcheleeds.lighthouse-extends.animation`  
-**依赖包：** 无（无需核心包，可单独使用）
+**依赖包：** UniTask（无需核心包，可单独使用）
 
 通过 `PlayableGraph` 播放 `AnimationClip` 的 In/Out 动画组件群。
 
@@ -733,7 +714,7 @@ protected override UniTask OutAnimation(ISceneTransitionContext context)
 
 | Inspector 设置 | 说明 |
 |---|---|
-| `animator` | 播放剪辑的 `Animator`。为空时使用同一 GameObject 上的组件 |
+| `animator` | 播放剪辑的 `Animator`。添加组件时会填入同一 GameObject 上的组件 |
 | `inAnimationClips` | 进入时播放的 AnimationClip 数组。所有剪辑同时播放，动画在最长的剪辑结束时结束 |
 | `inDelayMilliSec` | 进入动画开始前的等待时间（毫秒） |
 | `outAnimationClips` | 离开时播放的 AnimationClip 数组，同样全部同时播放 |
@@ -746,7 +727,7 @@ protected override UniTask OutAnimation(ISceneTransitionContext context)
 
 ### LHSceneTransitionAnimator / LHSceneTransitionAnimatorManager
 
-`LHSceneTransitionAnimatorManager` 统一播放同一场景中的多个 `LHSceneTransitionAnimator`。请在场景的 `ResetInAnimation`、`InAnimation` 和 `OutAnimation` 中调用它（参见 [设置指南 Step 8](./setup/step8.md)）。开启 **Is Auto Collect** 时，编辑器会收集处于激活状态的子对象上的组件。点击 **Collect Animators** 可立即收集。
+`LHSceneTransitionAnimatorManager` 统一播放同一场景中的多个 `LHSceneTransitionAnimator`。请在场景的 `ResetInAnimation`、`InAnimation` 和 `OutAnimation` 中像上面的示例那样调用它。开启 **Is Auto Collect** 时，编辑器会收集处于激活状态的子对象上的组件。点击 **Collect Animators** 可立即收集。
 
 `LHSceneTransitionAnimator` 是带有以下设置的 `LHTransitionAnimator`，默认全部开启。
 
@@ -763,7 +744,7 @@ protected override UniTask OutAnimation(ISceneTransitionContext context)
 ## Language
 
 **包名：** `com.lisearcheleeds.lighthouse-extends.language`  
-**依赖包：** R3
+**依赖包：** R3 · UniTask · VContainer
 
 切换应用语言的服务。
 
@@ -934,7 +915,7 @@ lhText.SetTextData(new TextData("RetryCount", new Dictionary<string, object> { [
 ## InputLayer
 
 **包名：** `com.lisearcheleeds.lighthouse-extends.inputlayer`  
-**依赖包：** Input System
+**依赖包：** Input System · VContainer
 
 在 `InputActionAsset` 上提供基于栈的输入分发。事件从最顶层开始依次传递，被消费或阻断后不再传递到下方。
 
@@ -948,7 +929,7 @@ builder.Register<IInputLayerController>(container =>
 }, Lifetime.Singleton);
 ```
 
-在 `IInputBlocker` 屏蔽输入期间（例如场景过渡中，或对话框打开、关闭的过程中），层不会收到新的输入，显示在输入屏蔽器前方的系统对话框的层也不会收到。层只会收到在此之前已收到的按下操作的 `canceled`。在此期间按下的按钮，在再次按下之前会一直被忽略。摇杆等的值从屏蔽结束后的第一次变化起重新传递。
+在 `IInputBlocker` 屏蔽输入期间（例如场景过渡中，或对话框打开、关闭的过程中），层不会收到输入，显示在输入屏蔽器前方的系统对话框的层也不会收到。层只会收到在此之前已收到的按下操作的 `canceled`。如果在屏蔽期间开始的操作持续到屏蔽结束之后，层会收到剩余的部分，例如只有 `canceled`。
 
 如果不传入第二个参数，在屏蔽输入期间层也会收到输入。`builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces()` 的行为相同，并从容器中获取 `InputActionAsset`。
 
@@ -958,11 +939,8 @@ builder.Register<IInputLayerController>(container =>
 // 推入层并启用 ActionMap。层会收到所有已启用的 Action，包括其他 Map 中的
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// 推入层并只启用指定的 Action。层不会收到其他 Action
-inputLayerController.PushLayer(myLayer, new[] { inputActions.Scene.Back });
-
 // 指定优先级（默认为 0）。无论之后推入什么，优先级高的层始终在上方
-inputLayerController.PushLayer(myLayer, new[] { inputActions.Scene.Back }, 1);
+inputLayerController.PushLayer(myLayer, myActionMap, 1);
 
 // 弹出最后推入的层
 inputLayerController.PopLayer();
@@ -1007,9 +985,9 @@ public class HomeInputLayer : IInputLayer
 
 只有 `canceled` 例外：收到过某个 Action 的 `started` 或 `performed` 的层，只要仍在栈中，即使上层消费了事件或阻断了所有输入，也一定会收到该 Action 的 `canceled`。在松开时开始某个处理的层，需要考虑到上层阻断所有输入期间也会被调用。
 
-另外，在 **Tap**、**Slow Tap**、**Multi Tap** 的 `performed` 之后，以及对于 **Pass Through** 类型的 Action，Input System 不会发送 `canceled`。没有收到这次 `performed` 的层，会收到该 Action 的下一次 `canceled`（如果有）。
+另外，在 **Tap**、**Slow Tap**、**Multi Tap** 的 `performed` 之后，以及对于 **Pass Through** 类型的 Action，Input System 不会发送 `canceled`。
 
-弹出层时会禁用该层的 Action，但栈中其他层仍在使用的 Action 会保持启用。
+弹出层时会禁用该层的 ActionMap，但如果栈中其他层仍在使用，则保持启用。
 
 请注意以下两点：
 
@@ -1032,11 +1010,11 @@ public class HomeInputLayer : IInputLayer
 - 多个 `LHButton` 同时被点击时，仅第一个点击有效
 - 应用进入后台时自动重置按下状态
 - 未注册 `ExclusiveInputService` 时，与普通 `Button` 一样，可以同时点击多个按钮
-- 无论前方有什么，键盘和手柄的确认操作都会按下当前选中的按钮。当按钮可见部分的中心和四角都被 `LHInputBlocker` 或 `LHRaycastTargetObject` 覆盖时（例如场景过渡中或在对话框背后），`LHButton` 会忽略该操作。仅有叠在上面的小按钮的点击区域时不会忽略。对于看不见的按钮，或没有接收射线检测的 Graphic 的按钮，只有覆盖整个屏幕的对象才算
+- 无论前方有什么，键盘和手柄的确认操作都会按下当前选中的按钮。`LHButton` 只有在被 `LHInputBlocker` 覆盖时（例如场景过渡中）才会忽略该操作。对话框背后的按钮仍会被按下，因此打开对话框时请选中其中的对象
 
 ### LHButtonHitChecker
 
-从代码中按下 `LHButton`，与点击其可见部分的中心或轴心（Pivot）的效果相同。当按钮不可交互或被覆盖时，什么都不会发生。用于让按键执行与屏幕上的按钮相同的操作：
+像点击 `LHButton` 的中心一样，从代码中按下它。按钮不可交互，或其中心被遮挡时，什么都不会发生。这样就可以用按键完成与画面上的按钮相同的操作：
 
 ```csharp
 void OnBack()

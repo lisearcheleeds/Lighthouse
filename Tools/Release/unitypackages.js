@@ -68,8 +68,9 @@ function readFiles(commit) {
   return result;
 }
 
+// The tests need the Test Framework, and only the project of Lighthouse runs them.
 function isInPackage(file) {
-  return [MAIN_PACKAGE, EXTENSIONS].some((folder) => file === folder + '.meta' || file.startsWith(folder + '/'));
+  return !/\/Tests(\.meta$|\/)/.test(file) && [MAIN_PACKAGE, EXTENSIONS].some((folder) => file === folder + '.meta' || file.startsWith(folder + '/'));
 }
 
 // A .unitypackage is a tar.gz with one folder for every asset. The folder has the name of the GUID and contains

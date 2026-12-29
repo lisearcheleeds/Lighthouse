@@ -11,7 +11,7 @@ namespace Lighthouse.Scene
     /// The part of loading that MainSceneManager and ModuleSceneManager share.
     /// Everything that fails here is a mistake in the project setup, so the messages name what is missing and how to add it.
     /// </summary>
-    static class SceneLoadGuard
+    static class SceneLoader
     {
         public static IDisposable EnqueueParentLifetimeScope(Func<IDisposable> enqueueParentLifetimeScope, string managerName)
         {
@@ -48,7 +48,6 @@ namespace Lighthouse.Scene
 
                 var sceneBase = FindSceneBase<TSceneBase>(sceneName, managerName);
                 await sceneBase.OnLoad();
-                await UniTask.SwitchToMainThread();
                 return sceneBase;
             }
         }

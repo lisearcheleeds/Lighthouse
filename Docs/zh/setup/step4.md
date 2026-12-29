@@ -9,7 +9,7 @@
 - [Step 5: Launcher 场景及启动流程](./step5.md)
 - [Step 6: 创建场景文件并注册到 Build Settings](./step6.md)
 - [Step 7: 生成场景脚本](./step7.md)
-- [Step 8: 场景 LifetimeScope 及基类实现](./step8.md)
+- [Step 8: 连接场景并启动应用](./step8.md)
 - [Step 9: 对话框（ScreenStack）](./step9.md)
 
 ---
@@ -24,18 +24,14 @@ Lighthouse 的场景系统与 VContainer DI 作用域协同工作。
 ```
 Assets/YourProduct/Runtime/
 ├── Scripts/
-│   ├── Core/
-│   │   ├── RootLifetimeScope.cs
-│   │   ├── RootLifetimeScopeSettings.cs
-│   │   ├── RootEntryPoint.cs
-│   │   ├── ProductLifetimeScope.cs
-│   │   ├── ProductLifetimeScopeSettings.cs
-│   │   └── ProductEntryPoint.cs
-│   └── Input/
-│       └── InputActions.cs                    （自动生成，InputLayer）
+│   └── Core/
+│       ├── RootLifetimeScope.cs
+│       ├── RootLifetimeScopeSettings.cs
+│       ├── RootEntryPoint.cs
+│       ├── ProductLifetimeScope.cs
+│       ├── ProductLifetimeScopeSettings.cs
+│       └── ProductEntryPoint.cs
 └── StaticResources/
-    ├── InputActions/
-    │   └── InputActions.inputactions          （InputLayer）
     ├── LifetimeScope/
     │   ├── RootLifetimeScope.prefab
     │   ├── RootLifetimeScopeData.asset
@@ -58,21 +54,7 @@ Assets/YourProduct/Runtime/
 | `ProductLifetimeScopeSettings` | 保存产品专属设置的 ScriptableObject。按需添加字段 |
 | `ProductEntryPoint` | `IAsyncStartable`。为场景管理器设置父作用域、初始化语言、启动应用 |
 
-### 4-2. 创建 Input Actions
-
-> 不使用 InputLayer 时，可跳过本节。
-
-1. 在 `StaticResources/InputActions` 中选择 **Assets > Create > Input Actions**，创建名为 `InputActions` 的资源。
-2. 打开它，添加操作映射（Action Map）`Scene`，并在其中添加 **Button** 类型的操作（Action）`Back`。将 `Back` 绑定到 **Escape [Keyboard]**（这也对应 Android 的返回键），然后保存资源。
-3. 选中该资源。在 Inspector 中启用 **Generate C# Class**，设置以下字段后点击 **Apply**。
-
-| 字段 | 值 |
-|---|---|
-| C# Class File | `Assets/YourProduct/Runtime/Scripts/Input/InputActions.cs` |
-| C# Class Name | `InputActions` |
-| C# Class Namespace | `YourProduct.Input` |
-
-### 4-3. 创建脚本
+### 4-2. 创建脚本
 
 > **注意：** 对于名称以 `LifetimeScope.cs` 结尾的新文件，当 Unity 首次导入时，VContainer 会把它改写为一个空的类。  
 > 请先在 Unity 中创建文件，然后再粘贴代码。如果是在 Unity 之外创建的，请在导入之后检查文件的内容。
@@ -152,12 +134,10 @@ namespace YourProduct.Core
 
 ```csharp
 // Assets/YourProduct/Runtime/Scripts/Core/ProductLifetimeScope.cs
-using Lighthouse.Input; // InputLayer
 using Lighthouse.Scene;
 using Lighthouse.Scene.SceneCamera;
 using LighthouseExtends.Addressable; // Addressable
 using LighthouseExtends.Font; // Font
-using LighthouseExtends.InputLayer; // InputLayer
 using LighthouseExtends.Language; // Language
 using LighthouseExtends.ScreenStack; // ScreenStack
 using LighthouseExtends.TextTable; // TextTable
@@ -168,7 +148,6 @@ using UnityEngine;
 using VContainer;
 using VContainer.Unity;
 using YourProduct.Infrastructure; // TextTable
-using YourProduct.Input; // InputLayer
 
 namespace YourProduct.Core
 {
@@ -210,17 +189,6 @@ namespace YourProduct.Core
 
             // Addressable
             builder.Register<AssetManager>(Lifetime.Singleton).AsImplementedInterfaces();
-
-            // InputLayer
-            var inputActions = new InputActions();
-            builder.RegisterInstance(inputActions);
-            builder.RegisterDisposeCallback(_ => inputActions.Dispose());
-            builder.Register<IInputLayerController>(container =>
-            {
-                // 在屏蔽输入期间（例如场景跳转中），层也不会收到输入。
-                var inputBlocker = container.Resolve<IInputBlocker>();
-                return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
-            }, Lifetime.Singleton);
 
             // Language
             builder.RegisterInstance(supportedLanguageSettings);
@@ -329,7 +297,7 @@ namespace YourProduct.Core
 }
 ```
 
-### 4-4. 创建 InputBlocker Prefab
+### 4-3. 创建 InputBlocker Prefab
 
 Lighthouse 通过这个 Prefab 在场景跳转期间屏蔽输入。在 `StaticResources/LighthouseImplement` 中创建 `InputBlocker.prefab`：
 
@@ -350,7 +318,7 @@ InputBlocker             LHInputBlocker
 
 场景中 Canvas 的 **Order in Layer** 必须小于 `1000`。系统对话框位于这两个值之间（[Step 9](./step9.md)）。
 
-### 4-5. 创建其余资源
+### 4-4. 创建其余资源
 
 在 `StaticResources/LifetimeScope` 中创建以下资源：
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Lighthouse.Input;
 using Lighthouse.Scene.SceneCamera;
+using LighthouseExtends.UIComponent.Button;
 using UnityEngine;
 using VContainer;
 
@@ -26,16 +27,9 @@ namespace LighthouseExtends.UIComponent.InputBlocker
         readonly List<BlockHandle> systemBlocks = new();
         readonly List<BlockHandle> blocks = new();
 
-        // The last block has ended, but blockerObject still covers the screen.
-        bool hasToUncover;
-
-        // The ones that cover the screen now. A blocker that is switched off covers nothing.
-        internal static IEnumerable<LHInputBlocker> AllBlocking => inputBlockers.Where(x => x.IsBlocked && x.gameObject.activeInHierarchy);
-
         bool IInputBlocker.IsBlocked => IsBlocked;
 
-        internal bool IsBlocked => 0 < systemBlocks.Count || 0 < blocks.Count;
-        internal Canvas Canvas => blockerCanvas;
+        bool IsBlocked => 0 < systemBlocks.Count || 0 < blocks.Count;
 
         [Inject]
         public void Construct(ISceneCameraManager sceneCameraManager)
@@ -53,9 +47,23 @@ namespace LighthouseExtends.UIComponent.InputBlocker
             inputBlockers.Remove(this);
         }
 
-        internal bool IsCoverOfAnEndedBlock(GameObject target)
+        /// <summary>
+        /// A key presses the selected button without a raycast, so the cover does not stop it. A raycast does not find the cover
+        /// in the frame in which the block begins either. Buttons in front of the cover or in it, like the ones of system dialogs, still work.
+        /// </summary>
+        internal static bool IsBlocking(LHButton button)
         {
-            return hasToUncover && target.transform.IsChildOf(blockerObject.transform);
+            var canvas = button.GetComponentInParent<Canvas>();
+            return canvas != null
+                && inputBlockers.Any(x => x.blockerObject.activeInHierarchy
+                    && !button.transform.IsChildOf(x.blockerObject.transform)
+                    && 0 <= GetOrder(x.blockerCanvas).CompareTo(GetOrder(canvas)));
+        }
+
+        // Lighthouse shows all these Canvases with the UI camera, so their order inside one camera is enough.
+        static (int, int) GetOrder(Canvas canvas)
+        {
+            return (SortingLayer.GetLayerValueFromID(canvas.sortingLayerID), canvas.sortingOrder);
         }
 
         IDisposable IInputBlocker.Block<T>(bool isSystemLayer)
@@ -98,29 +106,12 @@ namespace LighthouseExtends.UIComponent.InputBlocker
                 return;
             }
 
-            hasToUncover = !IsBlocked && isActiveAndEnabled;
-            if (hasToUncover)
-            {
-                return;
-            }
-
             if (IsBlocked)
             {
                 blockerCanvas.sortingOrder = 0 < systemBlocks.Count ? systemBlockSortingOrder : blockSortingOrder;
             }
 
             blockerObject.SetActive(IsBlocked);
-        }
-
-        // A raycast finds what is switched on or moved in this frame, for example behind a dialog that has just opened, only in the next frame.
-        // So the screen stays covered until here. Otherwise a pointer could still reach what the dialog covers.
-        void LateUpdate()
-        {
-            if (hasToUncover)
-            {
-                hasToUncover = false;
-                blockerObject.SetActive(false);
-            }
         }
 
         sealed class BlockHandle : IDisposable

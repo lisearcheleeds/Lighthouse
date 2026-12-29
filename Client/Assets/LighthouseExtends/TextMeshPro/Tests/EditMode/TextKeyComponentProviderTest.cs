@@ -2,9 +2,9 @@ using System;
 using System.Linq;
 using LighthouseExtends.TextTable.Editor;
 using NUnit.Framework;
+using Object = UnityEngine.Object;
 using UnityEditor;
 using UnityEngine;
-using Object = UnityEngine.Object;
 
 namespace LighthouseExtends.TextMeshPro.Tests.EditMode
 {

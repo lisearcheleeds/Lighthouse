@@ -14,7 +14,6 @@ A Unity scene management framework providing a structured scene transition pipel
 | VContainer | >= 1.17.0 |
 | Universal RP | >= 17.0.0 |
 | Unity UI | >= 2.0.0 |
-| Test Framework (editor only) | >= 1.4.5 |
 
 ---
 
@@ -89,11 +88,11 @@ See the [setup guide (step 5)](https://github.com/lisearcheleeds/Lighthouse/blob
 
 ---
 
-## Editor: Play Mode Start Scene
+## Editor: Entering Play Mode
 
 Entering Play Mode from an arbitrary open scene builds that scene's scopes before the product starts. `PlayModeStartSceneSettings` (`Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset`, menu `Lighthouse/Settings/PlayModeStartSceneSettings`) makes the Editor always enter Play Mode from `startScene` instead. It is disabled by default. While one of `excludedScenes` is the active scene, Play Mode starts from that scene as usual. During a Unity Test Framework run the start scene is never redirected.
 
-When Enter Play Mode Options are enabled with domain reload disabled, `PlayModeCompileGuard` cancels entering Play Mode while scripts need compiling or are compiling (for example right after switching branches), and logs an error. A compile and domain reload that cut into the entry would otherwise run the first scene before its injection. Wait for the compilation to finish, then enter Play Mode again. With domain reload enabled the guard does nothing.
+The same settings asset has **Enable Play Mode Compile Guard**, also disabled by default. It is for Enter Play Mode Options without domain reload: when scripts compile while you enter Play Mode, for example right after switching branches, the domain reloads halfway and the first scene runs before its injection. The guard cancels entering Play Mode in this case and logs an error.
 
 ---
 

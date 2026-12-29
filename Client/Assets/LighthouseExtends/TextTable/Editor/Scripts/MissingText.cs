@@ -42,7 +42,10 @@ namespace LighthouseExtends.TextTable.Editor
 
         static void Add(List<MissingText> result, TextTableDocument document, string displayName, string hierarchyPath, string textKey, string[] scopes)
         {
-            bool HasText(string scope, string language) => !string.IsNullOrEmpty(document.GetText(scope, language, textKey));
+            bool HasText(string scope, string language)
+            {
+                return !string.IsNullOrEmpty(document.GetText(scope, language, textKey));
+            }
 
             var languages = document.Languages.Where(language => !scopes.Any(scope => HasText(scope, language))).ToList();
             if (languages.Count == 0 && 0 < document.Languages.Count)

@@ -9,7 +9,7 @@
 - [Step 5: Launcher 씬 및 시작 처리](./step5.md)
 - [Step 6: 씬 파일 생성 및 Build Settings 등록](./step6.md)
 - [Step 7: 씬 스크립트 생성](./step7.md)
-- [Step 8: 씬 LifetimeScope 및 기반 클래스 구현](./step8.md)
+- [Step 8: 씬 연결 및 앱 실행](./step8.md)
 - [Step 9: 다이얼로그 (ScreenStack)](./step9.md)
 
 ---
@@ -103,18 +103,18 @@ UI 카메라와 EventSystem은 앱에 하나씩 있으며 모든 씬이 공유�
 
 ```
 CanvasSceneObject        LHCanvasSceneObject
-├── SceneCamera          Camera, SceneCamera, UICameraFallback
+├── SceneCamera          Camera, SceneCamera
 └── EventSystem          EventSystem, InputSystemUIInputModule
 ```
 
 | 컴포넌트 | 필드 | 값 |
 |---|---|---|
 | Camera | Projection | Orthographic |
+| Camera | Render Type | Base. 실행 시에 Lighthouse가 이 카메라를 카메라 스택에 추가합니다 |
 | Camera | Background Type | Solid Color |
 | Camera | Culling Mask | `UI`. 다른 레이어를 포함하면 3D 오브젝트가 두 번 그려집니다 |
 | SceneCamera | Scene Camera Type | `CameraUI` |
 | SceneCamera | Bind Camera | 같은 GameObject의 Camera |
-| UICameraFallback | Background Color | 검은색. 두 씬 중 하나에 전용 카메라가 있으면, 씬이 바뀌는 동안 UI는 이 색 위에 그려집니다 |
 | LHCanvasSceneObject | Ui Camera | `SceneCamera` |
 | LHCanvasSceneObject | Ui Event System | `EventSystem` |
 

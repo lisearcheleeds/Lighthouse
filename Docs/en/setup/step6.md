@@ -9,7 +9,7 @@
 - [Step 5: Launcher scene and launch process](./step5.md)
 - [Step 6: Create scene files and register them in Build Settings](./step6.md)
 - [Step 7: Generate scene scripts](./step7.md)
-- [Step 8: Scene LifetimeScope and base class implementation](./step8.md)
+- [Step 8: Connect the scenes and start the app](./step8.md)
 - [Step 9: Dialogs (ScreenStack)](./step9.md)
 
 ---
@@ -39,7 +39,7 @@ Lighthouse's `SceneIdGenerator` determines the type of a scene from its path:
 | Main scene | `MainScene` | `Assets/.../Scene/MainScene/Home/Home.unity` |
 | Module scene | `ModuleScene` | `Assets/.../Scene/ModuleScene/Background/Background.unity` |
 
-The keyword can be anywhere in the path. A scene with both keywords in its path gets an id of both types. The one that you do not need does no harm.
+The keyword can be anywhere in the path.
 
 ### 6-2. Register the Scenes
 

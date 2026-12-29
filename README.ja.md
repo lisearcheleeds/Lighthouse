@@ -158,14 +158,14 @@ Lighthouse と、必要な拡張を入れます。拡張の中には、Lighthous
 
 - **シーンのスタック管理** - シーンは遷移するたびにスタックとして積まれ、前の画面に戻るという機能を提供しています
 - **メイン + モジュールシーンモデル** — ゲーム画面は1つ以上のメインシーンと複数のモジュールシーンを組み合わせて表現されます。ヘッダーや背景といった共通UIはそのままに、画面中央のコンテンツのみ入れ替えるといった表現が可能です
-- **シーンキャッシュ** - シーンは `SceneGroup` という単位でロード/アンロードされます。シーンに遷移しようとした時、同じ `SceneGroup` に所属している他のメインシーンとモジュールシーンも同時に読み込まれてキャッシュされます。 この `SceneGroup` はプロダクト側で定義するため、単一のSceneGroupを定義することでユーザー体験とパフォーマンスのバランスを調整出来ます
+- **シーンキャッシュ** — 1 つの `SceneGroup` のメインシーンはまとめて読み込まれ、そのどれかを表示している間は読み込まれたままです。グループの中の遷移では、メインシーンのロードは起きません。モジュールシーンは、表示中のメインシーンに合わせて読み込まれます。グループはプロダクト側で定義するので、ロード時間とメモリのバランスを調整できます
 - **フェーズ / ステップ パイプライン** — シーン遷移は順序付きフェーズ（例: `OutAnimationPhase`、`LoadSceneGroupPhase`、`EnterScenePhase`）で構成され、各フェーズは並列ステップを持ちます。シーケンスはプロダクト側で `ISceneTransitionSequenceProvider` を定義することで差し替え可能です
 - **遷移タイプ** — `Exclusive`（アウト/インアニメーション付き切り替え）と `Cross`（クロスフェード）が組み込まれています。`Auto` はシーングループに基づいて適切なタイプを自動選択します
-- **シーン基底クラス** — `MainSceneBase<TTransitionData>` と `ModuleSceneBase` がアクティブ化・アニメーションフック・Canvas インジェクションを処理します。Canvas バリアント（`CanvasMainSceneBase`、`CanvasModuleSceneBase`）は CanvasGroup のアルファ制御を追加します
+- **シーン基底クラス** — `MainSceneBase<TTransitionData>` と `ModuleSceneBase` がアクティブ化とアニメーションフックを処理します。Canvas バリアント（`CanvasMainSceneBase`、`CanvasModuleSceneBase`）は、Canvas への UI カメラの設定と CanvasGroup のアルファ制御を追加します
 - **カメラスタック管理** — `SceneCameraManager` が各遷移時に URP カメラスタックを再構築し、Base/Overlay ロールと深度順を自動で割り当てます
 - **戻るナビゲーション** — `SceneManager` が遷移履歴スタックを保持し、`CanTransition = false` / `CanBackTransition = false` のエントリをスキップしながら正しい戻り先を解決します。戻り先が無い Back は何もせず、`backMainSceneId` で履歴を切り詰めて指定シーンへ戻るようにもできます。遷移中の要求は黙って捨てずに例外にします
 - **シーン履歴** — 履歴の各エントリは `SceneHistoryEntryId` を持ちます。`ISceneHistory` で、どのエントリが履歴から外れたかを他のモジュールが受け取れる（`ISceneHistoryObserver`）ので、エントリごとに持つ状態を正しいタイミングで解放できます
-- **起動と再起動** — `ApplicationLauncher` が起動・再起動の手順（Launcher シーンの再ロード、`PreReboot`、最初のシーンへの遷移、Launcher シーンのアンロード）を持ちます。プロダクトは `IApplicationLaunchProcess` の各処理を実装するだけです
+- **起動と再起動** — `ApplicationLauncher` が起動・再起動の手順（シーンの保存と離脱、Launcher シーンの再ロード、最初のシーンへの遷移）を持ちます。プロダクトは `IApplicationLaunchProcess` の各処理を実装するだけです
 
 ### スクリーンスタック (`LighthouseExtends.ScreenStack`)
 
@@ -173,7 +173,7 @@ Lighthouse と、必要な拡張を入れます。拡張の中には、Lighthous
 - **System / Default レイヤー** — 各スクリーンやオーバーレイは `IScreenStackData.IsSystem` によってシステム Canvas レイヤーまたはデフォルトレイヤーに配置されます。
 - **入力ブロック** — `ScreenStackBackgroundInputBlocker` が最前面のスクリーンの背後にフルスクリーンのレイキャストターゲットを配置し、タッチスルーを防止します。
 - **シーンのサスペンド & リジューム** — `ScreenStackModuleSceneBase` がシーン遷移イベントにフックし、前進離脱時にスタックをサスペンド、戻る入場時にリジュームしてシーン遷移をまたいだ状態を保持します。サスペンドしたスタックはシーン履歴のエントリごとに保存し、そのエントリが履歴から外れた時に破棄します。
-- **プロキシパターン** — `ScreenStackModuleProxy`（シーンスコープ）が `ScreenStackModule`（モジュールスコープ）へ橋渡しし、任意の DI スコープからスタック API にアクセスできます。
+- **プロキシパターン** — `ScreenStackModuleProxy`（プロダクトスコープ）が `ScreenStackModule`（モジュールシーンのスコープ）へ橋渡しし、任意の DI スコープからスタック API にアクセスできます。
 - **コード生成** — `ScreenStackDialogScriptGeneratorWindow` と `ScreenStackEntityFactoryGenerator` がテンプレートからダイアログスクリプトのボイラープレートと `ScreenStackEntityFactory` スイッチテーブルを生成します。ファクトリは型名を完全修飾で書き、ダイアログの型を削除・改名・移動しても自動で復旧します。
 
 ### 拡張モジュール (`LighthouseExtends`)
@@ -194,7 +194,7 @@ Lighthouse と、必要な拡張を入れます。拡張の中には、Lighthous
 ## アーキテクチャ
 
 ```
-LighthouseArchitecture/
+Client/Assets/
 ├── Lighthouse/                     # コアフレームワーク
 │   └── Scene/
 │       ├── SceneBase/              # シーン用 MonoBehaviour 基底クラス

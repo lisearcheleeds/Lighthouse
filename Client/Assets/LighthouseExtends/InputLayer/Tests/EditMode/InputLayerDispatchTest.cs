@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
+using Object = UnityEngine.Object;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
 using UnityEngine.TestTools;
 using VContainer;
-using Object = UnityEngine.Object;
 
 namespace LighthouseExtends.InputLayer.Tests.EditMode
 {
@@ -399,212 +399,16 @@ namespace LighthouseExtends.InputLayer.Tests.EditMode
         }
 
         [Test]
-        public void WhileBlocked_APressIsIgnoredWithItsRelease([Values] bool isReleasedLater)
+        public void WhileBlocked_APressIsNotReceived()
         {
             Push("layer");
             isBlocked = true;
-            Press(BackKey);
-            isBlocked = !isReleasedLater;
-            Release(BackKey);
-            AssertCalls();
-
-            // The next press is a normal one again: a layer that is pushed before the release receives canceled too.
-            isBlocked = false;
-            Press(BackKey);
-            Push("later");
-            Release(BackKey);
-            AssertCalls("layer started Back", "layer performed Back", "later canceled Back", "layer canceled Back");
-        }
-
-        // The button does not go back to zero. That is also how an old trigger rests.
-        [Test]
-        public void WhileBlocked_APressOfAnAnalogButton_IsIgnoredUntilItIsReleased([Values(null, "press", "press(behavior=2)")] string interactions)
-        {
-            var trigger = InputSystem.AddDevice<Gamepad>().leftTrigger;
-            PushWithAction(InputActionType.Button, "<Gamepad>/leftTrigger", interactions);
-            isBlocked = true;
-            Set(trigger, 1);
-            isBlocked = false;
-            Set(trigger, 0.8f);
-            Set(trigger, 0.1f);
-            Assert.That(calls, Has.No.Member("layer performed Use"));
-
-            Set(trigger, 1);
-            Assert.That(calls, Has.Member("layer performed Use"));
-        }
-
-        [Test]
-        public void WhileBlocked_AnAnalogButtonIsTouched_AndItsPressAfterThatIsReceived()
-        {
-            var trigger = InputSystem.AddDevice<Gamepad>().leftTrigger;
-            PushWithAction(InputActionType.Button, "<Gamepad>/leftTrigger");
-            isBlocked = true;
-            Set(trigger, 0.1f);
-            isBlocked = false;
-            Set(trigger, 1);
-
-            AssertCalls("layer performed Use");
-        }
-
-        [Test]
-        public void WhileBlocked_AnAnalogButtonIsPressedAndReleased_AndItsNextTouchIsReceived()
-        {
-            var trigger = InputSystem.AddDevice<Gamepad>().leftTrigger;
-            PushWithAction(InputActionType.Button, "<Gamepad>/leftTrigger");
-            isBlocked = true;
-            Set(trigger, 1);
-            Set(trigger, 0);
-            isBlocked = false;
-            Set(trigger, 0.1f);
-
-            AssertCalls("layer started Use");
-        }
-
-        // A scene transition replaces the layers while the input is blocked.
-        [Test]
-        public void WhileBlocked_APressIsIgnoredUntilItIsReleased_AlsoByTheLayersThatArePushedMeanwhile()
-        {
-            Push("old", gameMap);
-            isBlocked = true;
-            Press(SkipKey);
-            controller.PopLayer();
-            Push("new", gameMap);
-            isBlocked = false;
-            Release(SkipKey);
-            AssertCalls();
-
-            Press(SkipKey);
-            AssertCalls("new started Skip", "new performed Skip");
-        }
-
-        [Test]
-        public void WhileBlocked_APressOfAnotherBindingIsIgnored_AndTheNextPressIsReceived()
-        {
-            var button = InputSystem.AddDevice<Gamepad>().buttonWest;
-            var map = PushWithAction(InputActionType.Button, "<Keyboard>/space");
-            controller.PopLayer();
-            map.FindAction("Use").AddBinding("<Gamepad>/buttonWest", "hold");
-            Push("layer", map);
-            isBlocked = true;
-            PressAndRelease(button);
-            isBlocked = false;
-
-            Press(SkipKey);
-
-            AssertCalls("layer started Use", "layer performed Use");
-        }
-
-        [Test]
-        public void WhileBlocked_APressWithAnInteraction_IsIgnoredUntilItIsReleased(
-            [Values("tap(duration=1)", "slowTap(duration=0.1)", "hold(duration=0.1)", "press(behavior=1)", "press(behavior=2)")] string interactions,
-            [Values(InputActionType.Button, InputActionType.Value)] InputActionType type)
-        {
-            PushWithAction(type, "<Keyboard>/space", interactions);
-            isBlocked = true;
-            Press(SkipKey);
-            isBlocked = false;
-            Wait();
-            Release(SkipKey);
-            AssertCalls();
-
-            Press(SkipKey);
-            Wait();
-            Release(SkipKey);
-            Assert.That(calls, Has.Member("layer performed Use"));
-        }
-
-        // Like a shortcut that opens a dialog. The Input System handles its interaction before it knows that the action is pressed.
-        [Test]
-        public void WhileBlocked_ACombinationOfKeysIsPressed_AndTheNextPressesAreReceived(
-            [Values("press", "hold(duration=0.1)", "tap(duration=1)", "slowTap(duration=0.1)")] string interactions,
-            [Values] InputActionType type,
-            [Values] bool isReleasedLater)
-        {
-            var map = asset.AddActionMap("Test");
-            map.AddAction("Use", type).AddCompositeBinding("OneModifier", interactions)
-                .With("Modifier", "<Keyboard>/leftCtrl").With("Binding", "<Keyboard>/s");
-            controller = new InputLayerController(asset, () => isBlocked);
-            Push("layer", map);
-            isBlocked = true;
-            PressBoth();
-            isBlocked = !isReleasedLater;
-            ReleaseBoth();
+            PressAndRelease(BackKey);
             AssertCalls();
 
             isBlocked = false;
-            for (var i = 0; i < 3; i++)
-            {
-                calls.Clear();
-                PressBoth();
-                ReleaseBoth();
-                Assert.That(calls, Has.Member("layer performed Use"));
-            }
-
-            void PressBoth()
-            {
-                Press(Keyboard.current.leftCtrlKey);
-                Press(Keyboard.current.sKey);
-                Wait();
-            }
-
-            void ReleaseBoth()
-            {
-                Release(Keyboard.current.sKey);
-                Release(Keyboard.current.leftCtrlKey);
-            }
-        }
-
-        // The button itself counts as pressed from another value on than the interaction.
-        [Test]
-        public void WhileBlocked_ATriggerIsPulledSlowly_AndTheNextPullsAreReceived(
-            [Values("hold(duration=0.1,pressPoint=0.7)", "tap(duration=1,pressPoint=0.2)", "slowTap(duration=0.1,pressPoint=0.7)")] string interactions)
-        {
-            var trigger = InputSystem.AddDevice<Gamepad>().leftTrigger;
-            PushWithAction(InputActionType.Button, "<Gamepad>/leftTrigger", interactions);
-            isBlocked = true;
-            Pull();
-            isBlocked = false;
-            AssertCalls();
-
-            for (var i = 0; i < 3; i++)
-            {
-                calls.Clear();
-                Pull();
-                Assert.That(calls, Has.Member("layer performed Use"));
-            }
-
-            void Pull()
-            {
-                foreach (var value in new[] { 0.3f, 0.6f, 1 })
-                {
-                    Set(trigger, value);
-                }
-
-                Wait();
-                foreach (var value in new[] { 0.6f, 0.3f, 0 })
-                {
-                    Set(trigger, value);
-                }
-            }
-        }
-
-        // For example, the player holds the stick when a dialog closes.
-        [Test]
-        public void WhileBlocked_AStickIsMoved_AndOnlyItsNextValuesAreReceived([Values] bool isMovedAgain)
-        {
-            var stick = InputSystem.AddDevice<Gamepad>().leftStick;
-            PushWithAction(InputActionType.Value, "<Gamepad>/leftStick");
-            isBlocked = true;
-            Set(stick, new Vector2(0, 1));
-            isBlocked = false;
-            if (isMovedAgain)
-            {
-                Set(stick, new Vector2(1, 0));
-            }
-
-            Set(stick, Vector2.zero);
-
-            AssertCalls(isMovedAgain ? new[] { "layer performed Use", "layer canceled Use" } : Array.Empty<string>());
+            PressAndRelease(BackKey);
+            AssertCalls("layer started Back", "layer performed Back", "layer canceled Back");
         }
 
         // Otherwise a character would never stop.
@@ -707,43 +511,6 @@ namespace LighthouseExtends.InputLayer.Tests.EditMode
         }
 
         [Test]
-        public void PushLayer_WithActions_EnablesAndReceivesOnlyThese()
-        {
-            Push("actions", new[] { back });
-            Assert.That(back.enabled, Is.True);
-            Assert.That(menu.enabled, Is.False);
-
-            Push("map");
-            PressAndRelease(MenuKey);
-
-            AssertCalls("map started Menu", "map performed Menu", "map canceled Menu");
-        }
-
-        [Test]
-        public void PushLayer_WithActions_BlocksAllInput()
-        {
-            Push("lower");
-            Push("upper", new[] { back }).BlocksAllInput = true;
-
-            PressAndRelease(MenuKey);
-
-            AssertCalls();
-        }
-
-        [Test]
-        public void PopLayer_DisablesTheActionsThatNoOtherLayerUses()
-        {
-            var map = Push("map");
-            var actions = Push("actions", new[] { back });
-            controller.PopLayer(map);
-            Assert.That(back.enabled, Is.True);
-            Assert.That(menu.enabled, Is.False);
-
-            controller.PopLayer(actions);
-            Assert.That(back.enabled, Is.False);
-        }
-
-        [Test]
         public void Release_OfAnActionThatOnlyTheProductHasEnabled_LeavesItEnabled()
         {
             Push("layer", gameMap);
@@ -753,39 +520,6 @@ namespace LighthouseExtends.InputLayer.Tests.EditMode
 
             AssertCalls("layer started Back", "layer performed Back", "layer canceled Back");
             Assert.That(back.enabled, Is.True);
-        }
-
-        // Some code waits for these changes, for example the support for Steam in the Input System.
-        [Test]
-        public void PushLayerAndPopLayer_ReportTheChangeOfTheWholeMap()
-        {
-            var changes = new List<string>();
-            Action<object, InputActionChange> onChange = (target, change) => changes.Add($"{(target as InputActionMap)?.name} {change}");
-            InputSystem.onActionChange += onChange;
-            try
-            {
-                controller.PopLayer(Push("layer"));
-            }
-            finally
-            {
-                InputSystem.onActionChange -= onChange;
-            }
-
-            Assert.That(changes, Is.SupersetOf(new[] { "Scene ActionMapEnabled", "Scene ActionMapDisabled" }));
-            Assert.That(changes, Has.None.Contains("ActionEnabled").And.None.Contains("ActionDisabled"));
-        }
-
-        // The Input System takes the state of all actions apart then, and only a map puts it together again.
-        [Test]
-        public void PushLayer_AfterAMapWasAddedToTheAsset_EnablesTheActions()
-        {
-            controller.PopLayer(Push("layer"));
-            asset.AddActionMap("Added").AddAction("Use", binding: "<Keyboard>/u");
-            Push("layer");
-
-            PressAndRelease(BackKey);
-
-            AssertCalls("layer started Back", "layer performed Back", "layer canceled Back");
         }
 
         [Test]
@@ -875,23 +609,12 @@ namespace LighthouseExtends.InputLayer.Tests.EditMode
         }
 
         [Test]
-        public void PushLayer_WithoutActions_Throws()
+        public void PushLayer_WithoutAMap_Throws()
         {
-            Assert.Throws<ArgumentException>(() => controller.PushLayer(new TestLayer(), (IEnumerable<InputAction>)null, 1));
+            Assert.Throws<ArgumentException>(() => controller.PushLayer(new TestLayer(), null, 1));
         }
 
-        [Test]
-        public void PushLayer_WithAnActionThatIsNull_ThrowsAndChangesNothing()
-        {
-            Assert.Throws<ArgumentException>(() => Push("layer", new[] { back, null }));
-            Assert.That(back.enabled, Is.False);
-
-            Push("other");
-            PressAndRelease(BackKey);
-            AssertCalls("other started Back", "other performed Back", "other canceled Back");
-        }
-
-        // With all actions of the scene, like most layers.
+        // With the map of the scene, like most layers.
         TestLayer Push(string name)
         {
             return Push(name, sceneMap);
@@ -904,10 +627,10 @@ namespace LighthouseExtends.InputLayer.Tests.EditMode
             return layer;
         }
 
-        TestLayer Push(string name, IEnumerable<InputAction> actions, int priority = 0)
+        TestLayer Push(string name, InputActionMap actionMap, int priority)
         {
             var layer = new TestLayer { Name = name, Calls = calls };
-            controller.PushLayer(layer, actions, priority);
+            controller.PushLayer(layer, actionMap, priority);
             return layer;
         }
 

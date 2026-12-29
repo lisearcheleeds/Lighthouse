@@ -43,7 +43,10 @@ namespace LighthouseExtends.TextTable.Editor
         static void ConvertCall(Result result, Match call, AddText addText)
         {
             var line = 1 + result.source.Take(call.Index).Count(c => c == '\n');
-            void Fail(bool isDynamicText, string text) => result.messages.Add(new Message(line, isDynamicText, text));
+            void Fail(bool isDynamicText, string text)
+            {
+                result.messages.Add(new Message(line, isDynamicText, text));
+            }
 
             if (!TryReadArguments(result.source, call.Index + call.Length, out var arguments, out var end))
             {

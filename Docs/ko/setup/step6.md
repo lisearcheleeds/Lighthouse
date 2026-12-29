@@ -9,7 +9,7 @@
 - [Step 5: Launcher 씬 및 시작 처리](./step5.md)
 - [Step 6: 씬 파일 생성 및 Build Settings 등록](./step6.md)
 - [Step 7: 씬 스크립트 생성](./step7.md)
-- [Step 8: 씬 LifetimeScope 및 기반 클래스 구현](./step8.md)
+- [Step 8: 씬 연결 및 앱 실행](./step8.md)
 - [Step 9: 다이얼로그 (ScreenStack)](./step9.md)
 
 ---
@@ -39,7 +39,7 @@ Lighthouse의 `SceneIdGenerator`는 씬 경로에 포함된 키워드로 종류�
 | 메인 씬 | `MainScene` | `Assets/.../Scene/MainScene/Home/Home.unity` |
 | 모듈 씬 | `ModuleScene` | `Assets/.../Scene/ModuleScene/Background/Background.unity` |
 
-키워드는 경로의 어디에 있어도 됩니다. 경로에 두 키워드가 모두 있는 씬은 두 종류의 ID를 모두 가집니다. 사용하지 않는 쪽의 ID가 있어도 문제는 없습니다.
+키워드는 경로의 어디에 있어도 됩니다.
 
 ### 6-2. 씬 등록
 

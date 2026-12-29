@@ -25,15 +25,15 @@ namespace LighthouseExtends.ScreenStack
         UniTask Resume(SceneHistoryEntryId historyEntryId, bool isPlayInAnimation);
 
         // Closes everything for a reboot, without animations. Does not wait for the command that is running, because that one may never end:
-        // every command that has not ended is cancelled, and so are later ones until the next Setup.
-        UniTask Shutdown()
+        // every command that has not ended is cancelled, and so are later ones. The Launcher scene replaces the scene of this manager after that.
+        internal UniTask Shutdown()
         {
             return ClearCurrentAll();
         }
 
         // Calls the action right before the next command, so that the commands of the action come first.
         // An action that has not been called yet is replaced. Without an implementation the action is never called.
-        void RunBeforeNextCommand(Action action)
+        internal void RunBeforeNextCommand(Action action)
         {
         }
     }

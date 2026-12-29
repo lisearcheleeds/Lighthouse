@@ -9,7 +9,7 @@
 - [Step 5: Launcher scene and launch process](./step5.md)
 - [Step 6: Create scene files and register them in Build Settings](./step6.md)
 - [Step 7: Generate scene scripts](./step7.md)
-- [Step 8: Scene LifetimeScope and base class implementation](./step8.md)
+- [Step 8: Connect the scenes and start the app](./step8.md)
 - [Step 9: Dialogs (ScreenStack)](./step9.md)
 
 ---

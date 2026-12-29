@@ -9,7 +9,7 @@
 - [Step 5: Launcher 씬 및 시작 처리](./step5.md)
 - [Step 6: 씬 파일 생성 및 Build Settings 등록](./step6.md)
 - [Step 7: 씬 스크립트 생성](./step7.md)
-- [Step 8: 씬 LifetimeScope 및 기반 클래스 구현](./step8.md)
+- [Step 8: 씬 연결 및 앱 실행](./step8.md)
 - [Step 9: 다이얼로그 (ScreenStack)](./step9.md)
 
 ---
@@ -24,18 +24,14 @@ Lighthouse 씬 시스템은 VContainer DI 스코프와 연동하여 동작합니
 ```
 Assets/YourProduct/Runtime/
 ├── Scripts/
-│   ├── Core/
-│   │   ├── RootLifetimeScope.cs
-│   │   ├── RootLifetimeScopeSettings.cs
-│   │   ├── RootEntryPoint.cs
-│   │   ├── ProductLifetimeScope.cs
-│   │   ├── ProductLifetimeScopeSettings.cs
-│   │   └── ProductEntryPoint.cs
-│   └── Input/
-│       └── InputActions.cs                    (자동 생성, InputLayer)
+│   └── Core/
+│       ├── RootLifetimeScope.cs
+│       ├── RootLifetimeScopeSettings.cs
+│       ├── RootEntryPoint.cs
+│       ├── ProductLifetimeScope.cs
+│       ├── ProductLifetimeScopeSettings.cs
+│       └── ProductEntryPoint.cs
 └── StaticResources/
-    ├── InputActions/
-    │   └── InputActions.inputactions          (InputLayer)
     ├── LifetimeScope/
     │   ├── RootLifetimeScope.prefab
     │   ├── RootLifetimeScopeData.asset
@@ -58,21 +54,7 @@ Assets/YourProduct/Runtime/
 | `ProductLifetimeScopeSettings` | 프로덕트 고유 설정을 보관하는 ScriptableObject. 필요에 따라 필드를 추가한다 |
 | `ProductEntryPoint` | `IAsyncStartable`. 씬 매니저에 부모 스코프 설정, 언어 초기화, 앱 시작을 수행한다 |
 
-### 4-2. Input Actions 생성
-
-> InputLayer를 사용하지 않는 경우 이 절을 건너뛰세요.
-
-1. `StaticResources/InputActions`에서 **Assets > Create > Input Actions** 를 선택하여 `InputActions`라는 이름의 에셋을 생성합니다.
-2. 에셋을 열어 액션 맵 `Scene`과 그 안에 **Button** 타입의 액션 `Back`을 추가합니다. `Back`에는 **Escape [Keyboard]** 를 바인딩하고(Android의 뒤로 가기 버튼도 이 키로 인식됩니다) 에셋을 저장합니다.
-3. 에셋을 선택합니다. Inspector에서 **Generate C# Class** 를 켜고 다음 항목을 설정한 뒤 **Apply** 를 누릅니다.
-
-| 필드 | 값 |
-|---|---|
-| C# Class File | `Assets/YourProduct/Runtime/Scripts/Input/InputActions.cs` |
-| C# Class Name | `InputActions` |
-| C# Class Namespace | `YourProduct.Input` |
-
-### 4-3. 스크립트 작성
+### 4-2. 스크립트 작성
 
 > **주의:** 이름이 `LifetimeScope.cs`로 끝나는 새 파일은 Unity가 처음 임포트할 때 VContainer가 빈 클래스로 바꿔 씁니다.  
 > 먼저 Unity에서 파일을 만들고 그다음에 코드를 붙여 넣으세요. Unity 밖에서 만든 경우에는 임포트된 후에 내용을 확인하세요.
@@ -152,12 +134,10 @@ namespace YourProduct.Core
 
 ```csharp
 // Assets/YourProduct/Runtime/Scripts/Core/ProductLifetimeScope.cs
-using Lighthouse.Input; // InputLayer
 using Lighthouse.Scene;
 using Lighthouse.Scene.SceneCamera;
 using LighthouseExtends.Addressable; // Addressable
 using LighthouseExtends.Font; // Font
-using LighthouseExtends.InputLayer; // InputLayer
 using LighthouseExtends.Language; // Language
 using LighthouseExtends.ScreenStack; // ScreenStack
 using LighthouseExtends.TextTable; // TextTable
@@ -168,7 +148,6 @@ using UnityEngine;
 using VContainer;
 using VContainer.Unity;
 using YourProduct.Infrastructure; // TextTable
-using YourProduct.Input; // InputLayer
 
 namespace YourProduct.Core
 {
@@ -210,17 +189,6 @@ namespace YourProduct.Core
 
             // Addressable
             builder.Register<AssetManager>(Lifetime.Singleton).AsImplementedInterfaces();
-
-            // InputLayer
-            var inputActions = new InputActions();
-            builder.RegisterInstance(inputActions);
-            builder.RegisterDisposeCallback(_ => inputActions.Dispose());
-            builder.Register<IInputLayerController>(container =>
-            {
-                // 씬 전환 중처럼 입력이 차단된 동안에는 레이어에도 전달되지 않습니다.
-                var inputBlocker = container.Resolve<IInputBlocker>();
-                return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
-            }, Lifetime.Singleton);
 
             // Language
             builder.RegisterInstance(supportedLanguageSettings);
@@ -329,7 +297,7 @@ namespace YourProduct.Core
 }
 ```
 
-### 4-4. InputBlocker Prefab 생성
+### 4-3. InputBlocker Prefab 생성
 
 Lighthouse는 씬 전환 중의 입력을 이 Prefab으로 막습니다. `StaticResources/LighthouseImplement`에 `InputBlocker.prefab`을 만듭니다:
 
@@ -350,7 +318,7 @@ InputBlocker             LHInputBlocker
 
 씬의 Canvas의 **Order in Layer** 는 `1000`보다 작아야 합니다. 시스템 다이얼로그는 두 값 사이에 둡니다([Step 9](./step9.md)).
 
-### 4-5. 나머지 에셋 생성
+### 4-4. 나머지 에셋 생성
 
 `StaticResources/LifetimeScope`에 다음 에셋을 만듭니다:
 

@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lighthouse.Input;
@@ -165,50 +164,6 @@ namespace Lighthouse.Tests.EditMode
         });
 
         [UnityTest]
-        public IEnumerator StepThatEndsOnAnotherThread_IsFollowedByTheMainThread() => UniTask.ToCoroutine(async () =>
-        {
-            var isNextPhaseOnMainThread = false;
-            var phasedController = CreateController(
-                new TestPhase(new ActionStep(_ => EndOnAnotherThread())),
-                new TestPhase(new ActionStep(_ =>
-                {
-                    isNextPhaseOnMainThread = PlayerLoopHelper.IsMainThread;
-                    return EndOnAnotherThread();
-                })));
-
-            await StartTransition(phasedController);
-
-            Assert.IsTrue(isNextPhaseOnMainThread);
-            Assert.IsTrue(inputBlocker.WasUnblockedOnMainThread);
-            Assert.IsTrue(PlayerLoopHelper.IsMainThread);
-        });
-
-        [UnityTest]
-        public IEnumerator StepThatFailsOnAnotherThread_LeavesNothingBehind() => UniTask.ToCoroutine(async () =>
-        {
-            var priority = Application.backgroundLoadingPriority;
-            var isFailing = true;
-            var phasedController = CreateController(new TestPhase(new ActionStep(async _ =>
-            {
-                await EndOnAnotherThread();
-                if (isFailing)
-                {
-                    throw new InvalidOperationException("From the test");
-                }
-            })));
-
-            Assert.AreEqual("From the test", (await CatchException(StartTransition(phasedController)))?.Message);
-
-            Assert.IsTrue(inputBlocker.WasUnblockedOnMainThread);
-            Assert.AreEqual(0, inputBlocker.CurrentBlockCount);
-            Assert.AreEqual(priority, Application.backgroundLoadingPriority);
-            Assert.IsNull(((SceneTransitionController)phasedController).CurrentTransitionPhase);
-
-            isFailing = false;
-            await StartTransition(phasedController);
-        });
-
-        [UnityTest]
         public IEnumerator ContextFactoryThatFails_LeavesNothingBehind() => UniTask.ToCoroutine(async () =>
         {
             var priority = Application.backgroundLoadingPriority;
@@ -244,9 +199,6 @@ namespace Lighthouse.Tests.EditMode
                 new ActionStep(cancelToken =>
                 {
                     token = cancelToken;
-
-                    // Something of the product fails, too. The caller gets the first exception.
-                    cancelToken.Register(() => throw new InvalidOperationException("From the cancellation"));
                     return UniTask.Never(cancelToken);
                 }),
                 new ActionStep(async _ =>
@@ -254,7 +206,6 @@ namespace Lighthouse.Tests.EditMode
                     await UniTask.Yield();
                     throw new InvalidOperationException("From the test");
                 })));
-            LogAssert.Expect(LogType.Error, new Regex("From the cancellation"));
 
             Assert.AreEqual("From the test", (await CatchException(StartTransition(phasedController)))?.Message);
 
@@ -263,65 +214,19 @@ namespace Lighthouse.Tests.EditMode
         });
 
         [UnityTest]
-        public IEnumerator CompletedTransition_LeavesTheTokenOfItsSteps() => UniTask.ToCoroutine(async () =>
+        public IEnumerator CompletedTransition_DoesNotCancelWhatItsStepsHaveStarted() => UniTask.ToCoroutine(async () =>
         {
-            using var application = new CancellationTokenSource();
-            var isNextStepFailing = false;
             var token = CancellationToken.None;
-            var phasedController = CreateController(new TestPhase(new ActionStep(cancelToken =>
-            {
-                if (isNextStepFailing)
-                {
-                    throw new InvalidOperationException("From the test");
-                }
 
+            await StartTransition(CreateController(new TestPhase(new ActionStep(cancelToken =>
+            {
                 token = cancelToken;
                 return UniTask.CompletedTask;
-            })));
+            }))));
 
-            await StartTransition(phasedController, application.Token);
-            isNextStepFailing = true;
-            Assert.IsNotNull(await CatchException(StartTransition(phasedController, application.Token)));
-
-            // For something that a scene has started in the transition and that goes on after it.
             Assert.IsFalse(token.IsCancellationRequested);
-
-            application.Cancel();
-
-            Assert.IsTrue(token.IsCancellationRequested);
+            Assert.DoesNotThrow(() => token.Register(() => { }));
         });
-
-        [Test]
-        public void BlockInput_HasAnotherOwnerThanATransition()
-        {
-            controller.BlockInput();
-            var owner = inputBlocker.LastOwner;
-
-            Assert.AreEqual(1, inputBlocker.CurrentBlockCount);
-            Assert.AreNotEqual(typeof(SceneTransitionController), owner);
-
-            controller.UnblockInput();
-
-            Assert.AreEqual(0, inputBlocker.CurrentBlockCount);
-            Assert.AreEqual(owner, inputBlocker.LastOwner);
-        }
-
-        [Test]
-        public void CreateRebootContext_UsesTheFactoryOfTheProduct()
-        {
-            var diff = new SceneTransitionDiff(GroupA, IdA, Array.Empty<MainSceneId>(), Array.Empty<ModuleSceneId>());
-            var historyEntryId = new SceneHistoryEntryId(1);
-
-            var context = controller.CreateRebootContext(diff, historyEntryId);
-
-            Assert.AreSame(contextFactory.LastContext, context);
-            Assert.AreSame(diff, context.SceneTransitionDiff);
-            Assert.AreEqual(historyEntryId, context.CurrentHistoryEntryId);
-            Assert.IsNull(context.NextHistoryEntryId);
-            Assert.IsNull(context.TransitionData.MainSceneId);
-            Assert.AreEqual(TransitionDirectionType.Back, context.TransitionDirectionType);
-            Assert.AreEqual(TransitionType.Exclusive, context.TransitionType);
-        }
 
         ISceneTransitionController CreateController(params ISceneTransitionPhase[] phases)
         {
@@ -332,13 +237,6 @@ namespace Lighthouse.Tests.EditMode
                 new PhasedSequenceProvider(phases),
                 contextFactory,
                 inputBlocker);
-        }
-
-        static async UniTask EndOnAnotherThread()
-        {
-            // Not at once, or the caller goes on without a wait.
-            await UniTask.Yield();
-            await UniTask.SwitchToThreadPool();
         }
 
         static UniTask StartTransition(ISceneTransitionController controller, CancellationToken cancelToken = default)
@@ -397,7 +295,6 @@ namespace Lighthouse.Tests.EditMode
         {
             public bool WasBlocked { get; private set; }
             public bool WasUnblocked { get; private set; }
-            public bool WasUnblockedOnMainThread { get; private set; }
             public int CurrentBlockCount { get; private set; }
             public Type LastOwner { get; private set; }
             public Exception UnBlockException { get; set; }
@@ -413,7 +310,6 @@ namespace Lighthouse.Tests.EditMode
             public void UnBlock<T>(bool isSystemLayer = false)
             {
                 WasUnblocked = true;
-                WasUnblockedOnMainThread = PlayerLoopHelper.IsMainThread;
                 CurrentBlockCount--;
                 LastOwner = typeof(T);
                 if (UnBlockException != null)
@@ -468,7 +364,10 @@ namespace Lighthouse.Tests.EditMode
                 this.action = action;
             }
 
-            public UniTask Run(ISceneTransitionContext context, CancellationToken cancelToken) => action(cancelToken);
+            public UniTask Run(ISceneTransitionContext context, CancellationToken cancelToken)
+            {
+                return action(cancelToken);
+            }
         }
 
         class RecordingStep : ISceneTransitionStep

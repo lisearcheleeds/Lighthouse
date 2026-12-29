@@ -1,33 +1,32 @@
+using Lighthouse.Editor.Menu;
+using Lighthouse.Editor.ScriptableObject;
 using UnityEditor;
 using UnityEditor.Compilation;
+using UnityEngine;
 
 namespace Lighthouse.Editor.PostProcess.PlayModeStart
 {
     /// <summary>
-    /// Cancels entering Play Mode while scripts need compiling or are compiling.
-    /// With domain reload on entering Play Mode disabled, a compile and domain reload that cut into the entry
-    /// run the first scene before its injection and fail. The guard stops the entry loudly instead of waiting for the compile.
-    /// Never calls AssetDatabase.Refresh: a refresh here could itself start the compile and reload, and would discard
-    /// edits applied with Auto Refresh held off (hot reload, test runs that skip compiling).
-    /// Does not read PlayModeStartSceneProcessor or PlayModeTestRunGuard; test runs get the same check.
-    /// Acts only when Enter Play Mode Options are enabled with DisableDomainReload (read each time). With domain reload
-    /// on, a compile and reload during the entry are Unity's normal path and must not be cancelled.
+    /// Cancels entering Play Mode while scripts are compiling, because the reload that follows would run the first scene
+    /// before its injection. Off by default, see PlayModeStartSceneSettings.
+    /// Acts only when domain reload is disabled. With domain reload, a compile during the entry is the normal path of Unity.
     /// </summary>
     [InitializeOnLoad]
     internal static class PlayModeCompileGuard
     {
-        // The compile that follows a cancel clears the Console when Clear on Recompile is on, so the error is kept
-        // here across the reload and logged again once by the next domain.
+        // Clear on Recompile can clear the error, so the next domain logs it again.
         const string PendingErrorKey = "Lighthouse.PlayModeCompileGuard.PendingError";
 
-        // True only between ExitingEditMode and the end of that entry (EnteredPlayMode, EnteredEditMode or a cancel).
-        // The compile and reload notices also come for ordinary edit-mode compiles and during Play, so this tells
-        // the entry apart, and clearing it on cancel keeps one error per cancelled entry.
-        // Not stored in SessionState: every notice that can cancel comes before the reload, so the value is not needed after it.
+        // The compile and reload events also come outside of the entry.
         static bool isEnteringPlayMode;
 
         static PlayModeCompileGuard()
         {
+            if (Application.isBatchMode || BuildPipeline.isBuildingPlayer)
+            {
+                return;
+            }
+
             EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
             CompilationPipeline.compilationStarted -= OnCompilationStarted;
@@ -36,21 +35,19 @@ namespace Lighthouse.Editor.PostProcess.PlayModeStart
             AssemblyReloadEvents.beforeAssemblyReload += OnBeforeAssemblyReload;
 
             var pendingError = SessionState.GetString(PendingErrorKey, string.Empty);
-            if (pendingError.Length > 0)
+            if (0 < pendingError.Length)
             {
                 SessionState.EraseString(PendingErrorKey);
                 LHLogger.LogError(pendingError);
             }
         }
 
-        // ExitingEditMode: cancels when a compile is already running before the entry starts.
-        // EnteredPlayMode: cancels when the refresh during the entry started a compile.
         static void OnPlayModeStateChanged(PlayModeStateChange change)
         {
             switch (change)
             {
                 case PlayModeStateChange.ExitingEditMode:
-                    isEnteringPlayMode = IsDomainReloadDisabled();
+                    isEnteringPlayMode = IsDomainReloadDisabled() && IsEnabled();
                     if (isEnteringPlayMode && EditorApplication.isCompiling)
                     {
                         Cancel("scripts are compiling");
@@ -58,8 +55,7 @@ namespace Lighthouse.Editor.PostProcess.PlayModeStart
 
                     break;
                 case PlayModeStateChange.EnteredPlayMode:
-                    // Unity's own refresh at the entry runs after ExitingEditMode, so the compile it requests is
-                    // first visible here, before the compile finishes and reloads the domain under the first scene.
+                    // Unity refreshes the assets after ExitingEditMode, and that can start a compile.
                     if (IsEntryActive() && EditorApplication.isCompiling)
                     {
                         Cancel("scripts started compiling while entering Play Mode");
@@ -74,8 +70,6 @@ namespace Lighthouse.Editor.PostProcess.PlayModeStart
             }
         }
 
-        // The refresh that Unity runs while entering Play Mode finds the script changes and starts the compile
-        // after ExitingEditMode, so the compile start during the entry is the earliest point to cancel.
         static void OnCompilationStarted(object context)
         {
             if (IsEntryActive())
@@ -84,8 +78,7 @@ namespace Lighthouse.Editor.PostProcess.PlayModeStart
             }
         }
 
-        // A reload during the entry is what breaks the first scene, so a reload during the entry is also
-        // cancelled here when the compile start was not seen (forced domain reload).
+        // A reload can also be forced without a compile.
         static void OnBeforeAssemblyReload()
         {
             if (IsEntryActive())
@@ -94,11 +87,16 @@ namespace Lighthouse.Editor.PostProcess.PlayModeStart
             }
         }
 
-        // isPlayingOrWillChangePlaymode drops to false when another handler cancels the entry without EnteredEditMode,
-        // so a flag left set cannot cancel a later edit-mode compile.
+        // When something else cancels the entry, EnteredEditMode does not come and only isPlayingOrWillChangePlaymode tells it.
         static bool IsEntryActive()
         {
             return isEnteringPlayMode && EditorApplication.isPlayingOrWillChangePlaymode && IsDomainReloadDisabled();
+        }
+
+        static bool IsEnabled()
+        {
+            var settings = LighthouseEditor.GetOrCreateSettings<PlayModeStartSceneSettings>();
+            return settings != null && settings.EnablePlayModeCompileGuard;
         }
 
         static bool IsDomainReloadDisabled()
@@ -107,7 +105,7 @@ namespace Lighthouse.Editor.PostProcess.PlayModeStart
                 && (EditorSettings.enterPlayModeOptions & EnterPlayModeOptions.DisableDomainReload) != 0;
         }
 
-        // Clearing the flag before the error keeps one error per cancelled entry when both notices come.
+        // The flag is cleared first, because several of the events can come for one entry.
         static void Cancel(string reason)
         {
             isEnteringPlayMode = false;

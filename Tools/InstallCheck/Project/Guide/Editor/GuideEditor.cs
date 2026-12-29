@@ -119,14 +119,6 @@ namespace InstallCheck
             return gameObject.AddComponent(types[0]);
         }
 
-        // For a component that Unity adds by itself.
-        public static Component GetComponent(GameObject gameObject, string typeName)
-        {
-            var components = gameObject.GetComponents<Component>().Where(component => component.GetType().Name == typeName).ToArray();
-            CoreCheck.Check(components.Length == 1, $"'{gameObject.name}' has {components.Length} components with the name '{typeName}'.");
-            return components[0];
-        }
-
         // Sets a field by the label that the Inspector shows.
         public static void Set(Object target, string label, object value)
         {

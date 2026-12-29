@@ -9,7 +9,7 @@
 - [Step 5: Launcher 场景及启动流程](./step5.md)
 - [Step 6: 创建场景文件并注册到 Build Settings](./step6.md)
 - [Step 7: 生成场景脚本](./step7.md)
-- [Step 8: 场景 LifetimeScope 及基类实现](./step8.md)
+- [Step 8: 连接场景并启动应用](./step8.md)
 - [Step 9: 对话框（ScreenStack）](./step9.md)
 
 ---
@@ -47,5 +47,5 @@ Lighthouse 附带了用于生成场景样板代码的编辑器窗口。
 
 这些文件属于产品，可以随意修改。对于已经修改过的场景，如果再次点击 **Generate**，对话框会列出将被覆盖的文件。点击 **Cancel** 时，所有文件都保持不变。
 
-> 通过自定义模板，可以生成继承产品公共基类的脚本，或者采用其他结构的脚本。  
-> 详情请参阅 `GenerateSettings` 的 **Scene Script Templates**。
+> 自行创建的抽象基类会自动出现在 **Base Class** 中。  
+> 如需生成其他结构的脚本，请通过 **Assets > Create > Lighthouse > Scene Script Template** 创建模板，并添加到 `GenerateSettings` 的 **Scene Script Templates**。可用的占位符会显示在模板的 Inspector 中。

@@ -9,7 +9,7 @@
 - [Step 5: Launcher シーンと起動処理](./step5.md)
 - [Step 6: シーンファイルの作成と Build Settings への登録](./step6.md)
 - [Step 7: シーンスクリプトの生成](./step7.md)
-- [Step 8: シーンの LifetimeScope と基底クラスの実装](./step8.md)
+- [Step 8: シーンの接続とアプリの起動](./step8.md)
 - [Step 9: ダイアログ（ScreenStack）](./step9.md)
 
 ---
@@ -103,18 +103,18 @@ UI カメラと EventSystem はアプリに 1 つずつあり、すべてのシ�
 
 ```
 CanvasSceneObject        LHCanvasSceneObject
-├── SceneCamera          Camera, SceneCamera, UICameraFallback
+├── SceneCamera          Camera, SceneCamera
 └── EventSystem          EventSystem, InputSystemUIInputModule
 ```
 
 | コンポーネント | フィールド | 値 |
 |---|---|---|
 | Camera | Projection | Orthographic |
+| Camera | Render Type | Base。実行時に、Lighthouse がこのカメラをカメラスタックに加えます |
 | Camera | Background Type | Solid Color |
 | Camera | Culling Mask | `UI`。ほかのレイヤーを含めると、3D オブジェクトが二重に描画されます |
 | SceneCamera | Scene Camera Type | `CameraUI` |
 | SceneCamera | Bind Camera | 同じ GameObject の Camera |
-| UICameraFallback | Background Color | 黒。シーンの切り替え中、どちらかのシーンが専用のカメラを持っていると、UI はこの色の上に描画されます |
 | LHCanvasSceneObject | Ui Camera | `SceneCamera` |
 | LHCanvasSceneObject | Ui Event System | `EventSystem` |
 

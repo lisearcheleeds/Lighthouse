@@ -21,12 +21,12 @@ namespace LighthouseExtends.ScreenStack
     {
         // Cancelled by Dispose, by Shutdown, and at the end of the application (and of Play Mode in the Editor), when Unity runs the pending
         // continuations once more. The screen stacks are destroyed then, so no command goes on or cleans up after that.
-        CancellationTokenSource lifetimeCancellationTokenSource;
+        readonly CancellationTokenSource lifetimeCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(Application.exitCancellationToken);
 
         // Keep the token available after the source has been disposed.
-        CancellationToken lifetimeCancellationToken;
+        readonly CancellationToken lifetimeCancellationToken;
 
-        bool isShutDown;
+        bool isDisposed;
 
         protected Dictionary<SceneHistoryEntryId, List<IScreenStackData>> SuspendedScreenStackDataMap { get; } = new();
         protected List<ScreenStackEntity> ScreenStackEntityList { get; } = new();
@@ -42,12 +42,11 @@ namespace LighthouseExtends.ScreenStack
         // The data of the open screen stacks. The last one is on top.
         protected List<IScreenStackData> ScreenStackDataList { get; set; }
 
-        // The data that Enqueue added and that are not open yet. Open takes the first one.
-        protected List<IScreenStackData> WaitingScreenStackDataList { get; } = new();
-
         protected bool IsProcessing { get; set; }
 
-        // Set by RunBeforeNextCommand.
+        // The data that Enqueue added and that are not open yet. Open takes the first one.
+        readonly List<IScreenStackData> waitingScreenStackDataList = new();
+
         Action beforeNextCommand;
 
         // The last exception of the factory. The open screen stacks are as they were before that command.
@@ -56,7 +55,7 @@ namespace LighthouseExtends.ScreenStack
         [Inject]
         public ScreenStackManager()
         {
-            StartLifetime();
+            lifetimeCancellationToken = lifetimeCancellationTokenSource.Token;
         }
 
         [Inject]
@@ -81,12 +80,10 @@ namespace LighthouseExtends.ScreenStack
 
         void IDisposable.Dispose()
         {
+            isDisposed = true;
             SceneHistory.RemoveObserver(this);
             lifetimeCancellationTokenSource.Cancel();
             lifetimeCancellationTokenSource.Dispose();
-
-            // Another token than the one of a Shutdown that still waits for an OnLeave.
-            lifetimeCancellationToken = new CancellationToken(true);
         }
 
         void ISceneHistoryObserver.OnHistoryEntriesRemoved(IReadOnlyList<SceneHistoryEntryId> removedEntryIds)
@@ -99,16 +96,6 @@ namespace LighthouseExtends.ScreenStack
 
         void IScreenStackManager.Setup()
         {
-            if (isShutDown)
-            {
-                // This manager is in a scope that has outlived its module scene. The next one uses it now.
-                // Shutdown may still wait for an OnLeave, and does nothing more after that.
-                isShutDown = false;
-                ForceDisposeAll();
-                lifetimeCancellationTokenSource.Dispose();
-                StartLifetime();
-            }
-
             ScreenStackBackgroundInputBlocker.Setup();
         }
 
@@ -117,7 +104,7 @@ namespace LighthouseExtends.ScreenStack
             return EnqueueCommand(
                 () =>
                 {
-                    WaitingScreenStackDataList.Add(screenStackData);
+                    waitingScreenStackDataList.Add(screenStackData);
                     return UniTask.CompletedTask;
                 },
                 () => CheckNotEmpty(screenStackData));
@@ -126,8 +113,8 @@ namespace LighthouseExtends.ScreenStack
         UniTask IScreenStackManager.Open()
         {
             return EnqueueCommand(
-                () => OpenNewScreenStack(WaitingScreenStackDataList[0]),
-                () => CheckCanOpen(WaitingScreenStackDataList.FirstOrDefault()));
+                () => OpenNewScreenStack(waitingScreenStackDataList[0]),
+                () => CheckCanOpen(waitingScreenStackDataList.FirstOrDefault()));
         }
 
         UniTask IScreenStackManager.Open(IScreenStackData screenStackData)
@@ -181,15 +168,11 @@ namespace LighthouseExtends.ScreenStack
 
         async UniTask IScreenStackManager.Shutdown()
         {
-            isShutDown = true;
-            beforeNextCommand = null;
             lifetimeCancellationTokenSource.Cancel();
-
-            var shutDownToken = lifetimeCancellationToken;
             await UniTask.WhenAll(ScreenStackEntityList.Where(x => !x.HasLeft).Select(LeaveForShutdown).ToArray());
 
-            // A reboot does not wait forever for an OnLeave. When it ends late, this manager is disposed, or the next module scene uses it.
-            if (shutDownToken == lifetimeCancellationToken)
+            // A reboot does not wait forever for an OnLeave. When it ends late, the scene is gone.
+            if (!isDisposed)
             {
                 ForceDisposeAll();
             }
@@ -206,15 +189,14 @@ namespace LighthouseExtends.ScreenStack
         /// </summary>
         UniTask EnqueueCommand(Func<UniTask> action, Action check = null)
         {
-            // Comes first, because it may call Setup after a Shutdown.
-            var before = beforeNextCommand;
-            beforeNextCommand = null;
-            before?.Invoke();
-
             if (lifetimeCancellationToken.IsCancellationRequested)
             {
                 return UniTask.FromCanceled(lifetimeCancellationToken);
             }
+
+            var before = beforeNextCommand;
+            beforeNextCommand = null;
+            before?.Invoke();
 
             var tcs = new UniTaskCompletionSource();
 
@@ -291,6 +273,13 @@ namespace LighthouseExtends.ScreenStack
                             LHLogger.LogError($"[ScreenStackManager] Unhandled exception in the cleanup of a command.\n{ex}");
                         }
                     }
+
+                    if (CommandQueue.Count == 0)
+                    {
+                        // A raycast finds the background blocker, which the command has switched on or moved, only in the next frame.
+                        // Until then a pointer could reach what the screen stack covers.
+                        await UniTask.DelayFrame(1, PlayerLoopTiming.Update, lifetimeCancellationToken, true).SuppressCancellationThrow();
+                    }
                 }
             }
             finally
@@ -319,7 +308,7 @@ namespace LighthouseExtends.ScreenStack
 
         UniTask OpenNewScreenStack(IScreenStackData screenStackData)
         {
-            RemoveData(WaitingScreenStackDataList, screenStackData);
+            RemoveData(waitingScreenStackDataList, screenStackData);
             ScreenStackDataList ??= new List<IScreenStackData>();
             ScreenStackDataList.Add(screenStackData);
             return OpenScreenStackCore(true);
@@ -467,7 +456,7 @@ namespace LighthouseExtends.ScreenStack
         {
             if (ScreenStackDataList == null || !RemoveData(ScreenStackDataList, screenStackData))
             {
-                if (!RemoveData(WaitingScreenStackDataList, screenStackData))
+                if (!RemoveData(waitingScreenStackDataList, screenStackData))
                 {
                     foreach (var suspendedScreenStackDataList in SuspendedScreenStackDataMap.Values)
                     {
@@ -570,7 +559,7 @@ namespace LighthouseExtends.ScreenStack
         protected virtual async UniTask ClearCurrentAllScreenStackCore()
         {
             ScreenStackDataList?.Clear();
-            WaitingScreenStackDataList.Clear();
+            waitingScreenStackDataList.Clear();
 
             // All that are on screen go out together.
             await UniTask.WhenAll(ScreenStackEntityList.Where(IsOnScreen).Select(x => RunToEnd(x.ScreenStack.PlayOutAnimation)).ToArray());
@@ -603,19 +592,12 @@ namespace LighthouseExtends.ScreenStack
         protected virtual void ForceDisposeAll()
         {
             ScreenStackDataList?.Clear();
-            WaitingScreenStackDataList.Clear();
+            waitingScreenStackDataList.Clear();
             SuspendedScreenStackDataMap.Clear();
 
             foreach (var entity in ScreenStackEntityList)
             {
-                try
-                {
-                    entity.ScreenStack.Dispose();
-                }
-                catch (Exception ex)
-                {
-                    LHLogger.LogError($"[ScreenStackManager] {entity.ScreenStackData} could not be disposed.\n{ex}");
-                }
+                entity.ScreenStack.Dispose();
             }
 
             ScreenStackEntityList.Clear();
@@ -634,13 +616,7 @@ namespace LighthouseExtends.ScreenStack
 
             // Resume also opens what is still waiting now.
             suspendedScreenStackDataList.AddRange(ScreenStackDataList ?? Enumerable.Empty<IScreenStackData>());
-            suspendedScreenStackDataList.AddRange(WaitingScreenStackDataList);
-        }
-
-        void StartLifetime()
-        {
-            lifetimeCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(Application.exitCancellationToken);
-            lifetimeCancellationToken = lifetimeCancellationTokenSource.Token;
+            suspendedScreenStackDataList.AddRange(waitingScreenStackDataList);
         }
 
         // Records with the same values are equal, but only one of them belongs to the screen stack that is meant.
@@ -658,20 +634,9 @@ namespace LighthouseExtends.ScreenStack
 
         async UniTask<ScreenStackEntity> CreateEntity(IScreenStackData screenStackData)
         {
-            var cancelToken = lifetimeCancellationToken;
-            ScreenStackEntity screenStackEntity;
-            try
-            {
-                screenStackEntity = await ScreenStackEntityFactory.CreateAsync(screenStackData, cancelToken);
-            }
-            finally
-            {
-                // The factory may end on another thread.
-                await UniTask.SwitchToMainThread();
-            }
-
+            var screenStackEntity = await ScreenStackEntityFactory.CreateAsync(screenStackData, lifetimeCancellationToken);
             screenStackEntity.HasLeft = true;
-            if (cancelToken.IsCancellationRequested)
+            if (lifetimeCancellationToken.IsCancellationRequested)
             {
                 // The factory did not stop, and nobody waits for this screen stack any more.
                 screenStackEntity.ScreenStack.Dispose();
@@ -716,10 +681,6 @@ namespace LighthouseExtends.ScreenStack
             {
                 LHLogger.LogError($"[ScreenStackManager] OnLeave of {screenStackEntity.ScreenStackData} failed.\n{ex}");
             }
-            finally
-            {
-                await UniTask.SwitchToMainThread();
-            }
         }
 
         /// <summary>
@@ -741,17 +702,9 @@ namespace LighthouseExtends.ScreenStack
         }
 
         // Ends the command when the screen stacks are gone, also when the step itself never ends.
-        // A step may end on another thread. The command goes on on the main thread.
-        async UniTask Run(UniTask step)
+        UniTask Run(UniTask step)
         {
-            try
-            {
-                await step.AttachExternalCancellation(lifetimeCancellationToken);
-            }
-            finally
-            {
-                await UniTask.SwitchToMainThread();
-            }
+            return step.AttachExternalCancellation(lifetimeCancellationToken);
         }
 
         /// <summary>

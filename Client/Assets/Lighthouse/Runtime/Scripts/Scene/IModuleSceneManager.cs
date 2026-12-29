@@ -32,8 +32,9 @@ namespace Lighthouse.Scene
 
         /// <summary>
         /// The module scenes that are loaded now. A reboot leaves them.
+        /// The default is for a class of the product that implements this interface itself. It ends its scenes in PreReboot.
         /// </summary>
-        IReadOnlyList<ModuleSceneBase> GetLoadedScenes()
+        internal IReadOnlyList<ModuleSceneBase> GetLoadedScenes()
         {
             return Array.Empty<ModuleSceneBase>();
         }

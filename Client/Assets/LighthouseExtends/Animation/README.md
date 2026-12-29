@@ -43,7 +43,7 @@ public class HomeScene : CanvasMainSceneBase<HomeTransitionData>
 
 | Field | Description |
 |---|---|
-| `animator` | Plays the clips. When it is empty, the one on the same GameObject is used |
+| `animator` | Plays the clips. Adding the component fills in the `Animator` of the same GameObject |
 | `inAnimationClips` | Clips played at the same time on entry |
 | `inDelayMilliSec` | Delay before in-animation starts (ms, in real time) |
 | `outAnimationClips` | Clips played at the same time on leave |

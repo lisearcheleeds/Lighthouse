@@ -12,7 +12,6 @@ namespace LighthouseExtends.Animation
     /// </summary>
     public class LHTransitionAnimator : MonoBehaviour, ILHTransitionAnimator, IAnimationClipSource
     {
-        [Tooltip("The Animator on this GameObject is used when this is empty.")]
         [SerializeField] Animator animator;
         [SerializeField] AnimationClip[] inAnimationClips;
         [SerializeField] int inDelayMilliSec;
@@ -24,18 +23,25 @@ namespace LighthouseExtends.Animation
 
         CancellationTokenSource delayCancellationTokenSource;
 
+#if UNITY_EDITOR
+        void Reset()
+        {
+            animator = GetComponent<Animator>();
+        }
+#endif
+
         void Prepare()
         {
             CancelDelay();
 
             if (inAnimationClipPlayer == null && inAnimationClips != null)
             {
-                inAnimationClipPlayer = new LHAnimationClipPlayer(animator, inAnimationClips, this);
+                inAnimationClipPlayer = new LHAnimationClipPlayer(animator, inAnimationClips);
             }
 
             if (outAnimationClipPlayer == null && outAnimationClips != null)
             {
-                outAnimationClipPlayer = new LHAnimationClipPlayer(animator, outAnimationClips, this);
+                outAnimationClipPlayer = new LHAnimationClipPlayer(animator, outAnimationClips);
             }
         }
 

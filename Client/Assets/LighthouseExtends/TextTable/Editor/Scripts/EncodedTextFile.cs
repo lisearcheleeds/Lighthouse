@@ -18,12 +18,6 @@ namespace LighthouseExtends.TextTable.Editor
             new UnicodeEncoding(true, true, true)
         };
 
-        /// <summary>
-        /// A test sets this to let a write fail in the middle.
-        /// </summary>
-        public static Action<string, byte[]> writeAllBytes = File.WriteAllBytes;
-
-        readonly byte[] content;
         readonly Encoding encoding;
 
         EncodedTextFile(string path, byte[] content, Encoding encoding)
@@ -31,7 +25,6 @@ namespace LighthouseExtends.TextTable.Editor
             var markLength = encoding.GetPreamble().Length;
             Path = path;
             Text = encoding.GetString(content, markLength, content.Length - markLength);
-            this.content = content;
             this.encoding = encoding;
         }
 
@@ -54,37 +47,20 @@ namespace LighthouseExtends.TextTable.Editor
             }
         }
 
+        /// <summary>
+        /// The file is replaced as a whole. When the write fails, for example because the disk is full, it still has its old content.
+        /// </summary>
         public void Write(string text)
         {
-            var newContent = encoding.GetPreamble().Concat(encoding.GetBytes(text)).ToArray();
+            var temporaryPath = Path + "~";
             try
             {
-                writeAllBytes(Path, newContent);
+                File.WriteAllBytes(temporaryPath, encoding.GetPreamble().Concat(encoding.GetBytes(text)).ToArray());
+                File.Replace(temporaryPath, Path, null);
             }
-            catch
+            finally
             {
-                RestoreCutFile(newContent);
-                throw;
-            }
-        }
-
-        /// <summary>
-        /// A write empties the file first, so it may be cut now, for example because the disk is full.
-        /// The old content needs no more space than before.
-        /// </summary>
-        void RestoreCutFile(byte[] newContent)
-        {
-            try
-            {
-                var written = File.ReadAllBytes(Path);
-                if (written.Length < newContent.Length && newContent.Take(written.Length).SequenceEqual(written))
-                {
-                    File.WriteAllBytes(Path, content);
-                }
-            }
-            catch (Exception)
-            {
-                // The caller gets the error of the write. A file that is locked was not changed.
+                File.Delete(temporaryPath);
             }
         }
     }

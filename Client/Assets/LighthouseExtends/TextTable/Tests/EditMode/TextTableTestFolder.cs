@@ -63,11 +63,16 @@ namespace LighthouseExtends.TextTable.Tests.EditMode
         }
 
         /// <summary>
-        /// Lets every write to a file fail. A read-only file is not enough, because root can write it on Linux.
+        /// Lets every write to a file fail: there is a folder with the name of the temporary file.
         /// </summary>
-        public IDisposable RefuseWrites(string name)
+        public void RefuseWrites(string name)
         {
-            return new WriteRefusal(GetPath(name));
+            Directory.CreateDirectory(GetPath(name) + "~");
+        }
+
+        public void AllowWrites(string name)
+        {
+            Directory.Delete(GetPath(name) + "~");
         }
 
         public TextTableDocument LoadDocument()
@@ -75,29 +80,6 @@ namespace LighthouseExtends.TextTable.Tests.EditMode
             var document = new TextTableDocument();
             document.Load(path);
             return document;
-        }
-
-        sealed class WriteRefusal : IDisposable
-        {
-            readonly Action<string, byte[]> writeAllBytes = EncodedTextFile.writeAllBytes;
-
-            public WriteRefusal(string path)
-            {
-                EncodedTextFile.writeAllBytes = (target, content) =>
-                {
-                    if (System.IO.Path.GetFullPath(target) == path)
-                    {
-                        throw new IOException($"{target} cannot be written.");
-                    }
-
-                    writeAllBytes(target, content);
-                };
-            }
-
-            public void Dispose()
-            {
-                EncodedTextFile.writeAllBytes = writeAllBytes;
-            }
         }
     }
 }

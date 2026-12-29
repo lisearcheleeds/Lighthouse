@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
+using Lighthouse.Editor.ScriptGenerator;
 using LighthouseExtends.ScreenStack.Editor.ScriptableObject;
 using UnityEditor;
 using UnityEditor.Compilation;
@@ -30,8 +30,6 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
     /// </summary>
     public static class ScreenStackDialogScriptGenerator
     {
-        const string OutputDirective = "#OUTPUT ";
-
         public static bool IsCompiling => EditorApplication.isCompiling;
 
         public static bool HasCompileErrors()
@@ -126,53 +124,10 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
             };
 
             var outputAssetDir = $"{outputRoot}/{dialogName}";
-            var templateFsDir = AssetPathToFsPath(templateDirPath);
-            var txtFiles = Directory.GetFiles(templateFsDir, "*.txt", SearchOption.TopDirectoryOnly);
-            var files = new List<(string AssetPath, string Content)>();
-
-            foreach (var txtFilePath in txtFiles)
+            if (ScriptTemplateWriter.Write(templateDirPath, outputAssetDir, replacements, canOverwrite))
             {
-                var allText = File.ReadAllText(txtFilePath, Encoding.UTF8);
-                var firstNewlineIndex = allText.IndexOf('\n');
-                if (firstNewlineIndex < 0)
-                {
-                    Debug.LogWarning($"[ScreenStackDialogScriptGenerator] Template '{Path.GetFileName(txtFilePath)}' is empty or has no newline. Skipping.");
-                    continue;
-                }
-
-                var firstLine = allText.Substring(0, firstNewlineIndex).TrimEnd('\r');
-                if (!firstLine.StartsWith(OutputDirective))
-                {
-                    Debug.LogWarning($"[ScreenStackDialogScriptGenerator] Template '{Path.GetFileName(txtFilePath)}' is missing '{OutputDirective}' directive on the first line. Skipping.");
-                    continue;
-                }
-
-                var outputFileNamePattern = firstLine.Substring(OutputDirective.Length).Trim();
-                var outputFileName = replacements.Aggregate(outputFileNamePattern, (current, pair) => current.Replace(pair.Key, pair.Value));
-                var templateContent = allText.Substring(firstNewlineIndex + 1);
-                if (templateContent.Length == 0)
-                {
-                    continue;
-                }
-
-                var content = replacements.Aggregate(templateContent, (current, pair) => current.Replace(pair.Key, pair.Value));
-                files.Add(($"{outputAssetDir}/{outputFileName}", RemoveNeedlessUsings(content)));
+                Debug.Log($"[ScreenStackDialogScriptGenerator] Generated dialog scripts for '{dialogName}' at {outputAssetDir}");
             }
-
-            var changedFiles = files.Where(file => HasOtherContent(file.AssetPath, file.Content)).Select(file => file.AssetPath).ToArray();
-            if (0 < changedFiles.Length && !canOverwrite(changedFiles))
-            {
-                return;
-            }
-
-            Directory.CreateDirectory(AssetPathToFsPath(outputAssetDir));
-            foreach (var (assetPath, content) in files)
-            {
-                WriteFile(content, assetPath);
-            }
-
-            Debug.Log(
-                $"[ScreenStackDialogScriptGenerator] Generated dialog scripts for '{dialogName}' at {outputAssetDir}");
         }
 
         public static string GetTemplateValidationError(ScreenStackGenerateSettings settings)
@@ -199,7 +154,7 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 return $"Template directory is not configured in \"{template.TemplateName}\".";
             }
 
-            var fsDirPath = AssetPathToFsPath(dirPath);
+            var fsDirPath = ScriptTemplateWriter.AssetPathToFsPath(dirPath);
             if (!Directory.Exists(fsDirPath))
             {
                 return $"Template directory does not exist: {dirPath}";
@@ -213,49 +168,6 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
 
             return null;
         }
-
-        // A base class without a namespace, or in a namespace that the template uses anyway, leaves a line that the compiler rejects or warns about.
-        static string RemoveNeedlessUsings(string content)
-        {
-            var usings = new HashSet<string> { "using ;" };
-            return string.Join("\n", content.Split('\n').Where(line => !line.StartsWith("using ") || usings.Add(line.TrimEnd())));
-        }
-
-        static bool HasOtherContent(string assetPath, string content)
-        {
-            var fsPath = AssetPathToFsPath(assetPath);
-            return File.Exists(fsPath) && File.ReadAllText(fsPath, Encoding.UTF8) != content;
-        }
-
-        static void WriteFile(string content, string assetPath)
-        {
-            var fsPath = AssetPathToFsPath(assetPath);
-            if (HasOtherContent(assetPath, content))
-            {
-                Debug.LogWarning($"[ScreenStackDialogScriptGenerator] Overwriting: {Path.GetFileName(fsPath)}");
-            }
-            else if (File.Exists(fsPath))
-            {
-                return;
-            }
-
-            WriteAndImport(content, fsPath, assetPath);
-
-            // While a new *LifetimeScope.cs is imported, VContainer replaces its content with an empty class
-            // (see VContainerSettings.DisableScriptModifier). Put the generated code back.
-            if (File.ReadAllText(fsPath, Encoding.UTF8) != content)
-            {
-                WriteAndImport(content, fsPath, assetPath);
-            }
-        }
-
-        static void WriteAndImport(string content, string fsPath, string assetPath)
-        {
-            File.WriteAllText(fsPath, content, new UTF8Encoding(false));
-            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
-        }
-
-        static string AssetPathToFsPath(string assetPath) => ScreenStackEditorPaths.AssetPathToFsPath(assetPath);
 
         static string ToCamelCase(string s)
         {

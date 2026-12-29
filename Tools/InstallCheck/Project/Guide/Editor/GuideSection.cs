@@ -19,7 +19,7 @@ namespace InstallCheck
 
         static readonly string[] OptionalPackages =
         {
-            "Addressable", "Animation", "Font", "InputLayer", "Language", "ScreenStack", "TextMeshPro", "TextTable"
+            "Addressable", "Font", "Language", "ScreenStack", "TextMeshPro", "TextTable"
         };
 
         readonly string id;
@@ -95,7 +95,7 @@ namespace InstallCheck
             }
         }
 
-        // The line above a block can say who needs it: "With InputLayer, ..." or "Without the Addressable package, ...".
+        // The line above a block can say who needs it: "Without the Addressable package, ...".
         static bool IsForInstalledPackages(string caption)
         {
             var match = Regex.Match(caption, $"^(With|Without the) ({string.Join("|", OptionalPackages)})\\b");
@@ -113,15 +113,8 @@ namespace InstallCheck
 
             var result = new List<string>();
             var blockIndent = -1;
-            var isInRegion = false;
             foreach (var line in code)
             {
-                if (isInRegion || Regex.IsMatch(line, $@"^\s*#region ({unused})$"))
-                {
-                    isInRegion = line.Trim() != "#endregion";
-                    continue;
-                }
-
                 // A marked block ends at the next empty line, or where the code around it goes on.
                 var indent = line.Length - line.TrimStart().Length;
                 if (blockIndent >= 0 && line != "" && indent >= blockIndent)

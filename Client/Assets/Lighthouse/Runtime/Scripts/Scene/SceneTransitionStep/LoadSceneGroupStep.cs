@@ -15,7 +15,7 @@ namespace Lighthouse.Scene.SceneTransitionStep
             await context.MainSceneManager.Load(context);
             context.MainSceneManager.ResetInAnimation(context);
 
-            // The transition may have ended in another step in the meantime.
+            // Cancelled when another step has failed or the app ends. The module scenes may be gone then.
             cancelToken.ThrowIfCancellationRequested();
             await context.ModuleSceneManager.Load(context);
             context.ModuleSceneManager.ResetAnimation(context);

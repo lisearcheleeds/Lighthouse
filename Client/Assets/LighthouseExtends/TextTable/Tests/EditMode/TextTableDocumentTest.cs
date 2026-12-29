@@ -307,10 +307,9 @@ namespace LighthouseExtends.TextTable.Tests.EditMode
             document.RemoveKey("SceneHome", "A");
             document.SetText(Global, "en", "A", "a");
 
-            using (folder.RefuseWrites("Global.en.tsv"))
-            {
-                Assert.IsFalse(document.TrySave(out _));
-            }
+            folder.RefuseWrites("Global.en.tsv");
+            Assert.IsFalse(document.TrySave(out _));
+            folder.AllowWrites("Global.en.tsv");
 
             Assert.AreEqual(Header + "A\ta\n", folder.Read("SceneHome.en.tsv"));
             Assert.IsTrue(document.TrySave(out _));
@@ -326,10 +325,9 @@ namespace LighthouseExtends.TextTable.Tests.EditMode
             document.SetText(Global, "en", "A", "new");
             document.RemoveKey("SceneHome", "B");
 
-            using (folder.RefuseWrites("SceneHome.en.tsv"))
-            {
-                Assert.IsFalse(document.TrySave(out _));
-            }
+            folder.RefuseWrites("SceneHome.en.tsv");
+            Assert.IsFalse(document.TrySave(out _));
+            folder.AllowWrites("SceneHome.en.tsv");
 
             Assert.AreEqual(Header + "A\tnew\n", folder.Read("Global.en.tsv"));
             document.SetText(Global, "en", "A", "a");

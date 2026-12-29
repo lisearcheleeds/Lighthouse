@@ -103,10 +103,9 @@ namespace LighthouseExtends.TextTable.Tests.EditMode
             tables.Write("Home.en.tsv", Header);
             LogAssert.Expect(LogType.Error, new Regex("No script was changed"));
 
-            using (tables.RefuseWrites("Home.en.tsv"))
-            {
-                Generate(null);
-            }
+            tables.RefuseWrites("Home.en.tsv");
+            Generate(null);
+            tables.AllowWrites("Home.en.tsv");
 
             Assert.AreEqual(Script, scripts.Read("Home.cs"));
         }
@@ -179,10 +178,9 @@ namespace LighthouseExtends.TextTable.Tests.EditMode
             scripts.Write("Shop.cs", "b = TextData.CreateTextData(\"Shop\", \"Title\", \"Shop\");");
             LogAssert.Expect(LogType.Error, new Regex("Home.cs was not changed"));
 
-            using (scripts.RefuseWrites("Home.cs"))
-            {
-                Generate("Replaced: 1, Skipped (dynamic text): 0, Errors: 1");
-            }
+            scripts.RefuseWrites("Home.cs");
+            Generate("Replaced: 1, Skipped (dynamic text): 0, Errors: 1");
+            scripts.AllowWrites("Home.cs");
 
             Assert.AreEqual(Script, scripts.Read("Home.cs"));
             Assert.AreEqual("b = new TextData(\"ShopTitle\");", scripts.Read("Shop.cs"));

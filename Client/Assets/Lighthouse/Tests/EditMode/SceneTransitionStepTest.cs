@@ -64,18 +64,53 @@ namespace Lighthouse.Tests.EditMode
             }
 
             public void SetEnqueueParentLifetimeScope(Func<IDisposable> e) { }
-            public UniTask Load(ISceneTransitionContext c) => call();
-            public UniTask Unload(ISceneTransitionContext c) => call();
-            public UniTask Enter(ISceneTransitionContext c, CancellationToken ct) => call();
-            public UniTask Leave(ISceneTransitionContext c, CancellationToken ct) => call();
+            public UniTask Load(ISceneTransitionContext c)
+            {
+                return call();
+            }
+
+            public UniTask Unload(ISceneTransitionContext c)
+            {
+                return call();
+            }
+
+            public UniTask Enter(ISceneTransitionContext c, CancellationToken ct)
+            {
+                return call();
+            }
+
+            public UniTask Leave(ISceneTransitionContext c, CancellationToken ct)
+            {
+                return call();
+            }
+
             public void ResetInAnimation(ISceneTransitionContext c) { }
-            public UniTask PlayInAnimation(ISceneTransitionContext c) => UniTask.CompletedTask;
-            public UniTask PlayOutAnimation(ISceneTransitionContext c) => UniTask.CompletedTask;
-            public UniTask SaveSceneState(ISceneTransitionContext c, CancellationToken ct) => UniTask.CompletedTask;
-            public ISceneCamera[] GetSceneCameraList(SceneTransitionDiff d) => Array.Empty<ISceneCamera>();
+            public UniTask PlayInAnimation(ISceneTransitionContext c)
+            {
+                return UniTask.CompletedTask;
+            }
+
+            public UniTask PlayOutAnimation(ISceneTransitionContext c)
+            {
+                return UniTask.CompletedTask;
+            }
+
+            public UniTask SaveSceneState(ISceneTransitionContext c, CancellationToken ct)
+            {
+                return UniTask.CompletedTask;
+            }
+
+            public ISceneCamera[] GetSceneCameraList(SceneTransitionDiff d)
+            {
+                return Array.Empty<ISceneCamera>();
+            }
+
             public void InitializeCanvas(ISceneTransitionContext c) { }
             public void OnSceneTransitionFinished(ISceneTransitionContext c) { }
-            public UniTask PreReboot() => UniTask.CompletedTask;
+            public UniTask PreReboot()
+            {
+                return UniTask.CompletedTask;
+            }
         }
 
         class ModuleSceneManager : IModuleSceneManager
@@ -88,17 +123,48 @@ namespace Lighthouse.Tests.EditMode
             }
 
             public void SetEnqueueParentLifetimeScope(Func<IDisposable> e) { }
-            public UniTask Load(ISceneTransitionContext c) => call();
-            public UniTask Unload(ISceneTransitionContext c) => call();
-            public UniTask Enter(ISceneTransitionContext c, CancellationToken ct) => call();
-            public UniTask Leave(ISceneTransitionContext c, CancellationToken ct) => call();
+            public UniTask Load(ISceneTransitionContext c)
+            {
+                return call();
+            }
+
+            public UniTask Unload(ISceneTransitionContext c)
+            {
+                return call();
+            }
+
+            public UniTask Enter(ISceneTransitionContext c, CancellationToken ct)
+            {
+                return call();
+            }
+
+            public UniTask Leave(ISceneTransitionContext c, CancellationToken ct)
+            {
+                return call();
+            }
+
             public void ResetAnimation(ISceneTransitionContext c) { }
-            public UniTask PlayInAnimation(ISceneTransitionContext c) => UniTask.CompletedTask;
-            public UniTask PlayOutAnimation(ISceneTransitionContext c) => UniTask.CompletedTask;
-            public ISceneCamera[] GetSceneCameraList(ModuleSceneId[] ids) => Array.Empty<ISceneCamera>();
+            public UniTask PlayInAnimation(ISceneTransitionContext c)
+            {
+                return UniTask.CompletedTask;
+            }
+
+            public UniTask PlayOutAnimation(ISceneTransitionContext c)
+            {
+                return UniTask.CompletedTask;
+            }
+
+            public ISceneCamera[] GetSceneCameraList(ModuleSceneId[] ids)
+            {
+                return Array.Empty<ISceneCamera>();
+            }
+
             public void InitializeCanvas(ISceneTransitionContext c) { }
             public void OnSceneTransitionFinished(ISceneTransitionContext c) { }
-            public UniTask PreReboot() => UniTask.CompletedTask;
+            public UniTask PreReboot()
+            {
+                return UniTask.CompletedTask;
+            }
         }
     }
 }

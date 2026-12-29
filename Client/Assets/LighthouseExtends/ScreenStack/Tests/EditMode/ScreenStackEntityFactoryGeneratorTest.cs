@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using LighthouseExtends.ScreenStack.Editor.ScriptGenerator;
 using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
 
 namespace LighthouseExtends.ScreenStack.Tests.EditMode
 {
@@ -35,8 +37,8 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
         [Test]
         public void BuildContent_DefaultTemplate_KeepsTheConstructor()
         {
-            var template = File.ReadAllText(ScreenStackEditorPaths.AssetPathToFsPath(
-                $"{ScreenStackEditorPaths.PackageBasePath}/Editor/Scripts/ScriptGenerator/ScreenStackEntityFactoryTemplate.txt"));
+            var template = AssetDatabase.LoadAssetAtPath<TextAsset>(
+                $"{ScreenStackEditorPaths.PackageBasePath}/Editor/Scripts/ScriptGenerator/ScreenStackEntityFactoryTemplate.txt").text;
 
             var content = ScreenStackEntityFactoryGenerator.BuildContent(template, "Factory", "Product", new List<(Type Data, Type ScreenStack)>());
 

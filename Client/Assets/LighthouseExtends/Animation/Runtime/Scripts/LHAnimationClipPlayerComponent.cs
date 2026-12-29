@@ -10,11 +10,17 @@ namespace LighthouseExtends.Animation
     /// </summary>
     public class LHAnimationClipPlayerComponent : MonoBehaviour, ILHAnimationClipPlayer
     {
-        [Tooltip("The Animator on this GameObject is used when this is empty.")]
         [SerializeField] Animator animator;
         [SerializeField] AnimationClip[] animationClips;
 
         LHAnimationClipPlayer animationClipPlayer;
+
+#if UNITY_EDITOR
+        void Reset()
+        {
+            animator = GetComponent<Animator>();
+        }
+#endif
 
         public void PlayAnimation(bool isRestart, bool isEndEvaluate, Action onComplete)
         {
@@ -50,7 +56,7 @@ namespace LighthouseExtends.Animation
         {
             if (animationClipPlayer == null)
             {
-                animationClipPlayer = new LHAnimationClipPlayer(animator, animationClips, this);
+                animationClipPlayer = new LHAnimationClipPlayer(animator, animationClips);
             }
         }
 

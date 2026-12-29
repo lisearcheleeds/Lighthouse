@@ -5,10 +5,10 @@ using System.Text.RegularExpressions;
 using LighthouseExtends.ScreenStack.Editor.ScriptableObject;
 using LighthouseExtends.ScreenStack.Editor.ScriptGenerator;
 using NUnit.Framework;
+using Object = UnityEngine.Object;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
-using Object = UnityEngine.Object;
 
 namespace LighthouseExtends.ScreenStack.Tests.EditMode
 {

@@ -115,6 +115,7 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
             await screenStackModule.Close();
             await AssertDialogs("");
             AssertAllDialogsAreClosed();
+            await UniTask.DelayFrame(2);
             Assert.AreEqual(0, inputBlocker.Count);
         });
 
@@ -253,7 +254,7 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
 
         static SceneGroup[] CreateGroups(bool isOneGroup)
         {
-            var map = MainSceneIds.ToDictionary(id => id, id => id == Login ? null : new[] { ScreenStack });
+            var map = MainSceneIds.ToDictionary(id => id, id => id == Login ? Array.Empty<ModuleSceneId>() : new[] { ScreenStack });
             return isOneGroup
                 ? new[] { new SceneGroup(map) }
                 : map.Select(pair => new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]> { [pair.Key] = pair.Value })).ToArray();

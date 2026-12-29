@@ -9,7 +9,7 @@
 - [Step 5: Launcher シーンと起動処理](./step5.md)
 - [Step 6: シーンファイルの作成と Build Settings への登録](./step6.md)
 - [Step 7: シーンスクリプトの生成](./step7.md)
-- [Step 8: シーンの LifetimeScope と基底クラスの実装](./step8.md)
+- [Step 8: シーンの接続とアプリの起動](./step8.md)
 - [Step 9: ダイアログ（ScreenStack）](./step9.md)
 
 ---
@@ -24,18 +24,14 @@ Lighthouse のシーンシステムは VContainer の DI スコープと連携�
 ```
 Assets/YourProduct/Runtime/
 ├── Scripts/
-│   ├── Core/
-│   │   ├── RootLifetimeScope.cs
-│   │   ├── RootLifetimeScopeSettings.cs
-│   │   ├── RootEntryPoint.cs
-│   │   ├── ProductLifetimeScope.cs
-│   │   ├── ProductLifetimeScopeSettings.cs
-│   │   └── ProductEntryPoint.cs
-│   └── Input/
-│       └── InputActions.cs                    （自動生成、InputLayer）
+│   └── Core/
+│       ├── RootLifetimeScope.cs
+│       ├── RootLifetimeScopeSettings.cs
+│       ├── RootEntryPoint.cs
+│       ├── ProductLifetimeScope.cs
+│       ├── ProductLifetimeScopeSettings.cs
+│       └── ProductEntryPoint.cs
 └── StaticResources/
-    ├── InputActions/
-    │   └── InputActions.inputactions          （InputLayer）
     ├── LifetimeScope/
     │   ├── RootLifetimeScope.prefab
     │   ├── RootLifetimeScopeData.asset
@@ -58,21 +54,7 @@ Assets/YourProduct/Runtime/
 | `ProductLifetimeScopeSettings` | プロダクト固有の設定を保持する ScriptableObject。必要に応じてフィールドを追加する |
 | `ProductEntryPoint` | `IAsyncStartable`。シーンマネージャーへの親スコープ設定・言語の初期化・アプリの起動を行う |
 
-### 4-2. Input Actions の作成
-
-> InputLayer を使用しない場合はこの節をスキップしてください。
-
-1. `StaticResources/InputActions` で **Assets > Create > Input Actions** を選択し、`InputActions` という名前のアセットを作成します。
-2. 開いて、アクションマップ `Scene` と、その中に **Button** 型のアクション `Back` を追加します。`Back` には **Escape [Keyboard]** を割り当てて（Android の戻るボタンもこれになります）、アセットを保存します。
-3. アセットを選択します。Inspector で **Generate C# Class** をオンにし、次の項目を設定して **Apply** を押します。
-
-| フィールド | 値 |
-|---|---|
-| C# Class File | `Assets/YourProduct/Runtime/Scripts/Input/InputActions.cs` |
-| C# Class Name | `InputActions` |
-| C# Class Namespace | `YourProduct.Input` |
-
-### 4-3. スクリプトの作成
+### 4-2. スクリプトの作成
 
 > **注意:** 名前が `LifetimeScope.cs` で終わる新しいファイルは、Unity が最初に読み込む時に、VContainer が空のクラスに書き換えます。  
 > 先に Unity でファイルを作成し、そのあとでコードを貼り付けてください。Unity の外で作成した場合は、読み込まれたあとに中身を確認してください。
@@ -152,12 +134,10 @@ namespace YourProduct.Core
 
 ```csharp
 // Assets/YourProduct/Runtime/Scripts/Core/ProductLifetimeScope.cs
-using Lighthouse.Input; // InputLayer
 using Lighthouse.Scene;
 using Lighthouse.Scene.SceneCamera;
 using LighthouseExtends.Addressable; // Addressable
 using LighthouseExtends.Font; // Font
-using LighthouseExtends.InputLayer; // InputLayer
 using LighthouseExtends.Language; // Language
 using LighthouseExtends.ScreenStack; // ScreenStack
 using LighthouseExtends.TextTable; // TextTable
@@ -168,7 +148,6 @@ using UnityEngine;
 using VContainer;
 using VContainer.Unity;
 using YourProduct.Infrastructure; // TextTable
-using YourProduct.Input; // InputLayer
 
 namespace YourProduct.Core
 {
@@ -210,17 +189,6 @@ namespace YourProduct.Core
 
             // Addressable
             builder.Register<AssetManager>(Lifetime.Singleton).AsImplementedInterfaces();
-
-            // InputLayer
-            var inputActions = new InputActions();
-            builder.RegisterInstance(inputActions);
-            builder.RegisterDisposeCallback(_ => inputActions.Dispose());
-            builder.Register<IInputLayerController>(container =>
-            {
-                // シーン遷移中など、入力を止めている間は、レイヤーにも届きません。
-                var inputBlocker = container.Resolve<IInputBlocker>();
-                return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
-            }, Lifetime.Singleton);
 
             // Language
             builder.RegisterInstance(supportedLanguageSettings);
@@ -329,7 +297,7 @@ namespace YourProduct.Core
 }
 ```
 
-### 4-4. InputBlocker Prefab の作成
+### 4-3. InputBlocker Prefab の作成
 
 Lighthouse は、シーン遷移中の入力をこの Prefab で止めます。`StaticResources/LighthouseImplement` に `InputBlocker.prefab` を作成します。
 
@@ -350,7 +318,7 @@ InputBlocker             LHInputBlocker
 
 シーンの Canvas の **Order in Layer** は、`1000` より小さくしてください。システムダイアログは 2 つの値の間に置きます（[Step 9](./step9.md)）。
 
-### 4-5. 残りのアセットの作成
+### 4-4. 残りのアセットの作成
 
 `StaticResources/LifetimeScope` に次のアセットを作成します。
 

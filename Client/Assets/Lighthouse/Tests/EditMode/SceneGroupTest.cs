@@ -63,19 +63,5 @@ namespace Lighthouse.Tests.EditMode
 
             Assert.AreEqual(0, group.SceneModuleIds.Length);
         }
-
-        [Test]
-        public void NullModules_AreTreatedAsEmpty()
-        {
-            var group = new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
-            {
-                { MainA, null },
-                { MainB, new[] { ModuleX } }
-            });
-
-            Assert.IsEmpty(group.SceneModuleMap[MainA]);
-            Assert.AreEqual(new[] { ModuleX }, group.SceneModuleIds);
-            Assert.IsEmpty(new SceneTransitionDiff(null, null, group, MainA).ActivateSceneModuleIds);
-        }
     }
 }

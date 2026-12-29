@@ -9,7 +9,7 @@
 - [Step 5: Launcher 씬 및 시작 처리](./step5.md)
 - [Step 6: 씬 파일 생성 및 Build Settings 등록](./step6.md)
 - [Step 7: 씬 스크립트 생성](./step7.md)
-- [Step 8: 씬 LifetimeScope 및 기반 클래스 구현](./step8.md)
+- [Step 8: 씬 연결 및 앱 실행](./step8.md)
 - [Step 9: 다이얼로그 (ScreenStack)](./step9.md)
 
 ---

@@ -115,28 +115,20 @@ namespace LighthouseExtends.TextTable.Tests.EditMode
         }
 
         [Test]
-        public void Write_BringsTheOldContentBack_WhenTheDiskIsFull([Values(0, 5)] int writtenBytes)
+        public void Write_ThatFails_LeavesTheOldContent()
         {
             folder.Write("Global.en.tsv", "key\ttext\nA\ta\n");
             var file = TextTableTsvFile.Read(folder.GetPath("Global.en.tsv"));
             file.SetText("B", "b");
 
-            EncodedTextFile.writeAllBytes = (path, bytes) =>
-            {
-                File.WriteAllBytes(path, bytes.Take(writtenBytes).ToArray());
-                throw new IOException("Disk full");
-            };
-
-            try
-            {
-                Assert.Throws<IOException>(file.Write);
-            }
-            finally
-            {
-                EncodedTextFile.writeAllBytes = File.WriteAllBytes;
-            }
-
+            folder.RefuseWrites("Global.en.tsv");
+            Assert.Catch(file.Write);
             Assert.AreEqual("key\ttext\nA\ta\n", folder.Read("Global.en.tsv"));
+
+            folder.AllowWrites("Global.en.tsv");
+            file.Write();
+            Assert.AreEqual("key\ttext\nA\ta\nB\tb\n", folder.Read("Global.en.tsv"));
+            CollectionAssert.AreEqual(new[] { "Global.en.tsv" }, folder.FileNames);
         }
 
         [Test]

@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using UnityEngine;
 using TextChanges = System.Collections.Generic.Dictionary<(string scope, string language, string key), (string text, string original)>;
+using UnityEngine;
 
 namespace LighthouseExtends.TextTable.Editor
 {

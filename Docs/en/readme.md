@@ -47,29 +47,13 @@ The scene system is the core of the framework. It manages scenes in a stack and 
 
 ### Registration
 
-Register all of these in the scope that is the parent of your scenes. When one is missing, VContainer reports it as an exception at startup.
+The scene system needs these in the scope that is the parent of your scenes. When one is missing, VContainer reports it as an exception at startup.
 
-```csharp
-// From Lighthouse
-builder.Register<SceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<SceneTransitionController>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<DefaultSceneTransitionContextFactory>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<DefaultSceneTransitionSequenceProvider>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<MainSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<ModuleSceneManager>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<SceneCameraManager>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
+- From Lighthouse: `SceneManager`, `SceneTransitionController`, `DefaultSceneTransitionContextFactory`, `DefaultSceneTransitionSequenceProvider`, `MainSceneManager`, `ModuleSceneManager`, `SceneCameraManager` and `ApplicationLauncher`
+- From your product: an `ISceneGroupProvider` and an `IApplicationLaunchProcess`
+- An `ICanvasSceneObject` (the UI camera) and an `IInputBlocker`. The UIComponent package has `LHCanvasSceneObject` and `LHInputBlocker` for them
 
-// From your product: ISceneGroupProvider and IApplicationLaunchProcess
-builder.Register<SceneGroupProvider>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();
-
-// ICanvasSceneObject (the UI camera) and IInputBlocker. These two are LHCanvasSceneObject and LHInputBlocker of the UIComponent package
-builder.RegisterComponentInNewPrefab(canvasSceneObjectPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();
-builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();
-```
-
-The [setup guide](./setup.md) creates these classes and Prefabs.
+[Step 4 of the setup guide](./setup/step4.md#4-2-create-the-scripts) has the complete code.
 
 ---
 
@@ -158,7 +142,7 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 
 Base class for main scenes with a UI Canvas. Automatically controls `CanvasGroup` alpha (0 on load, 1 on enter, 0 on leave). Requires `CanvasGroup` and `SceneCanvasInitializer` components.
 
-`SceneCanvasInitializer` assigns the UI camera to the Canvases in its list. **Plane Distance** is the distance of all of them from this camera. With `0`, each Canvas keeps its own value.
+`SceneCanvasInitializer` assigns the UI camera to the Canvases in its list.
 
 #### ModuleSceneBase
 
@@ -173,30 +157,14 @@ So what a module switches on in `OnEnter` and off in `OnLeave` is off after a `C
 
 ```csharp
 // A header that stays on screen is not animated
-public override void ResetInAnimation(ISceneTransitionContext context)
-{
-    if (IsNew(context))
-    {
-        animator.ResetInAnimation();
-    }
-}
-
 protected override UniTask InAnimation(ISceneTransitionContext context)
 {
-    return IsNew(context) ? animator.InAnimation() : UniTask.CompletedTask;
-}
-
-protected override UniTask OutAnimation(ISceneTransitionContext context)
-{
-    var isLeaving = context.SceneTransitionDiff.DeactivateSceneModuleIds.Contains(ModuleSceneId);
-    return isLeaving ? animator.OutAnimation() : UniTask.CompletedTask;
-}
-
-bool IsNew(ISceneTransitionContext context)
-{
-    return context.SceneTransitionDiff.ActivateSceneModuleIds.Contains(ModuleSceneId);
+    var isNew = context.SceneTransitionDiff.ActivateSceneModuleIds.Contains(ModuleSceneId);
+    return isNew ? animator.InAnimation() : UniTask.CompletedTask;
 }
 ```
+
+Do the same in `ResetInAnimation`, and in `OutAnimation` with `DeactivateSceneModuleIds`.
 
 #### CanvasModuleSceneBase
 
@@ -219,6 +187,14 @@ Lifecycle hooks available in all scene base classes.
 | `OnUnload()` | When the scene group is unloaded | Also called before a reboot |
 | `OnSceneTransitionFinished(diff)` | At the end of the transition, after the animations | `IsTransition` is still `true`. To start another transition from here, wait until it is `false` |
 | `ResetInAnimation(context)` | After the load phase and after `OnEnter` | Sets the initial state of InAnimation. Called in every transition |
+
+All of these hooks are part of the transition. To go on from one of them, for example from a splash scene, start a method of your own with `Forget()` and wait there:
+
+```csharp
+// The next transition can start only after this one
+await UniTask.WaitWhile(() => sceneManager.IsTransition, cancellationToken: destroyCancellationToken);
+await sceneManager.TransitionScene(new TitleTransitionData());
+```
 
 From `context` (`ISceneTransitionContext`) you can access `TransitionData`, `SceneTransitionDiff`, `TransitionDirectionType`, `TransitionType`, `CurrentHistoryEntryId`, `NextHistoryEntryId`, and more.
 
@@ -244,7 +220,7 @@ protected override async UniTask OnEnter(ISceneTransitionContext context, Cancel
 }
 ```
 
-If the previous or the next scene has a camera of its own, a loading screen on the UI camera needs `UICameraFallback` in the meantime (see [SceneCameraManager](#scenecameramanager)).
+If the previous or the next scene has a camera of its own, nothing is drawn in the meantime. [SceneCameraManager](#scenecameramanager) describes how to show a loading screen then.
 
 ---
 
@@ -344,9 +320,8 @@ You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the 
 - An extension that follows the history registers an `ISceneHistoryObserver` with `ISceneHistory.AddObserver`. It is told the id of each entry that left the history, once per entry. Registering the same observer twice, or removing an unregistered one, throws
 - Reported entries: the entry left by Back, entries skipped while looking for the Back target, the target of an intercepted Back, and entries trimmed by `backMainSceneId`. They are reported together when the transition completes
 - `PreReboot()` reports every remaining entry. Entries of a transition that ended with an exception are reported then
-- An observer that throws does not make the transition fail. The exception is logged, and the other observers are still told
 
-If you implement `ISceneTransitionContextFactory` or `ISceneTransitionController` yourself, add the `currentHistoryEntryId` and `nextHistoryEntryId` parameters.
+For the `OnLeave` before a reboot there is no next scene: `nextHistoryEntryId`, `MainSceneId` of the transition data and `NextMainSceneId` of the diff are `null` then.
 
 ---
 
@@ -412,7 +387,6 @@ await applicationLauncher.Reboot();               // returning to the title, aft
 - When a scene throws while it is saved or left, the exception is logged and the reboot goes on. It waits at most 5 seconds in total for `OnLeave` and `OnUnload`. There is no limit for `SaveSceneState`, so set your own time limit when you communicate with a server there.
 - When `OnPreReboot` throws, the reboot ends there and the scene on screen stays. The `CancellationToken` passed to `Reboot()` can also stop the reboot only until `OnPreReboot` has ended. After that it is ignored.
 - `ISceneManager.PreReboot()` throws `InvalidOperationException` when called during a scene transition.
-- If you implement `ISceneManager`, `IMainSceneManager`, `IModuleSceneManager` or `ISceneTransitionController` yourself, implement `BeginReboot`, `GetLoadedScenes`, `BlockInput` and `UnblockInput` too. With the default implementations, a reboot does not call `OnLeave` and `OnUnload`, and blocks neither the input nor new transitions.
 
 See [Setup Guide Step 5](./setup/step5.md) for details.
 
@@ -424,7 +398,7 @@ Automatically rebuilds the URP camera stack on every transition.
 
 - The cameras that the main scene returns from `GetSceneCameraList()` are sorted by `SceneCameraType` and `CameraDefaultDepth`
 - The first camera is set as **Base**, the rest as **Overlay**
-- The UI camera (used by Canvas) is always added as the last Overlay
+- The UI camera (used by Canvas) comes last. In a scene without a camera of its own, it is the Base camera
 
 A scene with a 3D or 2D world needs a camera of its own. Add `SceneCamera` to the GameObject of the Camera, set **Scene Camera Type** and **Bind Camera**, and return it from the main scene. The UI is then drawn on top of it. Cameras of module scenes are not collected.
 
@@ -444,7 +418,12 @@ public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
 
 The camera of such a scene is on only while the scene is visible, and URP renders an Overlay camera only together with a Base camera. So nothing is drawn after such a scene was left until the next scene is visible, and also while such a scene loads something before it becomes visible. Not even a Canvas in **Screen Space - Overlay** is drawn: the screen keeps its last pictures. It is the same during a reboot and after a transition that has failed.
 
-For a loading screen or an error dialog in this time, add `UICameraFallback` to the GameObject of the UI camera. It renders the UI camera while no Base camera is on that has it in its stack. If your product has another Base camera with a depth of 0 or less, the UI is drawn on top of it. Otherwise the UI is drawn alone on **Background Color**, which replaces the last picture. That is also the case when URP cannot stack the two cameras because they have a different **Viewport Rect** or another type of renderer. A Base camera of your product that has to stay in front of the UI needs a higher depth than the UI camera, for example 100.
+To show a loading screen or an error dialog in this time, keep a Base camera of your own that is never unloaded:
+
+1. Add a Camera to an object that stays for the whole app, for example a Prefab of the product scope. Set **Render Type** to Base, **Culling Mask** to Nothing, **Background Type** to Solid Color, and the depth (**Priority**) to a value below all other cameras, for example `-100`.
+2. Put the loading screen on a Canvas with **Screen Space - Overlay**. The UI camera draws nothing in this time, so a Canvas in **Screen Space - Camera** stays invisible.
+
+Save the UI camera with **Render Type** Base, as in [step 1 of the setup guide](./setup/step1.md). When it is saved as Overlay, URP fills the screen with yellow in scenes without a camera of their own.
 
 On every rebuild the stack is built only from the current camera list: the new Base camera's stack is cleared right after it is set up as Base, then the Overlay cameras are added in order. A stack configured on a camera in the Inspector is discarded. The previous Base camera is cleared only while it is still alive and differs from the new Base camera (it may already be destroyed by an Exclusive transition); Overlay cameras are never cleared.
 
@@ -464,17 +443,17 @@ Entering Play Mode from an arbitrary open scene (for example a module scene) bui
 
 ### Play Mode Compile Guard (Editor only)
 
-With the domain reload on entering Play Mode disabled (Enter Play Mode Options), a script compilation that cuts into the entry reloads the domain halfway, and the first scene runs before its injection. This happens when you press Play right after switching branches, for example. `PlayModeCompileGuard` cancels entering Play Mode in that case and logs an error.
+With the domain reload on entering Play Mode disabled (Enter Play Mode Options), a script compilation that cuts into the entry reloads the domain halfway, and the first scene runs before its injection. This happens when you press Play right after switching branches, for example. Turn on **Enable Play Mode Compile Guard** in `PlayModeStartSceneSettings` to cancel entering Play Mode in that case, with an error in the log. It is off by default.
 
 - Wait for the compilation to finish, then enter Play Mode again
-- There is nothing to configure. With domain reload enabled the guard does nothing
+- With domain reload enabled the guard does nothing
 
 ---
 
 ## ScreenStack
 
 **Package:** `com.lisearcheleeds.lighthouse-extends.screenstack`  
-**Dependencies:** `com.lisearcheleeds.lighthouse` (core)
+**Dependencies:** `com.lisearcheleeds.lighthouse` (core) · `com.lisearcheleeds.lighthouse-extends.uicomponent`
 
 A module for managing dialogs and overlays in a stack. Open / Close operations are queued and executed sequentially after the previous operation completes.
 
@@ -554,6 +533,8 @@ The base MonoBehaviour class attached to each dialog Prefab.
 | `PlayOutAnimation()` | Out-animation. Initialize with `ResetOutAnimation()` |
 | `Dispose()` | Destroy the GameObject after closing |
 
+When another screen opens in front, the screen below plays its out-animation and stays active. Only this animation hides it: without one, it stays visible behind the new screen.
+
 ---
 
 ### Suspend / Resume
@@ -578,8 +559,8 @@ A save can disappear earlier than its entry. For example, a scene without the Sc
 
 A proxy class for accessing the stack API across DI scopes.
 
-- `ScreenStackModuleProxy` (scene scope) holds a reference to `ScreenStackModule` (module scope)
-- The caller injected with `IScreenStackModule` from the scene scope can use the API without worrying about scope differences
+- `ScreenStackModuleProxy` (product scope) holds a reference to `ScreenStackModule` (scope of the module scene)
+- Every scene and dialog can be injected with `IScreenStackModule`, whichever scope it is in
 - While the module scene is not loaded, calls do nothing. `Enqueue` and `Open` log a warning
 
 ---
@@ -711,7 +692,7 @@ Passing a `CancellationToken` cancels the **await** but does not cancel the unde
 ## Animation
 
 **Package:** `com.lisearcheleeds.lighthouse-extends.animation`  
-**Dependencies:** None (can be used standalone without the core package)
+**Dependencies:** UniTask (can be used standalone without the core package)
 
 Components for playing `AnimationClip` In/Out animations via `PlayableGraph`.
 
@@ -733,7 +714,7 @@ protected override UniTask OutAnimation(ISceneTransitionContext context)
 
 | Inspector Setting | Description |
 |---|---|
-| `animator` | The `Animator` that plays the clips. When it is empty, the one on the same GameObject is used |
+| `animator` | The `Animator` that plays the clips. Adding the component fills in the one on the same GameObject |
 | `inAnimationClips` | AnimationClips played on entry. All of them are played at the same time, and the animation ends with the longest one |
 | `inDelayMilliSec` | Wait time before the in-animation starts (milliseconds) |
 | `outAnimationClips` | AnimationClips played on leave, also all at the same time |
@@ -746,7 +727,7 @@ protected override UniTask OutAnimation(ISceneTransitionContext context)
 
 ### LHSceneTransitionAnimator / LHSceneTransitionAnimatorManager
 
-`LHSceneTransitionAnimatorManager` plays several `LHSceneTransitionAnimator` components of a scene together. Call it from `ResetInAnimation`, `InAnimation` and `OutAnimation` of the scene (see [Setup Guide Step 8](./setup/step8.md)). With **Is Auto Collect** on, the Editor collects the components of the active child objects. **Collect Animators** does it at once.
+`LHSceneTransitionAnimatorManager` plays several `LHSceneTransitionAnimator` components of a scene together. Call it from `ResetInAnimation`, `InAnimation` and `OutAnimation` of the scene, as above. With **Is Auto Collect** on, the Editor collects the components of the active child objects. **Collect Animators** does it at once.
 
 `LHSceneTransitionAnimator` is an `LHTransitionAnimator` with these settings. All of them are on by default.
 
@@ -763,7 +744,7 @@ With only `invokeInAnimation` off, the object stays at the first frame of its in
 ## Language
 
 **Package:** `com.lisearcheleeds.lighthouse-extends.language`  
-**Dependencies:** R3
+**Dependencies:** R3 · UniTask · VContainer
 
 A service for switching the application language.
 
@@ -934,7 +915,7 @@ If `TextTableService` is not registered, the key string is displayed as-is. If `
 ## InputLayer
 
 **Package:** `com.lisearcheleeds.lighthouse-extends.inputlayer`  
-**Dependencies:** Input System
+**Dependencies:** Input System · VContainer
 
 Provides stack-based input dispatching over an `InputActionAsset`. Events are passed from the top layer downward and stop when consumed or blocked.
 
@@ -948,7 +929,7 @@ builder.Register<IInputLayerController>(container =>
 }, Lifetime.Singleton);
 ```
 
-While `IInputBlocker` blocks the input, for example during a scene transition or while a dialog opens or closes, the layers receive no new input, not even the layer of a system dialog in front of the input blocker. They only receive the `canceled` of a press that they received before. A button that is pressed meanwhile stays ignored until it is pressed again. The value of a stick reaches the layers again with its first change after the block.
+While `IInputBlocker` blocks the input, for example during a scene transition or while a dialog opens or closes, the layers receive nothing except the `canceled` of a press that they received before. This includes the layer of a system dialog in front of the input blocker. When a press goes on after the block, the layers receive the rest of it, for example only its `canceled`.
 
 Without the second argument, the layers also receive input while it is blocked. `builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces()` does the same and takes the `InputActionAsset` from the container.
 
@@ -958,11 +939,8 @@ Without the second argument, the layers also receive input while it is blocked. 
 // Push a layer and enable the ActionMap. The layer receives every enabled action, also those of other maps
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// Push a layer and enable only these actions. The layer receives no others
-inputLayerController.PushLayer(myLayer, new[] { inputActions.Scene.Back });
-
 // With a priority (default: 0). A layer with a higher priority stays above the others, whatever is pushed later
-inputLayerController.PushLayer(myLayer, new[] { inputActions.Scene.Back }, 1);
+inputLayerController.PushLayer(myLayer, myActionMap, 1);
 
 // Pop the layer that was pushed last
 inputLayerController.PopLayer();
@@ -1007,9 +985,9 @@ public class HomeInputLayer : IInputLayer
 
 `canceled` is the exception: a layer that received the `started` or `performed` of an action always receives its `canceled` while it stays in the stack, even if an upper layer consumed the event or blocks all input. A layer that starts something on release has to expect this call while an upper layer blocks all input.
 
-The Input System sends no `canceled` after the `performed` of a **Tap**, **Slow Tap** or **Multi Tap**, and none for a **Pass Through** action. A layer that misses this `performed` receives the next `canceled` of the action, if there is one.
+The Input System sends no `canceled` after the `performed` of a **Tap**, **Slow Tap** or **Multi Tap**, and none for a **Pass Through** action.
 
-Popping a layer disables its actions, except those that another layer in the stack still uses.
+Popping a layer disables its ActionMap, unless another layer in the stack still uses it.
 
 Keep in mind:
 
@@ -1032,11 +1010,11 @@ A button component inheriting from `UnityEngine.UI.Button`. Works with `Exclusiv
 - If multiple `LHButton` instances are tapped simultaneously, only the first tap is accepted
 - Automatically resets the pressed state when the app goes to the background
 - If `ExclusiveInputService` is not registered, several buttons can be tapped at the same time, as with a standard `Button`
-- A key or a gamepad presses the selected button, whatever is in front of it. `LHButton` ignores this while an `LHInputBlocker` or an `LHRaycastTargetObject` covers the center and the corners of its visible part, as during a scene transition or behind a dialog. The hit area of a smaller button on top of it is not enough. For a button that is out of sight or has no raycast target, only what covers the whole screen counts
+- A key or a gamepad presses the selected button, whatever is in front of it. `LHButton` ignores this only while an `LHInputBlocker` covers it, as during a scene transition. A dialog does not stop it, so select an object of the dialog when it opens
 
 ### LHButtonHitChecker
 
-Presses an `LHButton` from code, like a tap on the center of its visible part or on its pivot. Nothing happens when the button is not interactable or something covers it. With this, a key can do the same as a button on the screen:
+Presses an `LHButton` from code, like a tap on its center. Nothing happens when the button is not interactable or something covers its center. With this, a key can do the same as a button on the screen:
 
 ```csharp
 void OnBack()

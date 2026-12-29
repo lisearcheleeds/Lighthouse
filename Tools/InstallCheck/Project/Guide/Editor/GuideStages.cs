@@ -15,7 +15,6 @@ using UnityEditor.Compilation;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 using VContainer.Unity;
@@ -37,10 +36,7 @@ namespace InstallCheck
 
         static readonly bool HasScreenStack = GuideSection.IsInstalled("ScreenStack");
         static readonly bool HasTextTable = GuideSection.IsInstalled("TextTable");
-        static readonly bool HasInputLayer = GuideSection.IsInstalled("InputLayer");
         static readonly bool HasAddressable = GuideSection.IsInstalled("Addressable");
-        static readonly bool HasAnimation = GuideSection.IsInstalled("Animation");
-        static readonly bool HasBaseClass = HasInputLayer || HasAddressable || HasAnimation;
 
         static GuideStage WriteFilesOf(string id)
         {
@@ -65,10 +61,9 @@ namespace InstallCheck
             HasTextTable ? new GuideStage("3-1", CreateTextTableEditorSettings) : null,
             HasTextTable ? WriteFilesOf("3-2") : null,
             HasTextTable ? WriteFilesOf("3-3") : null,
-            HasInputLayer ? new GuideStage("4-2", CreateInputActions) : null,
-            WriteFilesOf("4-3"),
-            new GuideStage("4-4", CreateInputBlocker),
-            new GuideStage("4-5", CreateLifetimeScopeAssets),
+            WriteFilesOf("4-2"),
+            new GuideStage("4-3", CreateInputBlocker),
+            new GuideStage("4-4", CreateLifetimeScopeAssets),
             new GuideStage("5-1", () => CreateEmptyScene(new GuideSection("5-1")[$"{Scenes}/Launcher.unity"])),
             new GuideStage("6-1", CreateSceneFiles, verify: CheckSceneIds),
             new GuideStage("7-1", GenerateSceneScripts),
@@ -81,11 +76,7 @@ namespace InstallCheck
             new GuideStage("8-5", OpenLauncher, GuidePlay.TitleAndHome),
             new GuideStage("8-5: start scene", SetPlayModeStartScene),
             new GuideStage("8-5: play from another scene", OpenTitle, GuidePlay.TitleAndHome, CheckEditorOnlyObject),
-            HasBaseClass ? WriteFilesOf("8-7") : null,
-            HasBaseClass ? new GuideStage("8-7: scripts", ChangeBaseClass) : null,
-            HasAnimation ? new GuideStage("8-7: scenes", AssignAnimatorManagers) : null,
-            HasAnimation ? new GuideStage("8-7: animation", AddTransitionAnimator, GuidePlay.Animation) : null,
-            new GuideStage("8-9", CreateLinkFile),
+            new GuideStage("8-6", CreateLinkFile),
             HasScreenStack ? new GuideStage("9-1", CreateScreenStackSceneFile) : null,
             HasScreenStack ? new GuideStage("9-2", GenerateDialog, verify: () => CoreCheck.Check(File.Exists($"{Generated}/ScreenStackEntityFactory.g.cs"), "The factory was not generated.")) : null,
             HasScreenStack ? WriteFilesOf("9-3") : null,
@@ -95,10 +86,8 @@ namespace InstallCheck
             HasScreenStack ? WriteFilesOf("9-6") : null,
             HasScreenStack ? new GuideStage("9-6: button", () => AddButton("9-6", "Home", "OpenDialogButton", "Open Dialog Button", "HomeOpenDialog")) : null,
             HasScreenStack ? new GuideStage("9-6: play", OpenLauncher, GuidePlay.Dialog) : null,
-            HasScreenStack && HasInputLayer ? WriteFilesOf("9-7") : null,
-            HasScreenStack && HasInputLayer ? new GuideStage("9-7: play", OpenLauncher, GuidePlay.Back) : null,
-            new GuideStage("5-4: play", OpenLauncher, GuidePlay.Reboot),
-            new GuideStage("examples", WriteExamples, verify: CompileCheck.Verify)
+            new GuideStage("5-3: play", OpenLauncher, GuidePlay.Reboot),
+            new GuideStage("5-3: example", WriteExample, verify: CompileCheck.Verify)
         }.Where(stage => stage != null).ToArray();
 
         static void CreateFoldersAndAssemblyDefinition()
@@ -129,14 +118,13 @@ namespace InstallCheck
             var guide = new GuideSection("1-4");
 
             var root = new GameObject(guide["CanvasSceneObject"]);
-            var cameraObject = AddChild(root, "SceneCamera", typeof(Camera), typeof(AudioListener), typeof(SceneCamera), typeof(UICameraFallback));
+            var cameraObject = AddChild(root, "SceneCamera", typeof(Camera), typeof(AudioListener), typeof(SceneCamera));
             var camera = cameraObject.GetComponent<Camera>();
             camera.orthographic = true;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.cullingMask = LayerMask.GetMask("UI");
             Set(cameraObject.GetComponent<SceneCamera>(), guide["Scene Camera Type"], guide["CameraUI"]);
             Set(cameraObject.GetComponent<SceneCamera>(), guide["Bind Camera"], camera);
-            Set(cameraObject.GetComponent<UICameraFallback>(), guide["Background Color"], Color.black);
 
             ExecuteMenu(guide["GameObject > UI (Canvas) > Event System"]);
             var eventSystem = Object.FindFirstObjectByType<EventSystem>();
@@ -176,33 +164,9 @@ namespace InstallCheck
             CoreCheck.Check(folder == guide["Assets/StreamingAssets/TextTables"], $"The default folder is {folder}.");
         }
 
-        static void CreateInputActions()
-        {
-            var guide = new GuideSection("4-2");
-            CheckMenu(guide["Assets > Create > Input Actions"]);
-
-            var folder = guide["StaticResources/InputActions"];
-            CoreCheck.CreateFolder($"{Runtime}/{folder}");
-            var path = $"{Runtime}/{folder}/InputActions.inputactions";
-            var asset = ScriptableObject.CreateInstance<InputActionAsset>();
-            asset.AddActionMap(guide["Scene"]).AddAction(guide["Back"], InputActionType.Button, "<Keyboard>/escape");
-            File.WriteAllText(path, asset.ToJson());
-            AssetDatabase.ImportAsset(path);
-
-            var importer = AssetImporter.GetAtPath(path);
-            var serializedObject = new SerializedObject(importer);
-            serializedObject.FindProperty("m_GenerateWrapperCode").boolValue = guide["Generate C# Class"] != null;
-            serializedObject.FindProperty("m_WrapperCodePath").stringValue = guide[$"{Scripts}/Input/InputActions.cs"];
-            serializedObject.FindProperty("m_WrapperClassName").stringValue = guide["InputActions"];
-            serializedObject.FindProperty("m_WrapperCodeNamespace").stringValue = guide["YourProduct.Input"];
-            serializedObject.ApplyModifiedPropertiesWithoutUndo();
-            importer.SaveAndReimport();
-            CoreCheck.Check(File.Exists($"{Scripts}/Input/InputActions.cs"), "The C# class was not generated.");
-        }
-
         static void CreateInputBlocker()
         {
-            var guide = new GuideSection("4-4");
+            var guide = new GuideSection("4-3");
             var root = new GameObject(guide["InputBlocker"]);
             var canvasObject = AddCanvas(root, "Canvas", 0);
             var canvas = canvasObject.GetComponent<Canvas>();
@@ -221,7 +185,7 @@ namespace InstallCheck
 
         static void CreateLifetimeScopeAssets()
         {
-            var guide = new GuideSection("4-5");
+            var guide = new GuideSection("4-4");
             const string folder = Resources + "/LifetimeScope";
             const string implementFolder = Resources + "/LighthouseImplement";
 
@@ -423,64 +387,10 @@ namespace InstallCheck
             Set(settings, guide["Start Scene"], Load<SceneAsset>($"{Scenes}/{guide["Launcher.unity"]}"));
         }
 
-        static void ChangeBaseClass()
-        {
-            var guide = new GuideSection("8-7");
-            foreach (var sceneName in new[] { "Title", "Home" })
-            {
-                var path = $"{Scripts}/View/Scene/MainScene/{sceneName}/{sceneName}Scene.cs";
-                ReplaceInFile(path, guide["CanvasMainSceneBase<"], guide["YourProductCanvasMainSceneBase<"]);
-                ReplaceInFile(path, guide["using Lighthouse.Scene.SceneBase;"], guide["using YourProduct.View.Base;"]);
-            }
-        }
-
-        static void AssignAnimatorManagers()
-        {
-            var guide = new GuideSection("8-7");
-            foreach (var sceneName in new[] { "Title", "Home" })
-            {
-                EditScene($"{Scenes}/MainScene/{sceneName}/{sceneName}.unity", () =>
-                {
-                    var root = GameObject.Find($"{sceneName}Scene");
-                    var animatorManager = GetComponent(root, guide["LHSceneTransitionAnimatorManager"]);
-                    Set(root.GetComponent($"{sceneName}Scene"), guide["Scene Transition Animator Manager"], animatorManager);
-                });
-            }
-        }
-
-        static void AddTransitionAnimator()
-        {
-            var guide = new GuideSection("8-7");
-            var inClip = CreateClip(guide, "LogoIn", 0, GuidePlay.AnimatedLogoHeight);
-            var outClip = CreateClip(guide, "LogoOut", GuidePlay.AnimatedLogoHeight, 0);
-            EditScene($"{Scenes}/MainScene/Title/Title.unity", () =>
-            {
-                var logo = AddChild(GameObject.Find("Canvas"), "Logo", typeof(Image), typeof(Animator));
-                var transitionAnimator = AddComponent(logo, guide["LHSceneTransitionAnimator"]);
-                Set(transitionAnimator, guide["In Animation Clips"], new[] { inClip });
-                Set(transitionAnimator, guide["Out Animation Clips"], new[] { outClip });
-            });
-
-            OpenLauncher();
-        }
-
-        static AnimationClip CreateClip(GuideSection guide, string name, float from, float to)
-        {
-            // In batch mode, Unity does not ask for the name.
-            ExecuteMenu(guide["Assets > Create > Animation > Animation Clip"]);
-            var path = $"{Resources}/{name}.anim";
-            var error = AssetDatabase.MoveAsset("Assets/New Animation.anim", path);
-            CoreCheck.Check(error == "", $"The clip was not created: {error}");
-
-            var clip = Load<AnimationClip>(path);
-            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("", typeof(RectTransform), "m_AnchoredPosition.y"), AnimationCurve.Linear(0, from, 0.3f, to));
-            return clip;
-        }
-
         // The check builds no player, and Unity ignores a wrong name. So at least the names must be right.
         static void CreateLinkFile()
         {
-            var guide = new GuideSection("8-9");
+            var guide = new GuideSection("8-6");
             var content = guide.GetSnippet("<linker>");
             WriteFile(guide["Assets/link.xml"], content);
 
@@ -568,31 +478,19 @@ namespace InstallCheck
 #endif
         }
 
-        // The examples of the guide that are only parts of files.
-        static void WriteExamples()
+        // This example is only a part of a file.
+        static void WriteExample()
         {
-            var retry = new GuideSection("5-3").GetSnippet("async UniTask LaunchWithRetry(CancellationToken cancellation)");
-            var reboot = new GuideSection("5-4").GetSnippet("try");
-            var automatic = new GuideSection("8-6").GetSnippet("async UniTaskVoid GoToTitle(CancellationToken cancellationToken)");
-            var save = new GuideSection("8-8").GetSnippet("public override async UniTask SaveSceneState(CancellationToken cancelToken)");
-            var redirect = new GuideSection("8-8").GetSnippet("// Example: detect expiry inside TransitionData and redirect to a different screen");
-            WriteFile($"{Scripts}/Examples.cs", $@"
+            var reboot = new GuideSection("5-3").GetSnippet("try");
+            WriteFile($"{Scripts}/Example.cs", $@"
 using System;
-using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lighthouse.Scene;
-using UnityEngine;
 using YourProduct.View.Scene.MainScene.Home;
-using YourProduct.View.Scene.MainScene.Title;
 
 namespace YourProduct.Examples
 {{
-    interface ILaunchErrorView {{ UniTask WaitForRetryClick(CancellationToken cancellation); }}
-    class RetryExample {{ IApplicationLauncher applicationLauncher = null; ILaunchErrorView launchErrorView = null; {retry} }}
     class RebootExample {{ IApplicationLauncher applicationLauncher = null; ISceneManager sceneManager = null; async UniTask Run() {{ {reboot} }} }}
-    class AutomaticExample {{ ISceneManager sceneManager = null; {automatic} }}
-    abstract class SaveExample : HomeScene {{ protected abstract UniTask SaveProgress(CancellationToken cancelToken); {save} }}
-    abstract class RedirectExample : TransitionDataBase {{ protected abstract UniTask<bool> CheckEventExpired(CancellationToken ct); {redirect} }}
 }}
 ");
         }

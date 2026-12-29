@@ -35,12 +35,11 @@ namespace Lighthouse.Tests.PlayMode
         {
             CreateGroup((Title, new[] { Background, Logo })),
             CreateGroup((Home, new[] { Background, Header }), (Shop, new[] { Background, Cart })),
-            CreateGroup((Login, null))
+            CreateGroup((Login, Array.Empty<ModuleSceneId>()))
         };
 
         // "Scene.Call"
         protected static readonly List<string> Calls = new();
-        protected static readonly List<string> CallsOnAnotherThread = new();
         protected static readonly List<string> CallsWithFreeInput = new();
 
         // What a test does in a call.
@@ -92,7 +91,6 @@ namespace Lighthouse.Tests.PlayMode
         protected static void ClearCalls()
         {
             Calls.Clear();
-            CallsOnAnotherThread.Clear();
             CallsWithFreeInput.Clear();
         }
 
@@ -148,7 +146,6 @@ namespace Lighthouse.Tests.PlayMode
         protected static void RecordNow(string sceneName, string hook)
         {
             var call = $"{sceneName}.{hook}";
-            CheckThread(call);
             Calls.Add(call);
             if (InputBlockCount == 0 && sceneName != "Input")
             {
@@ -164,7 +161,6 @@ namespace Lighthouse.Tests.PlayMode
         protected static async UniTask Record(string sceneName, string hook)
         {
             var call = $"{sceneName}.{hook}";
-            CheckThread(call);
 
             // The calls are only in the right order when Lighthouse waits for each of them.
             await UniTask.Yield();
@@ -173,14 +169,6 @@ namespace Lighthouse.Tests.PlayMode
             if (AfterCall != null)
             {
                 await AfterCall(call);
-            }
-        }
-
-        static void CheckThread(string call)
-        {
-            if (!PlayerLoopHelper.IsMainThread)
-            {
-                CallsOnAnotherThread.Add(call);
             }
         }
 
@@ -267,7 +255,6 @@ namespace Lighthouse.Tests.PlayMode
 
             protected override void OnCompleteInAnimation(ISceneTransitionContext context)
             {
-                CheckThread(nameof(OnCompleteInAnimation));
             }
 
             protected override UniTask OutAnimation(ISceneTransitionContext context)
@@ -277,7 +264,6 @@ namespace Lighthouse.Tests.PlayMode
 
             protected override void OnCompleteOutAnimation(ISceneTransitionContext context)
             {
-                CheckThread(nameof(OnCompleteOutAnimation));
             }
         }
 
@@ -338,7 +324,6 @@ namespace Lighthouse.Tests.PlayMode
 
             protected override void OnCompleteInAnimation(ISceneTransitionContext context)
             {
-                CheckThread(nameof(OnCompleteInAnimation));
             }
 
             protected override UniTask OutAnimation(ISceneTransitionContext context)
@@ -348,7 +333,6 @@ namespace Lighthouse.Tests.PlayMode
 
             protected override void OnCompleteOutAnimation(ISceneTransitionContext context)
             {
-                CheckThread(nameof(OnCompleteOutAnimation));
             }
         }
 

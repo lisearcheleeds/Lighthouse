@@ -24,8 +24,6 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptableObject
 
         public static string DefaultDialogTemplatePath =>
             $"{ScreenStackEditorPaths.PackageBasePath}/Editor/Scripts/ScriptGenerator/DefaultTemplates/DefaultDialogTemplate/DefaultDialogTemplate.asset";
-        public static string DefaultDialogTemplateDir =>
-            $"{ScreenStackEditorPaths.PackageBasePath}/Editor/Scripts/ScriptGenerator/DefaultTemplates/DefaultDialogTemplate";
         static string DefaultEntityFactoryTemplatePath =>
             $"{ScreenStackEditorPaths.PackageBasePath}/Editor/Scripts/ScriptGenerator/ScreenStackEntityFactoryTemplate.txt";
 
@@ -122,12 +120,6 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptableObject
         public void InitializeEntityFactoryTemplateDefaults()
         {
             screenStackEntityFactoryTemplate = AssetDatabase.LoadAssetAtPath<TextAsset>(DefaultEntityFactoryTemplatePath);
-        }
-
-        public void InitializeDefaults(ScreenStackScriptTemplate[] templates)
-        {
-            InitializeEntityFactoryTemplateDefaults();
-            screenStackScriptTemplates = templates;
         }
     }
 }

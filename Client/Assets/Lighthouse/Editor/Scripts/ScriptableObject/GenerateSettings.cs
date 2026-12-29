@@ -112,12 +112,5 @@ namespace Lighthouse.Editor.ScriptableObject
             }
             sceneScriptTemplates = templates.ToArray();
         }
-
-        public void InitializeDefaults(TextAsset mainSceneId, TextAsset moduleSceneId, SceneScriptTemplate[] templates)
-        {
-            mainSceneIdTemplate = mainSceneId;
-            moduleSceneIdTemplate = moduleSceneId;
-            sceneScriptTemplates = templates;
-        }
     }
 }

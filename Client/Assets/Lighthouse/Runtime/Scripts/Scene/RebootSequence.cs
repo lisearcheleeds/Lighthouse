@@ -41,8 +41,8 @@ namespace Lighthouse.Scene
 
             await CallAll(mainScenes.Where(x => x.NeedsLeave), "OnLeave", (scene, token) => scene.Leave(context, token));
             await CallAll(moduleScenes.Where(x => x.NeedsLeave), "OnLeave", (scene, token) => scene.Leave(context, token));
-            await CallAll(mainScenes, "OnUnload", (scene, _) => scene.Unload());
-            await CallAll(moduleScenes, "OnUnload", (scene, _) => scene.Unload());
+            await CallAll(mainScenes, "OnUnload", (scene, _) => scene.OnUnload());
+            await CallAll(moduleScenes, "OnUnload", (scene, _) => scene.OnUnload());
 
             UniTask CallAll(IEnumerable<SceneBase.SceneBase> scenes, string hookName, Func<SceneBase.SceneBase, CancellationToken, UniTask> hook)
             {
@@ -58,12 +58,6 @@ namespace Lighthouse.Scene
             CancellationToken cancelToken)
         {
             cancelToken.ThrowIfCancellationRequested();
-            if (scene == null)
-            {
-                // Gone already, for example because the product has loaded another scene in Single mode.
-                return;
-            }
-
             try
             {
                 var call = hook(waitCancelToken);
@@ -81,10 +75,6 @@ namespace Lighthouse.Scene
             catch (Exception e)
             {
                 LHLogger.LogError($"[RebootSequence] {scene.GetType().Name}.{hookName} failed. The reboot goes on.\n{e}");
-            }
-            finally
-            {
-                await UniTask.SwitchToMainThread();
             }
         }
     }

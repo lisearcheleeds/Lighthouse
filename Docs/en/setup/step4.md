@@ -9,7 +9,7 @@
 - [Step 5: Launcher scene and launch process](./step5.md)
 - [Step 6: Create scene files and register them in Build Settings](./step6.md)
 - [Step 7: Generate scene scripts](./step7.md)
-- [Step 8: Scene LifetimeScope and base class implementation](./step8.md)
+- [Step 8: Connect the scenes and start the app](./step8.md)
 - [Step 9: Dialogs (ScreenStack)](./step9.md)
 
 ---
@@ -24,18 +24,14 @@ The scripts, Prefabs, and ScriptableObjects of this step create these scopes whe
 ```
 Assets/YourProduct/Runtime/
 ├── Scripts/
-│   ├── Core/
-│   │   ├── RootLifetimeScope.cs
-│   │   ├── RootLifetimeScopeSettings.cs
-│   │   ├── RootEntryPoint.cs
-│   │   ├── ProductLifetimeScope.cs
-│   │   ├── ProductLifetimeScopeSettings.cs
-│   │   └── ProductEntryPoint.cs
-│   └── Input/
-│       └── InputActions.cs                    (generated, InputLayer)
+│   └── Core/
+│       ├── RootLifetimeScope.cs
+│       ├── RootLifetimeScopeSettings.cs
+│       ├── RootEntryPoint.cs
+│       ├── ProductLifetimeScope.cs
+│       ├── ProductLifetimeScopeSettings.cs
+│       └── ProductEntryPoint.cs
 └── StaticResources/
-    ├── InputActions/
-    │   └── InputActions.inputactions          (InputLayer)
     ├── LifetimeScope/
     │   ├── RootLifetimeScope.prefab
     │   ├── RootLifetimeScopeData.asset
@@ -58,21 +54,7 @@ Assets/YourProduct/Runtime/
 | `ProductLifetimeScopeSettings` | ScriptableObject holding product-specific settings. Add fields as needed |
 | `ProductEntryPoint` | `IAsyncStartable`. Sets the parent scope on the scene managers, initializes the language, and starts the app |
 
-### 4-2. Create the Input Actions
-
-> Skip this section if you are not using InputLayer.
-
-1. Create **Assets > Create > Input Actions** with the name `InputActions` in `StaticResources/InputActions`.
-2. Open it, add an action map `Scene` with a **Button** action `Back`, bind the action to **Escape [Keyboard]** (this is also the back button of Android), and save the asset.
-3. Select the asset. In the Inspector turn on **Generate C# Class**, set the following fields, and press **Apply**.
-
-| Field | Value |
-|---|---|
-| C# Class File | `Assets/YourProduct/Runtime/Scripts/Input/InputActions.cs` |
-| C# Class Name | `InputActions` |
-| C# Class Namespace | `YourProduct.Input` |
-
-### 4-3. Create the Scripts
+### 4-2. Create the Scripts
 
 > **Note:** VContainer writes an empty class into a new file whose name ends with `LifetimeScope.cs` when Unity imports it for the first time.  
 > Create such a file in Unity first and paste the code afterwards. If you create it outside of Unity, check its content after the import.
@@ -152,12 +134,10 @@ namespace YourProduct.Core
 
 ```csharp
 // Assets/YourProduct/Runtime/Scripts/Core/ProductLifetimeScope.cs
-using Lighthouse.Input; // InputLayer
 using Lighthouse.Scene;
 using Lighthouse.Scene.SceneCamera;
 using LighthouseExtends.Addressable; // Addressable
 using LighthouseExtends.Font; // Font
-using LighthouseExtends.InputLayer; // InputLayer
 using LighthouseExtends.Language; // Language
 using LighthouseExtends.ScreenStack; // ScreenStack
 using LighthouseExtends.TextTable; // TextTable
@@ -168,7 +148,6 @@ using UnityEngine;
 using VContainer;
 using VContainer.Unity;
 using YourProduct.Infrastructure; // TextTable
-using YourProduct.Input; // InputLayer
 
 namespace YourProduct.Core
 {
@@ -210,17 +189,6 @@ namespace YourProduct.Core
 
             // Addressable
             builder.Register<AssetManager>(Lifetime.Singleton).AsImplementedInterfaces();
-
-            // InputLayer
-            var inputActions = new InputActions();
-            builder.RegisterInstance(inputActions);
-            builder.RegisterDisposeCallback(_ => inputActions.Dispose());
-            builder.Register<IInputLayerController>(container =>
-            {
-                // The layers receive no input while it is blocked, for example during a scene transition.
-                var inputBlocker = container.Resolve<IInputBlocker>();
-                return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
-            }, Lifetime.Singleton);
 
             // Language
             builder.RegisterInstance(supportedLanguageSettings);
@@ -329,7 +297,7 @@ namespace YourProduct.Core
 }
 ```
 
-### 4-4. Create the InputBlocker Prefab
+### 4-3. Create the InputBlocker Prefab
 
 Lighthouse blocks the input during scene transitions with this Prefab. Create `InputBlocker.prefab` in `StaticResources/LighthouseImplement`:
 
@@ -350,7 +318,7 @@ InputBlocker             LHInputBlocker
 
 The Canvases of your scenes need a lower **Order in Layer** than `1000`. System dialogs lie between the two values ([step 9](./step9.md)).
 
-### 4-5. Create the Remaining Assets
+### 4-4. Create the Remaining Assets
 
 Create these assets in `StaticResources/LifetimeScope`:
 

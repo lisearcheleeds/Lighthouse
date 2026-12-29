@@ -7,11 +7,11 @@ using Lighthouse.EditorTool;
 using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
 using NUnit.Framework;
+using Object = UnityEngine.Object;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using Object = UnityEngine.Object;
 
 namespace Lighthouse.Tests.EditMode
 {

@@ -9,7 +9,7 @@
 - [Step 5: Launcher シーンと起動処理](./step5.md)
 - [Step 6: シーンファイルの作成と Build Settings への登録](./step6.md)
 - [Step 7: シーンスクリプトの生成](./step7.md)
-- [Step 8: シーンの LifetimeScope と基底クラスの実装](./step8.md)
+- [Step 8: シーンの接続とアプリの起動](./step8.md)
 - [Step 9: ダイアログ（ScreenStack）](./step9.md)
 
 ---

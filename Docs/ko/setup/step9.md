@@ -9,7 +9,7 @@
 - [Step 5: Launcher 씬 및 시작 처리](./step5.md)
 - [Step 6: 씬 파일 생성 및 Build Settings 등록](./step6.md)
 - [Step 7: 씬 스크립트 생성](./step7.md)
-- [Step 8: 씬 LifetimeScope 및 기반 클래스 구현](./step8.md)
+- [Step 8: 씬 연결 및 앱 실행](./step8.md)
 - [Step 9: 다이얼로그 (ScreenStack)](./step9.md)
 
 ---
@@ -154,7 +154,7 @@ namespace YourProduct.View.Scene.ModuleScene.ScreenStack
 }
 ```
 
-> [Step 4](./step4.md#4-3-스크립트-작성)와 마찬가지로 새 `*LifetimeScope.cs`가 임포트될 때 VContainer가 그 내용을 비웁니다. 이 파일의 내용을 확인하세요.
+> [Step 4](./step4.md#4-2-스크립트-작성)와 마찬가지로 새 `*LifetimeScope.cs`가 임포트될 때 VContainer가 그 내용을 비웁니다. 이 파일의 내용을 확인하세요.
 
 ### 9-4. 모듈 씬 만들기
 
@@ -344,118 +344,12 @@ namespace YourProduct.View.Scene.MainScene.Home
 
 [Step 8](./step8.md#8-2-타이틀-씬에-버튼-추가)과 같은 방법으로 `Home.unity`에 버튼을 추가하고(Text Key: `HomeOpenDialog`) `HomeView`의 **Open Dialog Button** 에 설정합니다. 씬을 저장하고 `Launcher.unity`를 열어 재생하면 홈 씬의 버튼으로 다이얼로그가 열리고 다이얼로그의 버튼으로 닫힙니다.
 
-### 9-7. 프로덕트 공통 다이얼로그 기반 클래스 (권장)
+### 다음 단계
 
-> 이 절에서는 InputLayer와 [Step 8](./step8.md#8-7-프로덕트-공통-기반-클래스-권장)의 클래스를 사용합니다.
+앱은 이제 동작합니다. 여기서부터는 각 프로덕트가 정할 부분입니다. [LighthouseSample](https://github.com/lisearcheleeds/LighthouseSample)에 다음과 같은 예가 있습니다:
 
-이대로는 `Back` 액션이 다이얼로그 뒤의 씬에 전달됩니다. 다이얼로그마다 전용 InputLayer를 갖게 합니다:
+- 프로덕트의 모든 씬과 모든 다이얼로그를 위한 기반 클래스, 씬과 함께 해제되는 에셋
+- 씬과 다이얼로그의 애니메이션
+- 입력 레이어와 키로 이전 화면으로 돌아가는 처리(다이얼로그가 열려 있을 때 포함)
 
-```csharp
-// Assets/YourProduct/Runtime/Scripts/Input/DefaultScreenStackInputLayer.cs
-using System;
-
-namespace YourProduct.Input
-{
-    public class DefaultScreenStackInputLayer : DefaultSceneInputLayer
-    {
-        public DefaultScreenStackInputLayer(InputActions inputActions, Action onBack) : base(inputActions, onBack)
-        {
-        }
-
-        // 다이얼로그 뒤의 씬에는 입력이 전달되지 않습니다.
-        public override bool BlocksAllInput => true;
-    }
-}
-```
-
-```csharp
-// Assets/YourProduct/Runtime/Scripts/View/Base/YourProductScreenStackBase.cs
-using Cysharp.Threading.Tasks;
-using LighthouseExtends.InputLayer;
-using LighthouseExtends.ScreenStack;
-using VContainer;
-using YourProduct.Input;
-
-namespace YourProduct.View.Base
-{
-    public abstract class YourProductScreenStackBase : ScreenStackBase
-    {
-        IInputLayerController inputLayerController;
-        InputActions inputActions;
-        IInputLayer currentInputLayer;
-
-        [Inject]
-        public void Construct(IInputLayerController inputLayerController, InputActions inputActions)
-        {
-            this.inputLayerController = inputLayerController;
-            this.inputActions = inputActions;
-        }
-
-        // Back 액션으로 다이얼로그를 닫으려면 오버라이드합니다.
-        protected virtual void OnBack()
-        {
-        }
-
-        public override async UniTask OnEnter(bool isResume)
-        {
-            await base.OnEnter(isResume);
-
-            currentInputLayer = new DefaultScreenStackInputLayer(inputActions, OnBack);
-
-            // 다이얼로그는 Back만 사용합니다. 우선순위가 1이므로 어느 쪽을 나중에 푸시해도 우선순위가 0인 씬보다 위에 남습니다.
-            inputLayerController.PushLayer(currentInputLayer, new[] { inputActions.Scene.Back }, 1);
-        }
-
-        public override async UniTask OnLeave()
-        {
-            // OnEnter가 도중에 실패한 경우에는 null 그대로입니다.
-            if (currentInputLayer != null)
-            {
-                inputLayerController.PopLayer(currentInputLayer);
-                currentInputLayer = null;
-            }
-
-            await base.OnLeave();
-        }
-    }
-}
-```
-
-```csharp
-// Assets/YourProduct/Runtime/Scripts/View/Dialog/Message/MessageDialog.cs
-using LighthouseExtends.ScreenStack;
-using UnityEngine;
-using VContainer;
-using YourProduct.View.Base;
-
-namespace YourProduct.View.Dialog.Message
-{
-    public sealed class MessageDialog : YourProductScreenStackBase, IScreenStackSetup<MessageData>
-    {
-        [SerializeField] MessageView messageView;
-
-        MessagePresenter presenter;
-
-        [Inject]
-        public void Construct(IObjectResolver objectResolver)
-        {
-            presenter = new MessagePresenter();
-            objectResolver.Inject(presenter);
-        }
-
-        public void Setup(MessageData screenStackData)
-        {
-            presenter.Bind(messageView, screenStackData);
-        }
-
-        protected override void OnBack()
-        {
-            presenter.Close();
-        }
-    }
-}
-```
-
-새 다이얼로그에서는 생성 창의 **Base Class** 에서 `YourProductScreenStackBase`를 선택합니다. 생성된 스크립트에는 다이얼로그를 닫는 코드가 없으므로 `MessageDialog`와 `MessagePresenter`처럼 `OnBack`과 `Close`를 추가하세요.
-
-다이얼로그에 애니메이션을 적용하려면 같은 기반 클래스에서 `PlayInAnimation`, `PlayOutAnimation`과 리셋·종료 메서드를 오버라이드하여 `LHTransitionAnimator`에 전달합니다. 다른 다이얼로그가 앞에 열렸을 때 다이얼로그를 숨기는 것도 Out 애니메이션의 역할입니다. [ScreenStackBase 라이프사이클](../readme.md#screenstackbase-라이프사이클)을 참조하세요.
+규칙은 기능 레퍼런스에 있습니다. 예를 들어 [SceneBase 라이프사이클](../readme.md#scenebase-라이프사이클), [실행과 재시작](../readme.md#실행과-재시작), [씬 인터셉트](../readme.md#씬-인터셉트), [ScreenStackBase 라이프사이클](../readme.md#screenstackbase-라이프사이클), [InputLayer](../readme.md#inputlayer)를 참조하세요.

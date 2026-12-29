@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -40,11 +39,6 @@ namespace LighthouseExtends.TextTable.Editor
             }
 
             EditorGUILayout.EndScrollView();
-        }
-
-        public static void Show(List<(string, string, string)> missingRefs)
-        {
-            Show(missingRefs.Select(m => new MissingText { scope = m.Item1, hierarchyPath = m.Item2, textKey = m.Item3 }).ToList());
         }
 
         internal static void Show(List<MissingText> missingTexts)

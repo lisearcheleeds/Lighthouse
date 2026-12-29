@@ -157,14 +157,14 @@ Then download the latest `.unitypackage` from [Releases](https://github.com/lise
 
 - **Scene stack management** — Scenes are stacked with each transition, providing the ability to navigate back to the previous screen.
 - **Main + Module scene model** — A game screen is expressed by combining one or more main scenes with multiple module scenes. This allows you to swap only the central content while keeping shared UI such as headers and backgrounds in place.
-- **Scene caching** — Scenes are loaded and unloaded in units called `SceneGroup`. When transitioning to a scene, other main and module scenes belonging to the same `SceneGroup` are loaded and cached simultaneously. Since `SceneGroup` is defined on the product side, you can balance user experience and performance by configuring a single SceneGroup.
+- **Scene caching** — The main scenes of a `SceneGroup` are loaded together and stay loaded while one of them is on screen, so a transition inside the group loads no main scene. Module scenes follow the main scene on screen. The product defines the groups, and with them the balance between loading time and memory.
 - **Phase / Step pipeline** — Scene transitions are composed of ordered phases (e.g. `OutAnimationPhase`, `LoadSceneGroupPhase`, `EnterScenePhase`), each containing parallel steps. The sequence can be replaced by defining `ISceneTransitionSequenceProvider` on the product side.
 - **Transition types** — `Exclusive` (swap with out/in animation) and `Cross` (crossfade) are built in. `Auto` selects the appropriate type based on the scene group.
-- **Scene base classes** — `MainSceneBase<TTransitionData>` and `ModuleSceneBase` handle activation, animation hooks, and canvas injection. Canvas variants (`CanvasMainSceneBase`, `CanvasModuleSceneBase`) add CanvasGroup alpha control.
+- **Scene base classes** — `MainSceneBase<TTransitionData>` and `ModuleSceneBase` handle activation and animation hooks. Canvas variants (`CanvasMainSceneBase`, `CanvasModuleSceneBase`) add the UI camera of the Canvas and CanvasGroup alpha control.
 - **Camera stack management** — `SceneCameraManager` rebuilds the URP camera stack on each transition, assigning Base/Overlay roles and depth order automatically.
 - **Back navigation** — `SceneManager` maintains a transition history stack and resolves the correct Back target, skipping entries with `CanTransition = false` or `CanBackTransition = false`. Back with no valid target does nothing, and `backMainSceneId` trims the history so that Back returns to a given scene. Requests made during a transition throw instead of being dropped silently.
 - **Scene history** — Each history entry has a `SceneHistoryEntryId`. `ISceneHistory` lets other modules observe which entries leave the history (`ISceneHistoryObserver`), so state kept per entry can be released at the right time.
-- **Launch and reboot** — `ApplicationLauncher` owns the launch and reboot sequence (Launcher scene reload, `PreReboot`, entry transition, Launcher unload). The product fills in `IApplicationLaunchProcess` hooks.
+- **Launch and reboot** — `ApplicationLauncher` owns the launch and reboot sequence (saving and leaving the scenes, reloading the Launcher scene, the first transition). The product fills in `IApplicationLaunchProcess` hooks.
 
 ### Screen Stack (`LighthouseExtends.ScreenStack`)
 
@@ -172,7 +172,7 @@ Then download the latest `.unitypackage` from [Releases](https://github.com/lise
 - **System / Default layers** — Each screen or overlay is placed on either the system canvas layer or the default layer, controlled via `IScreenStackData.IsSystem`.
 - **Input blocking** — `ScreenStackBackgroundInputBlocker` places a full-screen raycast target behind the top screen to prevent touch-through.
 - **Scene suspension & resume** — `ScreenStackModuleSceneBase` hooks into scene transition events to suspend the stack on Forward leave and resume it on Back enter, preserving state across scene transitions. Suspended stacks are keyed by scene history entry and discarded when that entry leaves the history.
-- **Proxy pattern** — `ScreenStackModuleProxy` (scene scope) bridges to `ScreenStackModule` (module scope), so the stack API remains accessible from any DI scope.
+- **Proxy pattern** — `ScreenStackModuleProxy` (product scope) bridges to `ScreenStackModule` (scope of the module scene), so the stack API remains accessible from any DI scope.
 - **Code generation** — `ScreenStackDialogScriptGeneratorWindow` and `ScreenStackEntityFactoryGenerator` produce boilerplate dialog scripts and the `ScreenStackEntityFactory` switch table from templates. The factory uses fully qualified type names and recovers on its own after dialog types are deleted, renamed or moved.
 
 ### Extensions (`LighthouseExtends`)
@@ -193,7 +193,7 @@ Then download the latest `.unitypackage` from [Releases](https://github.com/lise
 ## Architecture
 
 ```
-LighthouseArchitecture/
+Client/Assets/
 ├── Lighthouse/                     # Core framework
 │   └── Scene/
 │       ├── SceneBase/              # MonoBehaviour base classes for scenes

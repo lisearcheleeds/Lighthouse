@@ -41,7 +41,7 @@ namespace InstallCheck
                 return;
             }
 
-            // Also from other threads: the generated input class asserts in its finalizer.
+            // Also from other threads.
             Application.logMessageReceivedThreaded += OnLog;
             EditorApplication.update += Update;
         }

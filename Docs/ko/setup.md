@@ -6,7 +6,7 @@
 ## 시작하기 전에
 
 - Unity 6000.0 이상에서 URP 프로젝트를 만듭니다. 예를 들어 **Universal 3D** 템플릿을 사용합니다.
-- [README](../../README.ko.md#설치)의 설명대로 버전 1.2.0 이상의 패키지를 설치합니다. 이 가이드에서는 모든 패키지를 사용합니다. 최소 구성은 **Lighthouse** 와 **UIComponent** 입니다. UIComponent에는 Lighthouse에 필요한 UI 카메라 오브젝트와 입력 차단기가 들어 있습니다.
+- [README](../../README.ko.md#설치)의 설명대로 버전 1.2.0 이상의 패키지를 설치합니다. 이 가이드에서는 **Animation** 과 **InputLayer** 를 제외한 모든 패키지를 사용합니다. 최소 구성은 **Lighthouse** 와 **UIComponent** 입니다. UIComponent에는 Lighthouse에 필요한 UI 카메라 오브젝트와 입력 차단기가 들어 있습니다.
 - Unity 6의 이전 버전에서는 **GameObject > UI (Canvas)** 메뉴의 이름이 **GameObject > UI** 입니다.
 - 코드에서는 `YourProduct`라는 이름을 사용합니다. 자신의 프로덕트 이름으로 바꾸세요.
 
@@ -16,7 +16,6 @@
 
 - 줄 끝에 있는 주석은 그 줄을 나타냅니다. 예: `using LighthouseExtends.Language; // Language`
 - 주석만 있는 줄은 그 아래에 있는 한 묶음의 코드를 나타냅니다.
-- `#region`은 `#endregion`까지의 모든 코드를 나타냅니다.
 
 사용하지 않는 패키지의 부분은 적지 마세요. Step 2와 Step 9는 ScreenStack을 위한 단계이고, Step 3은 TextTable을 위한 단계입니다.
 
@@ -35,5 +34,5 @@
 - [Step 5: Launcher 씬 및 시작 처리](./setup/step5.md)
 - [Step 6: 씬 파일 생성 및 Build Settings 등록](./setup/step6.md)
 - [Step 7: 씬 스크립트 생성](./setup/step7.md)
-- [Step 8: 씬 LifetimeScope 및 기반 클래스 구현](./setup/step8.md)
+- [Step 8: 씬 연결 및 앱 실행](./setup/step8.md)
 - [Step 9: 다이얼로그 (ScreenStack)](./setup/step9.md)

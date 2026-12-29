@@ -9,7 +9,7 @@
 - [Step 5: Launcher scene and launch process](./step5.md)
 - [Step 6: Create scene files and register them in Build Settings](./step6.md)
 - [Step 7: Generate scene scripts](./step7.md)
-- [Step 8: Scene LifetimeScope and base class implementation](./step8.md)
+- [Step 8: Connect the scenes and start the app](./step8.md)
 - [Step 9: Dialogs (ScreenStack)](./step9.md)
 
 ---
@@ -103,18 +103,18 @@ The app has one UI camera and one EventSystem, which all scenes share. They come
 
 ```
 CanvasSceneObject        LHCanvasSceneObject
-├── SceneCamera          Camera, SceneCamera, UICameraFallback
+├── SceneCamera          Camera, SceneCamera
 └── EventSystem          EventSystem, InputSystemUIInputModule
 ```
 
 | Component | Field | Value |
 |---|---|---|
 | Camera | Projection | Orthographic |
+| Camera | Render Type | Base. Lighthouse adds the camera to the camera stacks at runtime |
 | Camera | Background Type | Solid Color |
 | Camera | Culling Mask | `UI`. With other layers, 3D objects would be drawn a second time |
 | SceneCamera | Scene Camera Type | `CameraUI` |
 | SceneCamera | Bind Camera | The Camera of the same GameObject |
-| UICameraFallback | Background Color | Black. Between two scenes, the UI is drawn on this color if one of them has a camera of its own |
 | LHCanvasSceneObject | Ui Camera | `SceneCamera` |
 | LHCanvasSceneObject | Ui Event System | `EventSystem` |
 
