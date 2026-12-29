@@ -546,6 +546,41 @@ namespace Lighthouse.Tests.EditMode
         });
 
         [UnityTest]
+        public IEnumerator TransitionScene_TenRedirectsInARow_Work() => UniTask.ToCoroutine(async () =>
+        {
+            var manager = CreateManager(new MutualRedirectStubController(10));
+
+            await manager.TransitionScene(new TestTransitionData(IdB));
+
+            Assert.AreEqual(IdB, manager.CurrentMainSceneId);
+        });
+
+        // Two scenes that redirect to each other. Without a limit, the transition would never end, and a reboot would wait for it.
+        [UnityTest]
+        public IEnumerator TransitionScene_EndlessRedirects_Throws() => UniTask.ToCoroutine(async () =>
+        {
+            var controller = new MutualRedirectStubController(100);
+            var manager = CreateManager(controller);
+            await manager.TransitionScene(new TestTransitionData(IdA));
+
+            Exception exception = null;
+            try
+            {
+                await manager.TransitionScene(new TestTransitionData(IdB));
+            }
+            catch (InvalidOperationException e) when (e is not LHSceneTransitionRefusedException)
+            {
+                exception = e;
+            }
+
+            Assert.IsNotNull(exception, "The redirects ended without an exception.");
+            StringAssert.Contains($"from '{IdB}' to '{IdC}'", exception.Message);
+            Assert.AreEqual(12, controller.CallCount, "A, B, and ten redirects");
+            Assert.IsFalse(manager.IsTransition);
+            Assert.AreEqual(IdA, manager.CurrentMainSceneId);
+        });
+
+        [UnityTest]
         public IEnumerator TransitionScene_InterceptRedirectToCurrentMainScene_Throws() => UniTask.ToCoroutine(async () =>
         {
             var controller = new RecordingStubController();
@@ -1210,6 +1245,38 @@ namespace Lighthouse.Tests.EditMode
             public void OnHistoryEntriesRemoved(IReadOnlyList<SceneHistoryEntryId> removedEntryIds)
             {
                 Notifications.Add(removedEntryIds.ToArray());
+            }
+        }
+
+        // B redirects to C, and C to B.
+        class MutualRedirectStubController : ISceneTransitionController
+        {
+            int redirectCount;
+
+            public int CallCount { get; private set; }
+
+            public MutualRedirectStubController(int redirectCount)
+            {
+                this.redirectCount = redirectCount;
+            }
+
+            public UniTask StartTransitionSequence(
+                TransitionDataBase transitionData,
+                SceneTransitionDiff sceneTransitionDiff,
+                SceneHistoryEntryId currentHistoryEntryId,
+                SceneHistoryEntryId nextHistoryEntryId,
+                TransitionDirectionType transitionDirectionType,
+                TransitionType transitionType,
+                CancellationToken cancelToken)
+            {
+                CallCount++;
+                if (transitionData.MainSceneId == IdA || redirectCount == 0)
+                {
+                    return UniTask.CompletedTask;
+                }
+
+                redirectCount--;
+                throw new LHSceneInterceptException(new TestTransitionData(transitionData.MainSceneId == IdB ? IdC : IdB));
             }
         }
 

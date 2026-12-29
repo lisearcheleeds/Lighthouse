@@ -1,11 +1,14 @@
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
+using Lighthouse.Editor.Menu;
 using Lighthouse.Editor.ScriptableObject;
 using Lighthouse.Editor.ScriptGenerator;
 using Lighthouse.Scene.SceneBase;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Lighthouse.Tests.EditMode
 {
@@ -27,6 +30,34 @@ namespace Lighthouse.Tests.EditMode
         public void TearDown()
         {
             Object.DestroyImmediate(settings);
+        }
+
+        // For example after a merge conflict. Default settings must not replace what can still be repaired.
+        [Test]
+        public void SettingsFile_ThatCannotBeRead_IsNotReplaced()
+        {
+            const string AssetPath = "Assets/Settings/Lighthouse/UnreadableSettings.asset";
+            const string Content = "<<<<<<< HEAD";
+            File.WriteAllText(AssetPath, Content);
+            LogAssert.Expect(LogType.Error, new Regex($"Unity cannot read {AssetPath}"));
+            try
+            {
+                Assert.IsNull(LighthouseEditor.GetOrCreateSettings<UnreadableSettings>());
+
+                Assert.AreEqual(Content, File.ReadAllText(AssetPath));
+            }
+            finally
+            {
+                File.Delete(AssetPath);
+                File.Delete($"{AssetPath}.meta");
+            }
+        }
+
+        // GetOrCreateSettings has logged the reason.
+        [Test]
+        public void SceneIds_AreNotGenerated_WithoutSettings()
+        {
+            Assert.DoesNotThrow(() => SceneIdGenerator.Generate(null, SceneType.MainScene, SceneType.ModuleScene));
         }
 
         [Test]
@@ -77,6 +108,16 @@ namespace Lighthouse.Tests.EditMode
             Assert.AreEqual(-1, SceneScriptGenerator.FindDefaultTemplateIndex(settings, SceneType.MainScene));
         }
 
+        // Only abstract ones. The scenes of the product and of these tests inherit from the same classes.
+        [TestCase(SceneType.MainScene, "MainSceneBase", "CanvasMainSceneBase")]
+        [TestCase(SceneType.ModuleScene, "ModuleSceneBase", "CanvasModuleSceneBase")]
+        public void BaseClasses_AreTheAbstractSceneClasses(SceneType sceneType, params string[] expected)
+        {
+            var baseClasses = SceneScriptGenerator.CollectBaseClasses(sceneType);
+
+            CollectionAssert.AreEquivalent(expected, baseClasses.Where(x => x.Namespace.StartsWith("Lighthouse.")).Select(x => x.TypeName));
+        }
+
         [Test]
         public void BaseClasses_OfMainScenes_AllTakeTransitionData()
         {
@@ -102,6 +143,10 @@ namespace Lighthouse.Tests.EditMode
             }
 
             serializedObject.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        class UnreadableSettings : UnityEngine.ScriptableObject
+        {
         }
     }
 }

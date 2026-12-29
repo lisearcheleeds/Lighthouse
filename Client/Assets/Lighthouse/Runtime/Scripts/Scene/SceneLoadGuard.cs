@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -23,7 +25,35 @@ namespace Lighthouse.Scene
             return enqueueParentLifetimeScope.Invoke();
         }
 
-        public static AsyncOperation LoadSceneAsync(string sceneName, string managerName)
+        // Unity activates each scene as soon as it is loaded. OnLoad hides it in the same frame, before the rendering,
+        // and does not wait for the other scenes.
+        public static async UniTask<TSceneBase[]> LoadScenes<TSceneBase>(IEnumerable<string> sceneNames, string managerName)
+            where TSceneBase : SceneBase.SceneBase
+        {
+            var operations = new List<UniTask>();
+            var loads = sceneNames.Select(LoadScene).ToArray();
+
+            // Also when one of them fails: the LifetimeScopes of the others still need their parent.
+            await UniTask.WhenAll(operations);
+            return await UniTask.WhenAll(loads);
+
+            async UniTask<TSceneBase> LoadScene(string sceneName)
+            {
+                operations.Add(LoadSceneAsync(sceneName, managerName).ToUniTask());
+                await UniTask.WaitUntil(() =>
+                {
+                    var scene = UnityEngine.SceneManagement.SceneManager.GetSceneByName(sceneName);
+                    return scene.IsValid() && scene.isLoaded;
+                });
+
+                var sceneBase = FindSceneBase<TSceneBase>(sceneName, managerName);
+                await sceneBase.OnLoad();
+                await UniTask.SwitchToMainThread();
+                return sceneBase;
+            }
+        }
+
+        static AsyncOperation LoadSceneAsync(string sceneName, string managerName)
         {
             var operation = UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Additive);
 
@@ -38,7 +68,7 @@ namespace Lighthouse.Scene
             return operation;
         }
 
-        public static TSceneBase FindSceneBase<TSceneBase>(string sceneName, string managerName) where TSceneBase : Component
+        static TSceneBase FindSceneBase<TSceneBase>(string sceneName, string managerName) where TSceneBase : Component
         {
             var sceneBase = UnityEngine.SceneManagement.SceneManager
                 .GetSceneByName(sceneName)

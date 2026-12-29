@@ -50,7 +50,7 @@ public class SampleDialog : ScreenStackBase, IScreenStackSetup<SampleDialogData>
 }
 ```
 
-**Lighthouse > Generate > Open ScreenStack scripts generator** creates both classes, together with a view and a presenter.
+**Lighthouse > Generate > Open ScreenStack scripts generator** creates both classes, together with a view and a presenter. It asks before it overwrites files that have changed.
 
 ### Usage
 

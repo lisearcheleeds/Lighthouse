@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Cysharp.Threading.Tasks;
 using Lighthouse.Scene;
@@ -19,6 +20,8 @@ namespace Lighthouse.Tests.PlayMode
     {
         static readonly MainSceneId MainId = new MainSceneId(2, "SceneLoadSetupTestMain");
         static readonly ModuleSceneId ModuleId = new ModuleSceneId(2, "SceneLoadSetupTestModule");
+        static readonly MainSceneId LastMainId = new MainSceneId(4, "SceneLoadSetupTestLastMain");
+        static readonly ModuleSceneId LastModuleId = new ModuleSceneId(4, "SceneLoadSetupTestLastModule");
 
         RuntimeSceneApi sceneApi;
 
@@ -33,7 +36,7 @@ namespace Lighthouse.Tests.PlayMode
         {
             sceneApi.Dispose();
 
-            foreach (var sceneName in new[] { MainId.Name, ModuleId.Name })
+            foreach (var sceneName in new[] { MainId.Name, ModuleId.Name, LastMainId.Name, LastModuleId.Name })
             {
                 if (UnitySceneManager.GetSceneByName(sceneName).IsValid())
                 {
@@ -100,18 +103,46 @@ namespace Lighthouse.Tests.PlayMode
             AssertSetupError(await LoadModuleScene(), nameof(ModuleSceneManager), ModuleId.ToString(), nameof(ModuleSceneWithAnotherId), "Another(3)");
         });
 
-        static UniTask<Exception> LoadMainScene()
+        // The LifetimeScopes of the other scenes need their parent until they are loaded.
+        [UnityTest]
+        public IEnumerator Load_WhenTheFirstSceneFails_KeepsTheParentForTheOthers_AndHidesThem(
+            [Values] bool isModule, [Values] bool isInTheBuild) => UniTask.ToCoroutine(async () =>
+        {
+            var firstName = isModule ? ModuleId.Name : MainId.Name;
+            var lastName = isModule ? LastModuleId.Name : LastMainId.Name;
+            if (isInTheBuild)
+            {
+                sceneApi.Register(firstName, _ => { });
+            }
+            else
+            {
+                LogAssert.Expect(LogType.Error, new Regex(firstName));
+            }
+
+            sceneApi.Register(lastName, root => root.AddComponent(isModule ? typeof(LastModuleScene) : typeof(LastMainScene)));
+            var isLastSceneLoaded = false;
+            var parent = new Parent(() => isLastSceneLoaded = UnitySceneManager.GetSceneByName(lastName).isLoaded);
+
+            var exception = await (isModule ? LoadModuleScene(true, parent) : LoadMainScene(true, parent));
+
+            AssertSetupError(exception, firstName);
+            Assert.IsTrue(isLastSceneLoaded);
+            await UniTask.NextFrame();
+            Assert.IsFalse(sceneApi.GetRoots().Single(root => root.name == lastName).activeSelf);
+        });
+
+        static UniTask<Exception> LoadMainScene(bool hasLastScenes = false, IDisposable parent = null)
         {
             IMainSceneManager manager = new MainSceneManager();
-            manager.SetEnqueueParentLifetimeScope(() => null);
-            return CatchException(manager.Load(CreateContext()));
+            manager.SetEnqueueParentLifetimeScope(() => parent);
+            return CatchException(manager.Load(CreateContext(hasLastScenes)));
         }
 
-        static UniTask<Exception> LoadModuleScene()
+        static UniTask<Exception> LoadModuleScene(bool hasLastScenes = false, IDisposable parent = null)
         {
             IModuleSceneManager manager = new ModuleSceneManager();
-            manager.SetEnqueueParentLifetimeScope(() => null);
-            return CatchException(manager.Load(CreateContext()));
+            manager.SetEnqueueParentLifetimeScope(() => parent);
+            return CatchException(manager.Load(CreateContext(hasLastScenes)));
         }
 
         static async UniTask<Exception> CatchException(UniTask task)
@@ -127,13 +158,19 @@ namespace Lighthouse.Tests.PlayMode
             }
         }
 
-        static ISceneTransitionContext CreateContext()
+        static ISceneTransitionContext CreateContext(bool hasLastScenes)
         {
-            var group = new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
+            var moduleIds = new Dictionary<MainSceneId, ModuleSceneId[]>
             {
                 { MainId, new[] { ModuleId } }
-            });
-            var diff = new SceneTransitionDiff(null, null, group, MainId);
+            };
+            if (hasLastScenes)
+            {
+                moduleIds[MainId] = new[] { ModuleId, LastModuleId };
+                moduleIds.Add(LastMainId, null);
+            }
+
+            var diff = new SceneTransitionDiff(null, null, new SceneGroup(moduleIds), MainId);
             return new SceneTransitionContext(null, TransitionDirectionType.Forward, TransitionType.Exclusive, diff, null, null, null, null, null);
         }
 
@@ -164,6 +201,31 @@ namespace Lighthouse.Tests.PlayMode
         class ModuleSceneWithAnotherId : ModuleSceneBase
         {
             public override ModuleSceneId ModuleSceneId => new ModuleSceneId(3, "Another");
+        }
+
+        class LastMainScene : MainSceneBase
+        {
+            public override MainSceneId MainSceneId => LastMainId;
+        }
+
+        class LastModuleScene : ModuleSceneBase
+        {
+            public override ModuleSceneId ModuleSceneId => LastModuleId;
+        }
+
+        class Parent : IDisposable
+        {
+            readonly Action onDispose;
+
+            public Parent(Action onDispose)
+            {
+                this.onDispose = onDispose;
+            }
+
+            public void Dispose()
+            {
+                onDispose();
+            }
         }
     }
 }

@@ -11,7 +11,6 @@ namespace Lighthouse.Scene
 {
     /// <summary>
     /// Implements IModuleSceneManager, tracking loaded module scenes in a list and applying Diff-based load/unload.
-    /// Scene activation is deferred until progress reaches 0.9f, matching the same pattern as MainSceneManager.
     /// </summary>
     public class ModuleSceneManager : IModuleSceneManager
     {
@@ -78,42 +77,14 @@ namespace Lighthouse.Scene
 
             using (SceneLoadGuard.EnqueueParentLifetimeScope(enqueueParentLifetimeScope, nameof(ModuleSceneManager)))
             {
-                // The scene loading progress is not linear, and the loading itself is completed in 0.9f.
-                // Call OnLoad before the scene's Active state to initialize the display.
-                var loadOperations = context.SceneTransitionDiff.LoadSceneModuleIds
-                    .Select(sceneId => (sceneId: sceneId, ops: SceneLoadGuard.LoadSceneAsync(sceneId.Name, nameof(ModuleSceneManager))))
-                    .ToArray();
+                var sceneIds = context.SceneTransitionDiff.LoadSceneModuleIds;
+                var scenes = await SceneLoadGuard.LoadScenes<ModuleSceneBase>(sceneIds.Select(x => x.Name), nameof(ModuleSceneManager));
 
-                await UniTask.WhenAll(loadOperations.Select(x => UniTask.WaitUntil(() => x.ops.progress >= 0.9f)));
-
-                foreach (var loadOperation in loadOperations)
+                foreach (var (sceneId, scene) in sceneIds.Zip(scenes, (sceneId, scene) => (sceneId, scene)))
                 {
-                    loadOperation.ops.allowSceneActivation = true;
+                    SceneLoadGuard.ThrowIfDifferentId(sceneId, scene.ModuleSceneId, scene, nameof(ModuleSceneManager));
+                    loadedSceneModules.Add(scene);
                 }
-
-                await UniTask.WhenAll(
-                        loadOperations.Select(async x =>
-                        {
-                            await UniTask.WaitUntil(() =>
-                            {
-                                var s = UnityEngine.SceneManagement.SceneManager.GetSceneByName(x.sceneId.Name);
-                                return s.IsValid() && s.isLoaded;
-                            });
-
-                            var scene = SceneLoadGuard.FindSceneBase<ModuleSceneBase>(x.sceneId.Name, nameof(ModuleSceneManager));
-                            await scene.OnLoad();
-                            await UniTask.SwitchToMainThread();
-                            await x.ops;
-                            return (x.sceneId, scene);
-                        }))
-                    .ContinueWith(scenes =>
-                    {
-                        foreach (var (sceneId, scene) in scenes)
-                        {
-                            SceneLoadGuard.ThrowIfDifferentId(sceneId, scene.ModuleSceneId, scene, nameof(ModuleSceneManager));
-                            loadedSceneModules.Add(scene);
-                        }
-                    });
             }
         }
 

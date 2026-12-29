@@ -152,6 +152,8 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 
 UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup`의 알파값을 자동 제어합니다(로드 시=0, 진입 시=1, 이탈 시=0). `CanvasGroup`과 `SceneCanvasInitializer` 컴포넌트가 필요합니다.
 
+`SceneCanvasInitializer`는 목록에 있는 Canvas에 UI용 카메라를 할당합니다. **Plane Distance** 는 이 카메라에서 Canvas까지의 거리이며, 목록의 모든 Canvas에 사용됩니다. `0`이면 각 Canvas의 값을 바꾸지 않습니다.
+
 #### ModuleSceneBase
 
 여러 메인 씬에서 공유되는 모듈 씬(헤더·푸터 등)의 기반 클래스입니다. `SceneTransitionDiff`를 기반으로 게임오브젝트의 Active를 자동으로 전환합니다.
@@ -169,7 +171,7 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 | 메서드 | 타이밍 | 비고 |
 |---|---|---|
 | `OnSetup()` | 최초 진입 시만 | 한 번만 실행되는 초기화. 주입된 객체를 사용할 수 있음 |
-| `OnLoad()` | 씬 그룹 로드 시 | 기본적으로 `gameObject.SetActive(false)` 호출 |
+| `OnLoad()` | Unity가 씬을 로드한 직후. 그려지기 전 | 기본적으로 `gameObject.SetActive(false)` 호출 |
 | `OnEnter(context, ct)` | 진입 시 | 매번 호출됨. TransitionData는 여기서 수신 |
 | `InAnimation(context)` | 진입 애니메이션 재생 시 | `OnBeginInAnimation` / `OnCompleteInAnimation`도 있음 |
 | `OutAnimation(context)` | 이탈 애니메이션 재생 시 | `OnBeginOutAnimation` / `OnCompleteOutAnimation`도 있음 |
@@ -246,6 +248,8 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 ```
 
 인터셉트는 `LoadNextSceneStatePhase` 실행 중에만 유효합니다. 다른 페이즈에서 throw하면 `InvalidOperationException`이 됩니다.
+
+리다이렉트된 씬도 다시 리다이렉트할 수 있습니다. 10회를 넘게 이어지면 전환은 `InvalidOperationException`으로 실패합니다. 서로 리다이렉트하는 씬이 있으면 끝나지 않기 때문입니다.
 
 ---
 
@@ -373,6 +377,10 @@ public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
 ```
 
 `SceneCamera`는 기본 깊이를 Camera에서 가져옵니다. 다른 순서가 필요하면 `ISceneCamera`를 구현하고 `SceneCameraType`과 `CameraDefaultDepth`를 반환하면 됩니다.
+
+이런 씬의 카메라는 씬이 보이는 동안에만 활성화되어 있습니다. 그리고 URP는 Overlay 카메라를 Base 카메라와 함께일 때만 그립니다. 그래서 이런 씬을 떠난 뒤 다음 씬이 보일 때까지 아무것도 그려지지 않습니다. 이런 씬이 보이기 전에 무언가를 로드하는 동안에도 마찬가지입니다. **Screen Space - Overlay** Canvas도 그려지지 않고 화면에는 직전의 그림이 남습니다. 재시작 중과 전환이 실패한 뒤에도 같습니다.
+
+그동안 로딩 화면이나 오류 다이얼로그를 표시하려면 UI용 카메라의 GameObject에 `UICameraFallback`을 추가하세요. UI용 카메라를 스택에 가진 Base 카메라가 하나도 활성화되어 있지 않은 동안 이 컴포넌트가 UI용 카메라를 그립니다. 프로덕트에 깊이가 0 이하인 다른 Base 카메라가 있으면 UI는 그 위에 겹쳐 그려집니다. 없으면 **Background Color** 색 위에 단독으로 그려지고 직전의 그림은 남지 않습니다. **Viewport Rect** 나 렌더러의 종류가 달라서 URP가 겹쳐 그릴 수 없는 경우에도 단독으로 그려집니다. 프로덕트의 Base 카메라를 UI보다 앞에 계속 표시하려면 깊이를 UI용 카메라보다 큰 값(예: 100)으로 설정하세요.
 
 재구성할 때마다 스택은 현재 카메라 목록만으로 다시 구성됩니다. 새 Base 카메라는 Base로 설정한 직후 스택을 비우고, 그 다음 Overlay 카메라를 순서대로 추가합니다. Inspector에서 카메라에 구성한 스택은 사용되지 않습니다. 이전 Base 카메라는 아직 살아 있고 새 Base 카메라와 다를 때만 비웁니다(`Exclusive` 전환으로 이미 파괴되었을 수 있습니다). Overlay 카메라는 비우지 않습니다.
 

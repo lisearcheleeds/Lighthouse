@@ -45,7 +45,7 @@ The scripts are generated in the folder of **Scene Script Output Directory Asset
 
 A module scene has the same files. Its scene class is `BackgroundModuleScene`, and it has no transition data: a module scene follows the transitions of the main scenes.
 
-These files are yours, so change them as you like. Do not press **Generate** again for a scene that you have changed: it overwrites the files of this scene.
+These files are yours, so change them as you like. If you press **Generate** again for a scene that you have changed, a dialog lists the files that would be overwritten. **Cancel** keeps all of them.
 
 > By customizing templates, you can generate scripts that inherit a product-wide common base class or have another structure.  
 > See **Scene Script Templates** in `GenerateSettings` for details.

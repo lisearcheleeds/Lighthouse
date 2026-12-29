@@ -186,6 +186,9 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 if (GUILayout.Button("Generate", GUILayout.Height(32)))
                 {
                     Generate();
+
+                    // The question about existing files may have interrupted the layout.
+                    GUIUtility.ExitGUI();
                 }
             }
         }
@@ -197,7 +200,17 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 screenStackName.Trim(),
                 baseClasses[selectedBaseClassIndex],
                 settings,
-                template);
+                template,
+                AskBeforeOverwriting);
+        }
+
+        static bool AskBeforeOverwriting(string[] assetPaths)
+        {
+            return EditorUtility.DisplayDialog(
+                "ScreenStack Script Generator",
+                $"These files exist already, with another content:\n\n{string.Join("\n", assetPaths)}",
+                "Overwrite",
+                "Cancel");
         }
 
         static void ShowSettings()

@@ -1274,13 +1274,22 @@ namespace LighthouseExtends.TextTable.Editor
                 return;
             }
 
+            var assetPath = $"{SettingsDefaultDirectory}/{nameof(TextTableEditorSettings)}.asset";
+            if (File.Exists(assetPath))
+            {
+                Debug.LogError(
+                    $"[TextTable] Unity cannot read {assetPath}. Repair the file, for example after a merge conflict, " +
+                    "or delete it to get the default settings.");
+                return;
+            }
+
             settings = CreateInstance<TextTableEditorSettings>();
             if (!Directory.Exists(SettingsDefaultDirectory))
             {
                 Directory.CreateDirectory(SettingsDefaultDirectory);
             }
 
-            AssetDatabase.CreateAsset(settings, $"{SettingsDefaultDirectory}/{nameof(TextTableEditorSettings)}.asset");
+            AssetDatabase.CreateAsset(settings, assetPath);
             AssetDatabase.SaveAssets();
         }
 

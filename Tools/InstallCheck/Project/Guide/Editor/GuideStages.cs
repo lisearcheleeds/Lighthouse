@@ -126,13 +126,14 @@ namespace InstallCheck
             var guide = new GuideSection("1-4");
 
             var root = new GameObject(guide["CanvasSceneObject"]);
-            var cameraObject = AddChild(root, "SceneCamera", typeof(Camera), typeof(AudioListener), typeof(SceneCamera));
+            var cameraObject = AddChild(root, "SceneCamera", typeof(Camera), typeof(AudioListener), typeof(SceneCamera), typeof(UICameraFallback));
             var camera = cameraObject.GetComponent<Camera>();
             camera.orthographic = true;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.cullingMask = LayerMask.GetMask("UI");
             Set(cameraObject.GetComponent<SceneCamera>(), guide["Scene Camera Type"], guide["CameraUI"]);
             Set(cameraObject.GetComponent<SceneCamera>(), guide["Bind Camera"], camera);
+            Set(cameraObject.GetComponent<UICameraFallback>(), guide["Background Color"], Color.black);
 
             ExecuteMenu(guide["GameObject > UI (Canvas) > Event System"]);
             var eventSystem = Object.FindFirstObjectByType<EventSystem>();

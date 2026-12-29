@@ -39,6 +39,8 @@ Lighthouse 的 `SceneIdGenerator` 通过场景路径中所含的关键字来判�
 | 主场景 | `MainScene` | `Assets/.../Scene/MainScene/Home/Home.unity` |
 | 模块场景 | `ModuleScene` | `Assets/.../Scene/ModuleScene/Background/Background.unity` |
 
+关键字可以出现在路径中的任何位置。路径同时包含两个关键字的场景，会得到两种类型的 ID。不使用的那个 ID 不会造成任何影响。
+
 ### 6-2. 注册场景
 
 1. 从 Unity 菜单打开 **File > Build Profiles**，选择 **Scene List**。本指南将这个列表称为 Build Settings。

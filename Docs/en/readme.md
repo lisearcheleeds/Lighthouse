@@ -152,6 +152,8 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
 
 Base class for main scenes with a UI Canvas. Automatically controls `CanvasGroup` alpha (0 on load, 1 on enter, 0 on leave). Requires `CanvasGroup` and `SceneCanvasInitializer` components.
 
+`SceneCanvasInitializer` assigns the UI camera to the Canvases in its list. **Plane Distance** is the distance of all of them from this camera. With `0`, each Canvas keeps its own value.
+
 #### ModuleSceneBase
 
 Base class for module scenes (headers, footers, etc.) shared across multiple main scenes. Automatically toggles the GameObject's active state based on `SceneTransitionDiff`.
@@ -169,7 +171,7 @@ Lifecycle hooks available in all scene base classes.
 | Method | Timing | Notes |
 |---|---|---|
 | `OnSetup()` | First entry only | One-time initialization. Injected objects can be used here |
-| `OnLoad()` | When the scene group is loaded | Calls `gameObject.SetActive(false)` by default |
+| `OnLoad()` | When Unity has loaded the scene, before it is rendered | Calls `gameObject.SetActive(false)` by default |
 | `OnEnter(context, ct)` | On every entry | Called every time. Receive TransitionData here |
 | `InAnimation(context)` | When playing the in-animation | `OnBeginInAnimation` / `OnCompleteInAnimation` also available |
 | `OutAnimation(context)` | When playing the out-animation | `OnBeginOutAnimation` / `OnCompleteOutAnimation` also available |
@@ -246,6 +248,8 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 ```
 
 Interception is only valid during `LoadNextSceneStatePhase`. Throwing in any other phase results in an `InvalidOperationException`.
+
+The scene that it redirects to can redirect again. After more than 10 redirects in a row, the transition fails with an `InvalidOperationException`: two scenes that redirect to each other would never end.
 
 ---
 
@@ -373,6 +377,10 @@ public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
 ```
 
 `SceneCamera` takes the default depth from the Camera. For another order, implement `ISceneCamera` and return the appropriate `SceneCameraType` and `CameraDefaultDepth`.
+
+The camera of such a scene is on only while the scene is visible, and URP renders an Overlay camera only together with a Base camera. So nothing is drawn after such a scene was left until the next scene is visible, and also while such a scene loads something before it becomes visible. Not even a Canvas in **Screen Space - Overlay** is drawn: the screen keeps its last pictures. It is the same during a reboot and after a transition that has failed.
+
+For a loading screen or an error dialog in this time, add `UICameraFallback` to the GameObject of the UI camera. It renders the UI camera while no Base camera is on that has it in its stack. If your product has another Base camera with a depth of 0 or less, the UI is drawn on top of it. Otherwise the UI is drawn alone on **Background Color**, which replaces the last picture. That is also the case when URP cannot stack the two cameras because they have a different **Viewport Rect** or another type of renderer. A Base camera of your product that has to stay in front of the UI needs a higher depth than the UI camera, for example 100.
 
 On every rebuild the stack is built only from the current camera list: the new Base camera's stack is cleared right after it is set up as Base, then the Overlay cameras are added in order. A stack configured on a camera in the Inspector is discarded. The previous Base camera is cleared only while it is still alive and differs from the new Base camera (it may already be destroyed by an Exclusive transition); Overlay cameras are never cleared.
 

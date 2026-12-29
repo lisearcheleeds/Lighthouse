@@ -41,6 +41,12 @@ namespace Lighthouse.Editor.ScriptGenerator
 
         internal static void Generate(GenerateSettings settings, params SceneType[] sceneTypes)
         {
+            // LighthouseEditor has logged why.
+            if (settings == null)
+            {
+                return;
+            }
+
             if (!settings.HasGeneratedFileDirectory)
             {
                 LHLogger.LogWarning(

@@ -74,12 +74,21 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptableObject
             return AssetDatabase.LoadAssetAtPath<ScreenStackGenerateSettings>(AssetDatabase.GUIDToAssetPath(guids[0]));
         }
 
+        // Null when the settings file exists, but Unity cannot read it.
         internal static ScreenStackGenerateSettings LoadOrCreate()
         {
             var settings = Load();
             if (settings != null)
             {
                 return settings;
+            }
+
+            if (File.Exists(DefaultAssetPath))
+            {
+                Debug.LogError(
+                    $"[ScreenStackGenerateSettings] Unity cannot read {DefaultAssetPath}. Repair the file, for example after a merge conflict, " +
+                    "or delete it to get the default settings.");
+                return null;
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(DefaultAssetPath));

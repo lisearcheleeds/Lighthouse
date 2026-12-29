@@ -103,7 +103,7 @@ UI カメラと EventSystem はアプリに 1 つずつあり、すべてのシ�
 
 ```
 CanvasSceneObject        LHCanvasSceneObject
-├── SceneCamera          Camera, SceneCamera
+├── SceneCamera          Camera, SceneCamera, UICameraFallback
 └── EventSystem          EventSystem, InputSystemUIInputModule
 ```
 
@@ -114,6 +114,7 @@ CanvasSceneObject        LHCanvasSceneObject
 | Camera | Culling Mask | `UI`。ほかのレイヤーを含めると、3D オブジェクトが二重に描画されます |
 | SceneCamera | Scene Camera Type | `CameraUI` |
 | SceneCamera | Bind Camera | 同じ GameObject の Camera |
+| UICameraFallback | Background Color | 黒。シーンの切り替え中、どちらかのシーンが専用のカメラを持っていると、UI はこの色の上に描画されます |
 | LHCanvasSceneObject | Ui Camera | `SceneCamera` |
 | LHCanvasSceneObject | Ui Event System | `EventSystem` |
 

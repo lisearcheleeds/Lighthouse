@@ -155,6 +155,9 @@ namespace InstallCheck
                 case int number:
                     property.intValue = number;
                     break;
+                case Color color:
+                    property.colorValue = color;
+                    break;
                 case string name when property.propertyType == SerializedPropertyType.Enum:
                     property.enumValueIndex = Array.IndexOf(property.enumNames, name);
                     break;

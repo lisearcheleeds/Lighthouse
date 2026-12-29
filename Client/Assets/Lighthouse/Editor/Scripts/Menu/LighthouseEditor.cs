@@ -32,6 +32,9 @@ namespace Lighthouse.Editor.Menu
             ShowSettings<PlayModeStartSceneSettings>();
         }
 
+        /// <summary>
+        /// Returns null when the settings file exists, but Unity cannot read it.
+        /// </summary>
         public static T GetOrCreateSettings<T>() where T : UnityEngine.ScriptableObject
         {
             return LoadSettings<T>() ?? CreateSettings<T>();
@@ -55,6 +58,15 @@ namespace Lighthouse.Editor.Menu
 
         static T CreateSettings<T>() where T : UnityEngine.ScriptableObject
         {
+            var assetPath = $"{SettingsDefaultDirectory}/{typeof(T).Name}{SettingsFileExtension}";
+            if (File.Exists(assetPath))
+            {
+                LHLogger.LogError(
+                    $"[LighthouseEditor] Unity cannot read {assetPath}. Repair the file, for example after a merge conflict, " +
+                    "or delete it to get the default settings.");
+                return null;
+            }
+
             var settings = (T)CreateInstance(typeof(T));
             if (settings == null)
             {
@@ -68,7 +80,6 @@ namespace Lighthouse.Editor.Menu
                 AssetDatabase.Refresh();
             }
 
-            var assetPath = $"{SettingsDefaultDirectory}/{typeof(T).Name}{SettingsFileExtension}";
             AssetDatabase.CreateAsset(settings, assetPath);
 
             if (settings is GenerateSettings generateSettings)

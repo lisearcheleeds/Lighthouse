@@ -103,7 +103,7 @@ The app has one UI camera and one EventSystem, which all scenes share. They come
 
 ```
 CanvasSceneObject        LHCanvasSceneObject
-├── SceneCamera          Camera, SceneCamera
+├── SceneCamera          Camera, SceneCamera, UICameraFallback
 └── EventSystem          EventSystem, InputSystemUIInputModule
 ```
 
@@ -114,6 +114,7 @@ CanvasSceneObject        LHCanvasSceneObject
 | Camera | Culling Mask | `UI`. With other layers, 3D objects would be drawn a second time |
 | SceneCamera | Scene Camera Type | `CameraUI` |
 | SceneCamera | Bind Camera | The Camera of the same GameObject |
+| UICameraFallback | Background Color | Black. Between two scenes, the UI is drawn on this color if one of them has a camera of its own |
 | LHCanvasSceneObject | Ui Camera | `SceneCamera` |
 | LHCanvasSceneObject | Ui Event System | `EventSystem` |
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Cysharp.Threading.Tasks;
@@ -246,6 +247,27 @@ namespace Lighthouse.Tests.PlayMode
             AssertCameraStack(uiCamera);
         });
 
+        // Unity activates a scene as soon as it is loaded, also while the other scenes of the group are not ready yet.
+        [UnityTest]
+        public IEnumerator LoadedScenes_AreHiddenBeforeTheyAreRendered() => UniTask.ToCoroutine(async () =>
+        {
+            foreach (var mainSceneId in new[] { Home, Shop, Title })
+            {
+                var transition = TransitionTo(mainSceneId).Preserve();
+                var flashes = new List<string>();
+                do
+                {
+                    // After all scripts of the frame, before the rendering.
+                    await UniTask.Yield(PlayerLoopTiming.LastPreLateUpdate);
+                    flashes.AddRange(GetNames(true).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(name => !Calls.Contains($"{name}.OnSetup")));
+                }
+                while (!transition.Status.IsCompleted());
+
+                await transition;
+                CollectionAssert.IsEmpty(flashes, mainSceneId.Name);
+            }
+        });
+
         [UnityTest]
         public IEnumerator CanvasScenes_GetTheUICamera() => UniTask.ToCoroutine(async () =>
         {
@@ -274,11 +296,6 @@ namespace Lighthouse.Tests.PlayMode
             SetField(scene, "canvasInitializer", root.GetComponent<SceneCanvasInitializer>());
         }
 
-        ISceneCamera[] GetCameras(string sceneName)
-        {
-            return sceneApi.GetRoots().Single(r => r.name == sceneName).GetComponentsInChildren<ISceneCamera>(true);
-        }
-
         static void AssertCameraStack(ISceneCamera baseCamera, params ISceneCamera[] overlayCameras)
         {
             Assert.AreEqual(CameraRenderType.Base, GetCameraData(baseCamera).renderType);
@@ -287,11 +304,6 @@ namespace Lighthouse.Tests.PlayMode
             {
                 Assert.AreEqual(CameraRenderType.Overlay, GetCameraData(overlayCamera).renderType);
             }
-        }
-
-        static UniversalAdditionalCameraData GetCameraData(ISceneCamera sceneCamera)
-        {
-            return sceneCamera.GetCamera().GetUniversalAdditionalCameraData();
         }
 
         class CanvasMainScene : CanvasMainSceneBase<TransitionData>
