@@ -68,7 +68,7 @@ public class HomeInputLayer : IInputLayer
 
 ```csharp
 inputLayerController.PushLayer(myLayer, myActionMap);           // ActionMap auto-enabled. The layer receives every enabled action, also of other maps
-inputLayerController.PushLayer(myLayer, myActionMap, 1);        // stays above the layers with a lower priority (default: 0)
+inputLayerController.PushLayer(myLayer, myActionMap, 1);        // the higher priority is on top (default: 0), for example a dialog that opens during a transition
 inputLayerController.PopLayer();                                // removes the layer that was pushed last
 inputLayerController.PopLayer(myLayer);                         // removes specific layer by reference
 ```

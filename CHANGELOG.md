@@ -65,7 +65,7 @@ Projects with 1.1.0 can update without changes to their registration code. No pu
 ### New
 
 - `IInputBlocker.IsBlocked`, and a constructor of `InputLayerController` that stops the layers while the input is blocked. If you have your own `IInputBlocker`, implement `IsBlocked` before you use it. (#42)
-- `IInputLayerController.PushLayer` with a priority: the layer stays above the others, whatever is pushed later. (#42)
+- `IInputLayerController.PushLayer` with a priority. A dialog that opens during a transition can stay above the layer of the next scene, which is pushed later. (#42)
 - The TextTable window keeps unsaved edits when scripts are reloaded, in Play Mode and when it is closed, and asks before it overwrites the change of somebody else. (#35)
 - **Check Missing** looks at every language. (#35)
 - The script generators ask before they overwrite files. (#43)

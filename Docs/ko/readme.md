@@ -929,7 +929,7 @@ builder.Register<IInputLayerController>(container =>
 // 레이어를 푸시하고 ActionMap을 활성화. 다른 맵의 액션까지 포함하여 활성화된 모든 액션이 전달됨
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// 우선순위를 지정 (기본값: 0). 우선순위가 높은 레이어는 나중에 무엇을 푸시해도 위에 남음
+// 우선순위를 지정한다(기본값은 0). 높은 쪽이 위가 된다. 전환 중에 열린 다이얼로그도 나중에 푸시되는 다음 씬의 레이어보다 위에 둘 수 있다
 inputLayerController.PushLayer(myLayer, myActionMap, 1);
 
 // 마지막으로 푸시한 레이어 팝

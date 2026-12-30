@@ -929,7 +929,7 @@ Without the second argument, the layers also receive input while it is blocked. 
 // Push a layer and enable the ActionMap. The layer receives every enabled action, also those of other maps
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// With a priority (default: 0). A layer with a higher priority stays above the others, whatever is pushed later
+// With a priority (default: 0). The higher one is on top: a dialog that opens during a transition stays above the next scene, which pushes its layer later
 inputLayerController.PushLayer(myLayer, myActionMap, 1);
 
 // Pop the layer that was pushed last

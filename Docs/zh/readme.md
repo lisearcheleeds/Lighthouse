@@ -929,7 +929,7 @@ builder.Register<IInputLayerController>(container =>
 // 推入层并启用 ActionMap。层会收到所有已启用的 Action，包括其他 Map 中的
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// 指定优先级（默认为 0）。无论之后推入什么，优先级高的层始终在上方
+// 指定优先级（默认为 0）。数值高的在上方：在过渡过程中打开的对话框，也能保持在之后才推入的下一个场景的层之上
 inputLayerController.PushLayer(myLayer, myActionMap, 1);
 
 // 弹出最后推入的层

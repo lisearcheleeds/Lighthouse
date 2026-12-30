@@ -929,7 +929,7 @@ builder.Register<IInputLayerController>(container =>
 // レイヤーをプッシュし、ActionMap を有効にする。他のマップのものも含め、有効なアクションがすべて届く
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// 優先度を指定する（既定は 0）。優先度の高いレイヤーは、後から何をプッシュしても上に残る
+// 優先度を指定する（既定は 0）。高いほうが上になる。遷移中に開いたダイアログも、後からプッシュされる次のシーンのレイヤーより上に残せる
 inputLayerController.PushLayer(myLayer, myActionMap, 1);
 
 // 最後にプッシュしたレイヤーをポップ
