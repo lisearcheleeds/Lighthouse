@@ -6,7 +6,7 @@ All packages of Lighthouse have the same version. The versions before 1.2.0 are 
 
 Most of this version is about what happens when something goes wrong: a scene that fails to load, a dialog that cancels itself, a transition that is interrupted, a file that cannot be read.
 
-Projects with 1.1.0 can update without changes to their registration code. No public method of the runtime was removed. New members of interfaces have default implementations, so your own implementations still compile. Read the next section before you update.
+Projects with 1.1.0 can update without changes to their registration code. No public method of the runtime was removed. Only the constructors of `SceneManager` and `ApplicationLauncher` have other parameters, which the container fills in. New members of interfaces have default implementations, so your own implementations still compile. Read the next section before you update.
 
 ### Behaviour That Changes
 
@@ -15,30 +15,32 @@ Projects with 1.1.0 can update without changes to their registration code. No pu
 - `TransitionScene` and `BackScene` throw an `OperationCanceledException` when the transition is canceled. They returned normally before. If you reboot on every exception, leave this one out. (#30)
 - The `CancellationToken` of the scene hooks is canceled when the app or the scope of `SceneManager` ends, and when another part of the transition fails. It was never canceled before. (#30, #39)
 - Requests that cannot start (during a transition or a reboot, to the scene on screen, with a `backMainSceneId` that is not in the history) throw the new `LHSceneTransitionRefusedException`. It derives from `InvalidOperationException`, so an existing `catch` still gets it. (#39)
-- More than 10 redirects of `LoadSceneState` in a row throw. (#43)
-- `OnLoad` is called in the frame in which Unity activates a scene. Other scenes of the group may still be loading. No camera of the group is on in the meantime, so a loading screen can stand still for longer than before if the UI camera does not have the new `UICameraFallback`. (#43)
+- `OnLoad` is called in the frame in which Unity activates a scene. Other scenes of the group may still be loading. No camera of the group is on in the meantime, so the screen can stand still for longer than before. The [feature reference](https://github.com/lisearcheleeds/Lighthouse/blob/master/Docs/en/readme.md#scenecameramanager) describes how to show a loading screen in this time. (#43)
 - Mistakes in the setup, for example a scene that is not in the build or a group that is missing, throw an `InvalidOperationException` that says what to do. Some of them only logged an error. (#33)
 
 **Reboot** (#39)
 
 - The order is `SaveSceneState`, `OnPreReboot`, `OnLeave` and `OnUnload`, Launcher scene, `OnLaunch`. Until 1.1.0, `SaveSceneState` came after `OnPreReboot`, and `OnLeave` and `OnUnload` were not called. In a reboot, `context.SceneTransitionDiff.NextMainSceneId` is `null` in these two.
-- What a scene throws is logged, and the reboot goes on.
+- What a scene throws is logged, and the reboot goes on. It waits until `OnLeave` and `OnUnload` have ended, like a transition.
+- A scene whose `OnEnter` has not completed is not saved.
+- The `CancellationToken` of `Reboot()` counts until `OnPreReboot` has ended. After that it is ignored.
 - Transitions and buttons are blocked from the call of `Reboot()` on. A dialog that waits for the user in `OnPreReboot` needs `IsSystem`.
 
 **Dialogs**
 
 - A back transition closes the dialogs of the scene that is left. (#38)
 - `Open()` opens the data that was enqueued first. It was the last one. `Close()` leaves the queue alone. (#37)
-- A failed call throws, and changes nothing else. The dialogs that are open stay, and the calls that wait behind it still run. All dialogs were removed before. (#37)
+- A wrong call, a dialog that cannot be created (for example a missing asset) and a cancellation throw, and the open dialogs stay. All dialogs were removed before. Any other exception in a method of a dialog still removes all of them. The calls that wait behind the failed one run in every case. (#37)
 - `OnLeave` is called once for every `OnEnter`. (#37)
-- In subclasses of `ScreenStackManager`, `ScreenStackDataList` holds only the open dialogs. The others are in the new `WaitingScreenStackDataList`. (#37)
+- In subclasses of `ScreenStackManager`, `ScreenStackDataList` holds only the open dialogs, and not the ones that wait in the queue. (#37)
+- The input is free again one frame after the last command, when the blocker behind the dialog works. (#42)
 - When all dialogs are closed, the visible ones go out together. (#38)
 
 **Input**
 
-- `LHButton` ignores the submit of a key or a gamepad while an input block or a dialog is in front of it. (#42)
+- `LHButton` ignores the submit of a key or a gamepad while the `LHInputBlocker` is in front of it. (#42)
 - A layer below a blocking layer receives the `canceled` of a press that it has received. (#32)
-- `LHInputBlocker` releases every block once, also when both `Dispose` and `UnBlock` are called for it. (#33) It covers the screen until the end of the frame in which the last block is released. (#42)
+- `LHInputBlocker` releases every block once, also when both `Dispose` and `UnBlock` are called for it. (#33)
 
 **Assets and animations**
 
@@ -50,23 +52,20 @@ Projects with 1.1.0 can update without changes to their registration code. No pu
 
 - `TextData.CreateTextData` returns the key that the generator writes (category + textKey). (#35)
 - The TextTable window does not write empty texts. Clearing a text removes its line. (#35)
-- `ComponentRow`, an editor class of this window, has another constructor and is obsolete. (#33, #35)
+- `ComponentRow`, an editor class of this window, was removed. (#35)
 
 **Editor**
 
-- With domain reload disabled, Play Mode does not start while scripts are compiling. (#31)
 - The object that `SceneEditSettings` adds to an open scene does not exist in Play Mode any more. (#34)
 - `LHRaycastTargetObject` never draws anything. (#34)
 - The generated factory of the dialogs changes once: its constructor has `[Inject]`, and the order of the dialogs can be another one. (#43, #45)
 - `LighthouseEditor.GetOrCreateSettings` returns `null` for a settings file that cannot be read. (#43)
+- Public members of the editor code that nothing used any more were removed: `InitializeDefaults` with parameters and `DefaultDialogTemplateDir` of the settings, `MissingKeysWindow.Show` with a list, `TextTableTsvRepository.LoadAllTsvData`. (#47)
 
 ### New
 
-- `UICameraFallback`, a component for the UI camera: a loading screen or an error dialog is also rendered between two scenes when one of them has a camera of its own. (#43)
 - `IInputBlocker.IsBlocked`, and a constructor of `InputLayerController` that stops the layers while the input is blocked. If you have your own `IInputBlocker`, implement `IsBlocked` before you use it. (#42)
-- `IInputLayerController.PushLayer` with single actions and a priority. (#42)
-- `SceneCanvasInitializer`: **Plane Distance**. (#43)
-- `ITextKeyComponentProvider`: components of your own can appear in the TextTable window. (#33)
+- `IInputLayerController.PushLayer` with a priority. A dialog that opens during a transition can stay above the layer of the next scene, which is pushed later. (#42)
 - The TextTable window keeps unsaved edits when scripts are reloaded, in Play Mode and when it is closed, and asks before it overwrites the change of somebody else. (#35)
 - **Check Missing** looks at every language. (#35)
 - The script generators ask before they overwrite files. (#43)
@@ -76,12 +75,10 @@ Projects with 1.1.0 can update without changes to their registration code. No pu
 **Lighthouse**
 
 - The packages install into an empty project. R3 is no longer needed by `Lighthouse` and `UIComponent`. (#33)
-- An app with a **Managed Stripping Level** above **Minimal** can start. It needs a `link.xml` for your own assembly and VContainer, see step 8-9 of the setup guide. (#45)
+- An app with a **Managed Stripping Level** above **Minimal** can start. It needs a `link.xml` for your own assembly and VContainer, see step 8-6 of the setup guide. (#45)
 - While the scenes of a group are loaded, the ones that are ready first are not visible any more. When one scene cannot be loaded, the others keep their parent scope. (#43)
 - Ending Play Mode or the app during a transition leaves no errors. (#30, issue #27)
-- Hooks that end on another thread do not leave the input blocked. (#39)
 - A start scene that another tool has set for Play Mode stays. (#31)
-- Entering Play Mode while scripts are compiling does not run the first scene without its injected objects. (#31, issue #26)
 - Default settings do not replace `SceneEditSettings.asset` after a clone, or a settings file with conflict markers. (#43)
 - Scripts that are generated for a base class without a namespace compile. (#45)
 
@@ -96,7 +93,7 @@ Projects with 1.1.0 can update without changes to their registration code. No pu
 
 - An `LHButton` that is hidden, destroyed or dragged while it is pressed does not block all other buttons. (#28)
 - Layers can push and pop layers during an event. (#42)
-- `LHButtonHitChecker` checks the visible part of a button. (#42)
+- `LHButtonHitChecker` checks the center of a button. The pivot can be on its edge, where no raycast finds it. (#42)
 
 **Addressable, Animation, TextTable**
 

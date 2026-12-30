@@ -167,7 +167,7 @@ namespace Lighthouse.Tests.PlayMode
             if (hasLastScenes)
             {
                 moduleIds[MainId] = new[] { ModuleId, LastModuleId };
-                moduleIds.Add(LastMainId, null);
+                moduleIds.Add(LastMainId, Array.Empty<ModuleSceneId>());
             }
 
             var diff = new SceneTransitionDiff(null, null, new SceneGroup(moduleIds), MainId);

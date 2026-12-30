@@ -27,7 +27,7 @@ packages_of() {
     inputlayer)  echo InputLayer ;;
     texttable)   echo Language TextTable ;;
     guide-core)  echo Core UIComponent ;;
-    guide-dialog) echo Core UIComponent InputLayer ScreenStack ;;
+    guide-dialog) echo Core UIComponent ScreenStack ;;
     all|assets|guide) echo Core Addressable Animation Font InputLayer Language ScreenStack TextMeshPro TextTable UIComponent ;;
     *)           return 1 ;;
   esac

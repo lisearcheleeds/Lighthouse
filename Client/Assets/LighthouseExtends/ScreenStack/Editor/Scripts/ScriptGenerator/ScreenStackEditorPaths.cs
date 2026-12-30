@@ -24,25 +24,5 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 return packageBasePath;
             }
         }
-
-        public static string AssetPathToFsPath(string assetPath)
-        {
-            if (assetPath.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase))
-            {
-                return Path.GetFullPath(Path.Combine(Application.dataPath, assetPath.Substring("Assets/".Length)));
-            }
-
-            if (assetPath.StartsWith("Packages/", StringComparison.OrdinalIgnoreCase))
-            {
-                var info = PackageInfo.FindForAssetPath(assetPath);
-                if (info != null)
-                {
-                    var relative = assetPath.Substring($"Packages/{info.name}/".Length);
-                    return Path.GetFullPath(Path.Combine(info.resolvedPath, relative));
-                }
-            }
-
-            return Path.GetFullPath(Path.Combine(Application.dataPath, assetPath));
-        }
     }
 }

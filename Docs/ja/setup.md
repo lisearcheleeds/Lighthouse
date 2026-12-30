@@ -6,7 +6,7 @@
 ## 始める前に
 
 - Unity 6000.0 以降で、URP のプロジェクトを作成します（**Universal 3D** テンプレートなど）。
-- [README](../../README.ja.md#インストール) のとおりに、バージョン 1.2.0 以降のパッケージを入れます。このガイドではすべてのパッケージを使います。最小の構成は **Lighthouse** と **UIComponent** です。UIComponent には、Lighthouse に必要な UI カメラのオブジェクトと入力ブロッカーが入っています。
+- [README](../../README.ja.md#インストール) のとおりに、バージョン 1.2.0 以降のパッケージを入れます。このガイドでは、**Animation** と **InputLayer** 以外のすべてのパッケージを使います。最小の構成は **Lighthouse** と **UIComponent** です。UIComponent には、Lighthouse に必要な UI カメラのオブジェクトと入力ブロッカーが入っています。
 - Unity 6 の古いバージョンでは、メニューの **GameObject > UI (Canvas)** は **GameObject > UI** という名前です。
 - コードでは `YourProduct` という名前を使います。自分のプロダクトの名前に置き換えてください。
 
@@ -16,7 +16,6 @@
 
 - 行の終わりにあるコメントは、その行を示します（例: `using LighthouseExtends.Language; // Language`）。
 - コメントだけの行は、その下のひとまとまりのコードを示します。
-- `#region` は、`#endregion` までのすべてを示します。
 
 使わないパッケージの部分は書かないでください。Step 2 と Step 9 は ScreenStack のため、Step 3 は TextTable のための Step です。
 
@@ -35,5 +34,5 @@
 - [Step 5: Launcher シーンと起動処理](./setup/step5.md)
 - [Step 6: シーンファイルの作成と Build Settings への登録](./setup/step6.md)
 - [Step 7: シーンスクリプトの生成](./setup/step7.md)
-- [Step 8: シーンの LifetimeScope と基底クラスの実装](./setup/step8.md)
+- [Step 8: シーンの接続とアプリの起動](./setup/step8.md)
 - [Step 9: ダイアログ（ScreenStack）](./setup/step9.md)

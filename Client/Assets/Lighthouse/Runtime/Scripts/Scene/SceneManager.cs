@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lighthouse.Scene.SceneBase;
+using Lighthouse.Scene.SceneCamera;
 using UnityEngine;
 using VContainer;
 
@@ -16,12 +17,6 @@ namespace Lighthouse.Scene
     /// </summary>
     public sealed class SceneManager : ISceneManager, ISceneHistory, IDisposable
     {
-        // A scene that waits longer than this while it is left in a reboot is destroyed as it is.
-        static readonly TimeSpan RebootLeaveTimeLimit = TimeSpan.FromSeconds(5);
-
-        // More redirects in a row than this do not end, for example when two scenes redirect to each other.
-        const int RedirectLimit = 10;
-
         sealed class HistoryEntry
         {
             public SceneHistoryEntryId Id { get; }
@@ -38,21 +33,17 @@ namespace Lighthouse.Scene
         readonly IMainSceneManager mainSceneManager;
         readonly IModuleSceneManager moduleSceneManager;
         readonly ISceneGroupProvider sceneGroupProvider;
+        readonly ISceneTransitionContextFactory sceneTransitionContextFactory;
+        readonly ISceneCameraManager sceneCameraManager;
 
-        // Transitions belong to this scope and must stop when the container disposes it.
-        readonly CancellationTokenSource lifetimeCancellationTokenSource = new();
+        // Transitions stop when the container disposes this scope, and at the end of the application (and of Play mode in the Editor):
+        // Unity runs the pending continuations once more after the scenes are destroyed and before the container is disposed.
+        readonly CancellationTokenSource transitionCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(Application.exitCancellationToken);
 
-        // Also stops at the end of the application (and of Play mode in the Editor): Unity runs the pending continuations
-        // once more after the scenes are destroyed and before the container is disposed.
-        readonly CancellationTokenSource transitionCancellationTokenSource;
-
-        // Keep the token available after the sources have been disposed.
+        // Keep the token available after the source has been disposed.
         readonly CancellationToken transitionCancellationToken;
 
-        bool disposed;
-
-        // The handles of BeginReboot that are not disposed yet.
-        int rebootCount;
+        bool isRebooting;
 
         public bool IsTransition { get; private set; }
 
@@ -77,15 +68,16 @@ namespace Lighthouse.Scene
             ISceneTransitionController sceneTransitionController,
             IMainSceneManager mainSceneManager,
             IModuleSceneManager moduleSceneManager,
-            ISceneGroupProvider sceneGroupProvider)
+            ISceneGroupProvider sceneGroupProvider,
+            ISceneTransitionContextFactory sceneTransitionContextFactory,
+            ISceneCameraManager sceneCameraManager)
         {
             this.sceneTransitionController = sceneTransitionController;
             this.mainSceneManager = mainSceneManager;
             this.moduleSceneManager = moduleSceneManager;
             this.sceneGroupProvider = sceneGroupProvider;
-            transitionCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(
-                lifetimeCancellationTokenSource.Token,
-                Application.exitCancellationToken);
+            this.sceneTransitionContextFactory = sceneTransitionContextFactory;
+            this.sceneCameraManager = sceneCameraManager;
             transitionCancellationToken = transitionCancellationTokenSource.Token;
         }
 
@@ -94,21 +86,8 @@ namespace Lighthouse.Scene
         /// </summary>
         public void Dispose()
         {
-            if (disposed)
-            {
-                return;
-            }
-
-            disposed = true;
-            try
-            {
-                lifetimeCancellationTokenSource.Cancel();
-            }
-            finally
-            {
-                transitionCancellationTokenSource.Dispose();
-                lifetimeCancellationTokenSource.Dispose();
-            }
+            transitionCancellationTokenSource.Cancel();
+            transitionCancellationTokenSource.Dispose();
         }
 
         void ISceneHistory.AddObserver(ISceneHistoryObserver observer)
@@ -208,7 +187,7 @@ namespace Lighthouse.Scene
                     $"[SceneManager] {request} was called during a scene transition. Check IsTransition before calling.");
             }
 
-            if (0 < rebootCount)
+            if (isRebooting)
             {
                 throw new LHSceneTransitionRefusedException($"[SceneManager] {request} was called while the application reboots.");
             }
@@ -231,8 +210,7 @@ namespace Lighthouse.Scene
             TransitionDirectionType transitionDirectionType,
             TransitionType transitionType,
             MainSceneId backMainSceneId,
-            CancellationToken cancelToken,
-            int redirectCount = 0)
+            CancellationToken cancelToken)
         {
             var nextTransitionData = nextEntry.TransitionData;
 
@@ -312,22 +290,13 @@ namespace Lighthouse.Scene
                     removedEntryIds.Add(nextEntry.Id);
                 }
 
-                if (redirectCount == RedirectLimit)
-                {
-                    throw new InvalidOperationException(
-                        $"[SceneManager] LoadSceneState has redirected more than {RedirectLimit} times in a row, " +
-                        $"the last time from '{nextTransitionData.MainSceneId}' to '{interceptRedirect.MainSceneId}'. " +
-                        "Check that these scenes do not redirect to each other.");
-                }
-
                 // Belongs to this transition. So it goes on also when a reboot has been requested in the meantime, which waits for its end.
                 await TransitionSceneCore(
                     new HistoryEntry(IssueEntryId(), interceptRedirect),
                     TransitionDirectionType.Forward,
                     TransitionType.Auto,
                     null,
-                    cancelToken,
-                    redirectCount + 1);
+                    cancelToken);
                 return;
             }
 
@@ -372,17 +341,7 @@ namespace Lighthouse.Scene
             }
         }
 
-        IDisposable ISceneManager.BeginReboot()
-        {
-            return new RebootHandle(this);
-        }
-
-        UniTask ISceneManager.PreReboot()
-        {
-            return ((ISceneManager)this).PreReboot(() => UniTask.CompletedTask);
-        }
-
-        async UniTask ISceneManager.PreReboot(Func<UniTask> beforeLeave)
+        async UniTask ISceneManager.PreReboot()
         {
             if (IsTransition)
             {
@@ -391,39 +350,52 @@ namespace Lighthouse.Scene
                     "Use IApplicationLauncher.Reboot, which waits for the transition to end.");
             }
 
-            transitionCancellationToken.ThrowIfCancellationRequested();
+            await EndScenes(() => UniTask.CompletedTask);
+        }
 
-            using (((ISceneManager)this).BeginReboot())
+        async UniTask ISceneManager.Reboot(Func<UniTask> beforeLeave, Func<UniTask> replaceScenes, CancellationToken cancelToken)
+        {
+            isRebooting = true;
+            try
             {
-                var mainScenes = mainSceneManager.GetLoadedScenes();
-                var moduleScenes = moduleSceneManager.GetLoadedScenes();
-                var context = CreateRebootContext(mainScenes, moduleScenes);
-
-                await RebootSequence.Save(mainScenes, transitionCancellationToken);
-
-                try
+                await UniTask.WaitWhile(() => IsTransition, cancellationToken: cancelToken);
+                await EndScenes(() =>
                 {
-                    await beforeLeave();
-                }
-                finally
-                {
-                    // It may end on another thread.
-                    await UniTask.SwitchToMainThread();
-                }
-
-                // There is no way back from here, so nothing below throws because of a scene.
-                await RebootSequence.Leave(mainScenes, moduleScenes, context, RebootLeaveTimeLimit, transitionCancellationToken);
-                await mainSceneManager.PreReboot();
-                await moduleSceneManager.PreReboot();
-
-                removedEntryIds.AddRange(historyStack.Select(e => e.Id));
-                historyStack.Clear();
-                currentEntry = null;
-
-                NotifyRemovedEntries();
+                    cancelToken.ThrowIfCancellationRequested();
+                    return beforeLeave();
+                });
+                await replaceScenes();
+            }
+            finally
+            {
+                isRebooting = false;
             }
         }
 
+        async UniTask EndScenes(Func<UniTask> beforeLeave)
+        {
+            transitionCancellationToken.ThrowIfCancellationRequested();
+
+            var mainScenes = mainSceneManager.GetLoadedScenes();
+            var moduleScenes = moduleSceneManager.GetLoadedScenes();
+            var context = CreateRebootContext(mainScenes, moduleScenes);
+
+            await RebootSequence.Save(mainScenes, transitionCancellationToken);
+            await beforeLeave();
+
+            // There is no way back from here, so nothing below throws because of a scene.
+            await RebootSequence.Leave(mainScenes, moduleScenes, context, transitionCancellationToken);
+            await mainSceneManager.PreReboot();
+            await moduleSceneManager.PreReboot();
+
+            removedEntryIds.AddRange(historyStack.Select(e => e.Id));
+            historyStack.Clear();
+            currentEntry = null;
+
+            NotifyRemovedEntries();
+        }
+
+        // For the OnLeave calls. There is no next scene, so the ids of the next scene and of its history entry are null.
         ISceneTransitionContext CreateRebootContext(IReadOnlyList<MainSceneBase> mainScenes, IReadOnlyList<ModuleSceneBase> moduleScenes)
         {
             var currentMainSceneId = currentEntry?.TransitionData.MainSceneId;
@@ -433,18 +405,7 @@ namespace Lighthouse.Scene
                 mainScenes.Select(x => x.MainSceneId).ToArray(),
                 moduleScenes.Select(x => x.ModuleSceneId).ToArray());
 
-            ISceneTransitionContext context = null;
-            try
-            {
-                context = sceneTransitionController.CreateRebootContext(sceneTransitionDiff, currentEntry?.Id);
-            }
-            catch (Exception e)
-            {
-                // For example an ISceneTransitionContextFactory of the product that needs the id of the next scene.
-                LHLogger.LogError($"[SceneManager] No context for the reboot. The scenes get a SceneTransitionContext instead.\n{e}");
-            }
-
-            return context ?? new SceneTransitionContext(
+            return sceneTransitionContextFactory.Create(
                 new RebootTransitionData(),
                 TransitionDirectionType.Back,
                 TransitionType.Exclusive,
@@ -453,7 +414,7 @@ namespace Lighthouse.Scene
                 null,
                 mainSceneManager,
                 moduleSceneManager,
-                null);
+                sceneCameraManager);
         }
 
         SceneHistoryEntryId IssueEntryId()
@@ -475,48 +436,7 @@ namespace Lighthouse.Scene
             // Copy the list: an observer may remove itself while being notified.
             foreach (var observer in historyObservers.ToArray())
             {
-                try
-                {
-                    observer.OnHistoryEntriesRemoved(removed);
-                }
-                catch (Exception e)
-                {
-                    // The transition or the reboot itself has not failed, and the other observers need their call.
-                    LHLogger.LogError($"[SceneManager] The scene history observer '{observer}' failed.\n{e}");
-                }
-            }
-        }
-
-        sealed class RebootHandle : IDisposable
-        {
-            SceneManager sceneManager;
-
-            public RebootHandle(SceneManager sceneManager)
-            {
-                this.sceneManager = sceneManager;
-                if (sceneManager.rebootCount == 0)
-                {
-                    sceneManager.sceneTransitionController.BlockInput();
-                }
-
-                sceneManager.rebootCount++;
-            }
-
-            public void Dispose()
-            {
-                if (sceneManager == null)
-                {
-                    return;
-                }
-
-                var owner = sceneManager;
-                sceneManager = null;
-
-                owner.rebootCount--;
-                if (owner.rebootCount == 0)
-                {
-                    owner.sceneTransitionController.UnblockInput();
-                }
+                observer.OnHistoryEntriesRemoved(removed);
             }
         }
     }

@@ -30,11 +30,11 @@ builder.RegisterExclusiveInput();
 
 Without `ExclusiveInputService`, a second finger can press another button, as with a standard `Button`.
 
-A key or a gamepad does not press the button while an `LHInputBlocker` or an `LHRaycastTargetObject` covers the center and the corners of its visible part, as during a scene transition or behind a dialog. A standard `Button` reacts there.
+A key or a gamepad does not press the button while an `LHInputBlocker` covers it, as during a scene transition. A standard `Button` reacts there. A dialog in front of the button does not stop them, so select an object of the dialog when it opens.
 
 ### LHButtonHitChecker
 
-Presses an `LHButton` from code, like a tap on the center of its visible part or on its pivot. Nothing happens when the button is not interactable or something covers it.
+Presses an `LHButton` from code, like a tap on its center. Nothing happens when the button is not interactable or something covers its center.
 
 ```csharp
 // For example for the back button of Android. Returns whether the button was pressed.

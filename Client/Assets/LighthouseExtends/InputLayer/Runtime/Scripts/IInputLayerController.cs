@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine.InputSystem;
 
 namespace LighthouseExtends.InputLayer
@@ -16,12 +15,12 @@ namespace LighthouseExtends.InputLayer
         void PushLayer(IInputLayer layer, InputActionMap actionMap);
 
         /// <summary>
-        /// Enables only these actions, and the layer receives no others. They can also be a whole InputActionMap.
-        /// A layer is above all layers with a lower priority, whichever was pushed last. With the same priority, the last one is on top.
+        /// Like PushLayer without a priority. A layer is above all layers with a lower priority, whichever was pushed last.
+        /// With the same priority, the last one is on top.
         /// </summary>
-        void PushLayer(IInputLayer layer, IEnumerable<InputAction> actions, int priority = 0)
+        void PushLayer(IInputLayer layer, InputActionMap actionMap, int priority)
         {
-            throw new NotSupportedException($"{GetType().Name} cannot push a layer with single actions.");
+            throw new NotSupportedException($"{GetType().Name} cannot push a layer with a priority.");
         }
 
         /// <summary>

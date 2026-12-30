@@ -1,14 +1,18 @@
 using System;
 using Cysharp.Threading.Tasks;
 using Lighthouse;
-using UnityEngine.Scripting;
+using VContainer;
 
 namespace LighthouseExtends.ScreenStack
 {
-    [Preserve]
     public sealed class ScreenStackModuleProxy : IScreenStackModule, IScreenStackModuleProxy
     {
         IScreenStackModuleImpl module;
+
+        [Inject]
+        public ScreenStackModuleProxy()
+        {
+        }
 
         UniTask IScreenStackModule.Enqueue(IScreenStackData screenStackData)
         {

@@ -9,7 +9,7 @@
 - [Step 5: Launcher scene and launch process](./step5.md)
 - [Step 6: Create scene files and register them in Build Settings](./step6.md)
 - [Step 7: Generate scene scripts](./step7.md)
-- [Step 8: Scene LifetimeScope and base class implementation](./step8.md)
+- [Step 8: Connect the scenes and start the app](./step8.md)
 - [Step 9: Dialogs (ScreenStack)](./step9.md)
 
 ---
@@ -154,7 +154,7 @@ namespace YourProduct.View.Scene.ModuleScene.ScreenStack
 }
 ```
 
-> As in [step 4](./step4.md#4-3-create-the-scripts), VContainer empties a new `*LifetimeScope.cs` when it is imported. Check the content of this file.
+> As in [step 4](./step4.md#4-2-create-the-scripts), VContainer empties a new `*LifetimeScope.cs` when it is imported. Check the content of this file.
 
 ### 9-4. Build the Module Scene
 
@@ -344,118 +344,12 @@ namespace YourProduct.View.Scene.MainScene.Home
 
 Add a button to `Home.unity` in the same way as in [step 8](./step8.md#8-2-add-a-button-to-the-title-scene) (Text Key: `HomeOpenDialog`) and assign it to **Open Dialog Button** of `HomeView`. Save the scene, open `Launcher.unity`, and press Play: the button of the home scene opens the dialog, and the button of the dialog closes it.
 
-### 9-7. Product-Wide Dialog Base Class (Recommended)
+### What Next
 
-> This section uses InputLayer and the classes of [step 8](./step8.md#8-7-product-wide-common-base-class-recommended).
+The app runs, and the rest belongs to your product. [LighthouseSample](https://github.com/lisearcheleeds/LighthouseSample) shows one way to do it:
 
-So far the `Back` action still reaches the scene behind the dialog. Give every dialog an input layer of its own:
+- base classes for all scenes and all dialogs of a product, with assets that are released with their scene
+- animations of scenes and dialogs
+- input layers, and going back with a key, also while a dialog is open
 
-```csharp
-// Assets/YourProduct/Runtime/Scripts/Input/DefaultScreenStackInputLayer.cs
-using System;
-
-namespace YourProduct.Input
-{
-    public class DefaultScreenStackInputLayer : DefaultSceneInputLayer
-    {
-        public DefaultScreenStackInputLayer(InputActions inputActions, Action onBack) : base(inputActions, onBack)
-        {
-        }
-
-        // The scene behind the dialog receives no input.
-        public override bool BlocksAllInput => true;
-    }
-}
-```
-
-```csharp
-// Assets/YourProduct/Runtime/Scripts/View/Base/YourProductScreenStackBase.cs
-using Cysharp.Threading.Tasks;
-using LighthouseExtends.InputLayer;
-using LighthouseExtends.ScreenStack;
-using VContainer;
-using YourProduct.Input;
-
-namespace YourProduct.View.Base
-{
-    public abstract class YourProductScreenStackBase : ScreenStackBase
-    {
-        IInputLayerController inputLayerController;
-        InputActions inputActions;
-        IInputLayer currentInputLayer;
-
-        [Inject]
-        public void Construct(IInputLayerController inputLayerController, InputActions inputActions)
-        {
-            this.inputLayerController = inputLayerController;
-            this.inputActions = inputActions;
-        }
-
-        // Override to close the dialog with the Back action.
-        protected virtual void OnBack()
-        {
-        }
-
-        public override async UniTask OnEnter(bool isResume)
-        {
-            await base.OnEnter(isResume);
-
-            currentInputLayer = new DefaultScreenStackInputLayer(inputActions, OnBack);
-
-            // The dialog only uses Back. The priority 1 keeps it above the scene, which has 0, whichever is pushed later.
-            inputLayerController.PushLayer(currentInputLayer, new[] { inputActions.Scene.Back }, 1);
-        }
-
-        public override async UniTask OnLeave()
-        {
-            // Still null when OnEnter has failed.
-            if (currentInputLayer != null)
-            {
-                inputLayerController.PopLayer(currentInputLayer);
-                currentInputLayer = null;
-            }
-
-            await base.OnLeave();
-        }
-    }
-}
-```
-
-```csharp
-// Assets/YourProduct/Runtime/Scripts/View/Dialog/Message/MessageDialog.cs
-using LighthouseExtends.ScreenStack;
-using UnityEngine;
-using VContainer;
-using YourProduct.View.Base;
-
-namespace YourProduct.View.Dialog.Message
-{
-    public sealed class MessageDialog : YourProductScreenStackBase, IScreenStackSetup<MessageData>
-    {
-        [SerializeField] MessageView messageView;
-
-        MessagePresenter presenter;
-
-        [Inject]
-        public void Construct(IObjectResolver objectResolver)
-        {
-            presenter = new MessagePresenter();
-            objectResolver.Inject(presenter);
-        }
-
-        public void Setup(MessageData screenStackData)
-        {
-            presenter.Bind(messageView, screenStackData);
-        }
-
-        protected override void OnBack()
-        {
-            presenter.Close();
-        }
-    }
-}
-```
-
-For new dialogs, choose `YourProductScreenStackBase` as **Base Class** in the generator window. The generated scripts do not close the dialog, so add `OnBack` and `Close` as in `MessageDialog` and `MessagePresenter`.
-
-To animate dialogs, override `PlayInAnimation`, `PlayOutAnimation` and the reset and end methods in the same base class and forward them to an `LHTransitionAnimator`. The out animation is also what hides a dialog when another one opens in front of it. See [ScreenStackBase Lifecycle](../readme.md#screenstackbase-lifecycle).
+The rules are in the feature reference, for example [SceneBase Lifecycle](../readme.md#scenebase-lifecycle), [Launch and Reboot](../readme.md#launch-and-reboot), [Scene Interception](../readme.md#scene-interception), [ScreenStackBase Lifecycle](../readme.md#screenstackbase-lifecycle) and [InputLayer](../readme.md#inputlayer).

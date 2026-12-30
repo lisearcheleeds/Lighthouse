@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -22,23 +21,10 @@ namespace LighthouseExtends.Animation
 
         CancellationTokenSource playCts;
 
-        public LHAnimationClipPlayer(Animator animator, AnimationClip[] animationClips) : this(animator, animationClips, null)
+        public LHAnimationClipPlayer(Animator animator, AnimationClip[] animationClips)
         {
-        }
-
-        /// <summary>
-        /// For a component: takes the Animator on the same GameObject when none is assigned.
-        /// </summary>
-        internal LHAnimationClipPlayer(Animator animator, AnimationClip[] animationClips, Component owner)
-        {
-            this.animator = animator == null && owner != null ? owner.GetComponent<Animator>() : animator;
+            this.animator = animator;
             this.animationClips = animationClips;
-
-            var clip = animationClips?.FirstOrDefault(x => x != null);
-            if (clip != null && this.animator == null)
-            {
-                Debug.LogError($"[LHAnimationClipPlayer] No Animator to play '{clip.name}' with. Assign an Animator, or add one to the GameObject of the component.", owner);
-            }
         }
 
         public void PlayAnimation(bool isRestart, bool isEndEvaluate, Action onComplete)
@@ -56,7 +42,7 @@ namespace LighthouseExtends.Animation
         {
             SetupContent();
 
-            if (!CanPlay())
+            if (!playableGraph.IsValid())
             {
                 return;
             }
@@ -79,12 +65,7 @@ namespace LighthouseExtends.Animation
 
                 await UniTask.WaitUntil(() => !playableGraph.IsValid() || playableGraph.IsDone(), cancellationToken: token);
 
-                if (!CanPlay())
-                {
-                    return;
-                }
-
-                if (isEndEvaluate && !token.IsCancellationRequested && ReferenceEquals(playCts, cts))
+                if (isEndEvaluate && !token.IsCancellationRequested && ReferenceEquals(playCts, cts) && playableGraph.IsValid())
                 {
                     SetToEnd(ref playableGraph);
                     playableGraph.Evaluate();
@@ -133,7 +114,7 @@ namespace LighthouseExtends.Animation
             SetupContent();
             CancelCurrentPlay();
 
-            if (CanPlay())
+            if (playableGraph.IsValid())
             {
                 animator.enabled = true;
 
@@ -174,15 +155,9 @@ namespace LighthouseExtends.Animation
             cts.Cancel();
         }
 
-        // Not without a clip, and not without an Animator. The Animator can also have been destroyed in the meantime.
-        bool CanPlay()
-        {
-            return playableGraph.IsValid() && animator != null;
-        }
-
         void SetupContent()
         {
-            if (!playableGraph.IsValid() && animator != null)
+            if (!playableGraph.IsValid())
             {
                 CreatePlayableGraph(ref playableGraph, animator, animationClips);
             }
@@ -190,7 +165,7 @@ namespace LighthouseExtends.Animation
 
         void ResetAnimationInternal()
         {
-            if (!CanPlay())
+            if (!playableGraph.IsValid())
             {
                 return;
             }
@@ -203,10 +178,8 @@ namespace LighthouseExtends.Animation
             animator.enabled = false;
         }
 
-        static void CreatePlayableGraph(ref PlayableGraph playableGraph, Animator animator, AnimationClip[] animationClips)
+        static void CreatePlayableGraph(ref PlayableGraph playableGraph, Animator animator, AnimationClip[] clips)
         {
-            // A slot in the Inspector can be empty.
-            var clips = animationClips?.Where(x => x != null).ToArray();
             if (clips == null || clips.Length == 0)
             {
                 return;
@@ -243,7 +216,7 @@ namespace LighthouseExtends.Animation
             {
                 var playable = root.GetInput(i);
                 var clip = ((AnimationClipPlayable)playable).GetAnimationClip();
-                if (clip != null && clip.isLooping)
+                if (clip.isLooping)
                 {
                     playable.SetTime(clip.length * 0.999999f);
                 }

@@ -24,11 +24,17 @@ namespace Lighthouse.Tests.EditMode
                 .Where(x => x.GetInterfaces().Any(i => i.Assembly == x.Assembly))
                 // The sequences create them with new.
                 .Where(x => !typeof(ISceneTransitionPhase).IsAssignableFrom(x) && !typeof(ISceneTransitionStep).IsAssignableFrom(x))
-                .Where(x => x.GetConstructor(Type.EmptyTypes) != null && !x.GetConstructors().Any(c => c.IsDefined(typeof(InjectAttribute), false)))
                 .ToArray();
 
             CollectionAssert.Contains(classes, typeof(MainSceneManager));
-            CollectionAssert.IsEmpty(classes.Where(x => !x.IsDefined(typeof(UnityEngine.Scripting.PreserveAttribute), false)), "These classes need [Preserve], or a constructor with [Inject].");
+            CollectionAssert.IsEmpty(classes.Where(x => x.GetConstructor(Type.EmptyTypes) != null && !IsConstructorKept(x)), "These classes need a constructor with [Inject].");
+        }
+
+        static bool IsConstructorKept(Type type)
+        {
+            // [Preserve] on the class keeps its default constructor. It is for the packages without a reference to VContainer.
+            return type.GetConstructors().Any(x => x.IsDefined(typeof(InjectAttribute), false))
+                || type.IsDefined(typeof(UnityEngine.Scripting.PreserveAttribute), false);
         }
     }
 }

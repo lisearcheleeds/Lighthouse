@@ -4,7 +4,6 @@ namespace LighthouseExtends.Addressable
 {
     internal sealed class AssetHandle<T> : IAssetHandle<T> where T : UnityEngine.Object
     {
-        // Raised once.
         internal event Action Disposed;
 
         bool disposed;

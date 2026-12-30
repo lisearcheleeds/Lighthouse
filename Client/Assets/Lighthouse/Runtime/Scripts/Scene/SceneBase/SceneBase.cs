@@ -10,12 +10,10 @@ namespace Lighthouse.Scene.SceneBase
     /// Abstract base MonoBehaviour that defines the scene lifecycle.
     /// Manages the Enter/Leave flow including OnSetup (called once on first enter),
     /// OnEnter, OnLeave, and in/out animation hooks.
-    /// A hook may end on another thread. The callers go on on the main thread.
     /// </summary>
     public abstract class SceneBase : MonoBehaviour
     {
         bool initialized;
-        bool isUnloaded;
 
         /// <summary>The last OnEnter has completed, and the scene has not been left since.</summary>
         internal bool IsEntered { get; private set; }
@@ -47,7 +45,6 @@ namespace Lighthouse.Scene.SceneBase
             {
                 initialized = true;
                 await OnSetup();
-                await UniTask.SwitchToMainThread();
 
                 // Another scene of the same transition may have failed in the meantime.
                 cancelToken.ThrowIfCancellationRequested();
@@ -55,9 +52,7 @@ namespace Lighthouse.Scene.SceneBase
 
             IsEntered = false;
             NeedsLeave = true;
-            isUnloaded = false;
             await OnEnter(context, cancelToken);
-            await UniTask.SwitchToMainThread();
             IsEntered = true;
         }
 
@@ -70,22 +65,6 @@ namespace Lighthouse.Scene.SceneBase
             }
 
             await OnLeave(context, cancelToken);
-            await UniTask.SwitchToMainThread();
-        }
-
-        /// <summary>
-        /// Calls OnUnload, but not again when the unload has failed after it and is tried once more, or is followed by a reboot.
-        /// </summary>
-        internal async UniTask Unload()
-        {
-            if (isUnloaded)
-            {
-                return;
-            }
-
-            isUnloaded = true;
-            await OnUnload();
-            await UniTask.SwitchToMainThread();
         }
 
         public virtual void ResetInAnimation(ISceneTransitionContext context)
@@ -97,7 +76,6 @@ namespace Lighthouse.Scene.SceneBase
             // NOTE: InAnimation events are independent because they are expected to wait in WhenAll().
             OnBeginInAnimation(context);
             await InAnimation(context);
-            await UniTask.SwitchToMainThread();
             OnCompleteInAnimation(context);
         }
 
@@ -106,7 +84,6 @@ namespace Lighthouse.Scene.SceneBase
             // NOTE: OutAnimation events are independent because they are expected to wait in WhenAll().
             OnBeginOutAnimation(context);
             await OutAnimation(context);
-            await UniTask.SwitchToMainThread();
             OnCompleteOutAnimation(context);
         }
 
@@ -128,7 +105,7 @@ namespace Lighthouse.Scene.SceneBase
 
         protected virtual UniTask OnEnter(ISceneTransitionContext context, CancellationToken cancelToken)
         {
-            // For a scene that calls this earlier than Enter, like the one of the screen stacks.
+            // A module scene can already be in use in OnEnter of the main scene, before its own Enter.
             NeedsLeave = true;
             return UniTask.CompletedTask;
         }

@@ -9,7 +9,7 @@
 - [Step 5: Launcher 场景及启动流程](./step5.md)
 - [Step 6: 创建场景文件并注册到 Build Settings](./step6.md)
 - [Step 7: 生成场景脚本](./step7.md)
-- [Step 8: 场景 LifetimeScope 及基类实现](./step8.md)
+- [Step 8: 连接场景并启动应用](./step8.md)
 - [Step 9: 对话框（ScreenStack）](./step9.md)
 
 ---
@@ -103,18 +103,18 @@ Assets/
 
 ```
 CanvasSceneObject        LHCanvasSceneObject
-├── SceneCamera          Camera, SceneCamera, UICameraFallback
+├── SceneCamera          Camera, SceneCamera
 └── EventSystem          EventSystem, InputSystemUIInputModule
 ```
 
 | 组件 | 字段 | 值 |
 |---|---|---|
 | Camera | Projection | Orthographic |
+| Camera | Render Type | Base。Lighthouse 会在运行时将该摄像机加入摄像机栈 |
 | Camera | Background Type | Solid Color |
 | Camera | Culling Mask | `UI`。如果包含其他图层，3D 对象会被绘制两次 |
 | SceneCamera | Scene Camera Type | `CameraUI` |
 | SceneCamera | Bind Camera | 同一 GameObject 上的 Camera |
-| UICameraFallback | Background Color | 黑色。两个场景中任意一个拥有专用摄像机时，在场景跳转期间 UI 会绘制在该颜色之上 |
 | LHCanvasSceneObject | Ui Camera | `SceneCamera` |
 | LHCanvasSceneObject | Ui Event System | `EventSystem` |
 

@@ -1,7 +1,8 @@
+using System;
 using System.Collections;
-using System.Text.RegularExpressions;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
+using Object = UnityEngine.Object;
 using UnityEngine;
 using UnityEngine.TestTools;
 
@@ -84,81 +85,30 @@ namespace LighthouseExtends.Animation.Tests.PlayMode
             Assert.AreEqual(1, completed);
         });
 
-        [UnityTest]
-        public IEnumerator EmptySlots_AreSkipped() => UniTask.ToCoroutine(async () =>
+        [Test]
+        public void NothingToPlay_EndsAtOnce([Values] bool hasList)
         {
-            using var player = new LHAnimationClipPlayer(Root.AddComponent<Animator>(), new[] { null, CreateClip(1f, 2f) });
-
-            await InTime(player.PlayAnimationAsync(true, true));
-
-            Assert.AreEqual(2f, X, 0.001f);
-        });
-
-        [UnityTest]
-        public IEnumerator NothingToPlay_EndsAtOnce([Values(null, 0, 1)] int? emptySlots) => UniTask.ToCoroutine(async () =>
-        {
-            using var player = new LHAnimationClipPlayer(null, emptySlots == null ? null : new AnimationClip[emptySlots.Value]);
+            using var player = new LHAnimationClipPlayer(null, hasList ? Array.Empty<AnimationClip>() : null);
 
             player.ResetAnimation();
             Assert.IsTrue(player.PlayAnimationAsync(true, true).Status.IsCompleted());
             player.Skip();
             player.Stop();
-            await UniTask.CompletedTask;
-        });
+        }
 
-        [UnityTest]
-        public IEnumerator Animator_ThatIsDestroyed_EndsThePlay([Values] bool isPlaying) => UniTask.ToCoroutine(async () =>
+#if UNITY_EDITOR
+        [Test]
+        public void Component_GetsTheAnimatorOfItsObjectWhenItIsAdded([Values(typeof(LHAnimationClipPlayerComponent), typeof(LHTransitionAnimator))] Type type)
         {
             var animator = Root.AddComponent<Animator>();
-            using var player = new LHAnimationClipPlayer(animator, new[] { CreateClip(1f, 2f) });
-            player.ResetAnimation();
-            var task = isPlaying ? player.PlayAnimationAsync(true, true) : UniTask.CompletedTask;
+            var component = Root.AddComponent(type);
 
-            Object.Destroy(animator);
-            await UniTask.Yield();
-            await InTime(task);
+            // The Editor calls it when a component is added in Edit Mode.
+            component.SendMessage("Reset");
 
-            player.ResetAnimation();
-            Assert.IsTrue(player.PlayAnimationAsync(true, true).Status.IsCompleted());
-            player.Skip();
-            player.Stop();
-        });
-
-        [UnityTest]
-        public IEnumerator Component_WithoutAnimator_UsesTheOneOnItsObject([Values] bool hasOne) => UniTask.ToCoroutine(async () =>
-        {
-            if (hasOne)
-            {
-                Root.AddComponent<Animator>();
-            }
-            else
-            {
-                LogAssert.Expect(LogType.Error, new Regex("No Animator to play 'From1To2' with"));
-            }
-
-            var player = Root.AddComponent<LHAnimationClipPlayerComponent>();
-            SetField(player, "animationClips", new[] { CreateClip(1f, 2f) });
-
-            await InTime(player.PlayAnimationAsync(true, true));
-            player.Skip();
-
-            Assert.AreEqual(hasOne ? 2f : 0f, X, 0.001f);
-        });
-
-        [UnityTest]
-        public IEnumerator Component_WithAnAssignedAnimator_UsesThatOne() => UniTask.ToCoroutine(async () =>
-        {
-            // The one on the object itself does not know the path of the clip.
-            var owner = new GameObject("Owner", typeof(Animator));
-            owner.transform.SetParent(Root.transform);
-            var player = owner.AddComponent<LHAnimationClipPlayerComponent>();
-            SetField(player, "animator", Root.AddComponent<Animator>());
-            SetField(player, "animationClips", new[] { CreateClip(1f, 2f) });
-
-            await InTime(player.PlayAnimationAsync(true, true));
-
-            Assert.AreEqual(2f, X, 0.001f);
-        });
+            Assert.AreSame(animator, new UnityEditor.SerializedObject(component).FindProperty("animator").objectReferenceValue);
+        }
+#endif
 
         Vector2 Position => Root.transform.Find("Target").localPosition;
     }

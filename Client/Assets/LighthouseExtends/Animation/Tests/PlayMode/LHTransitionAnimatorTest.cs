@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
@@ -167,32 +166,6 @@ namespace LighthouseExtends.Animation.Tests.PlayMode
             await InTime(isIn ? animator.InAnimation() : animator.OutAnimation());
 
             Assert.AreEqual(isIn ? 2f : 4f, X, 0.001f);
-        });
-
-        [UnityTest]
-        public IEnumerator Animation_WithoutAssignedAnimator_UsesTheOneOnTheSameObject() => UniTask.ToCoroutine(async () =>
-        {
-            SetUpClips();
-            SetField(animator, "animator", null);
-
-            await InTime(animator.InAnimation());
-            Assert.AreEqual(2f, X, 0.001f);
-
-            await InTime(animator.OutAnimation());
-            Assert.AreEqual(4f, X, 0.001f);
-        });
-
-        [UnityTest]
-        public IEnumerator Animation_WithoutAnimator_IsReportedAndPlaysNothing() => UniTask.ToCoroutine(async () =>
-        {
-            SetField(animator, "inAnimationClips", new[] { CreateClip(1f, 2f) });
-            LogAssert.Expect(LogType.Error, new Regex("No Animator to play 'From1To2' with"));
-
-            animator.ResetInAnimation();
-            await InTime(animator.InAnimation());
-            animator.EndInAnimation();
-
-            Assert.AreEqual(0f, X);
         });
 
 #if UNITY_EDITOR

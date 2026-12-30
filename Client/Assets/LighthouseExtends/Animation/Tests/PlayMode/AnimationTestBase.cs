@@ -2,8 +2,8 @@ using System;
 using System.Reflection;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
-using UnityEngine;
 using Object = UnityEngine.Object;
+using UnityEngine;
 
 namespace LighthouseExtends.Animation.Tests.PlayMode
 {

@@ -31,7 +31,6 @@ namespace Lighthouse.Editor.PostProcess.SceneEditor
             EditorApplication.delayCall += () => Setup(LighthouseEditor.GetOrCreateSettings<SceneEditSettings>());
         }
 
-        // Tests call this with their own settings, also in batch mode.
         internal static void Setup(SceneEditSettings settings)
         {
             Settings = settings;
@@ -72,8 +71,6 @@ namespace Lighthouse.Editor.PostProcess.SceneEditor
             UpdateEditorOnlyObject(EditorApplication.isPlaying || EditorApplication.isPlayingOrWillChangePlaymode);
         }
 
-        // Tests call this instead of entering Play Mode. A cancelled entry would leave Application.exitCancellationToken
-        // cancelled until the next one, and other tests need that token.
         internal static void UpdateEditorOnlyObject(bool isPlayMode)
         {
             DestroyEditorOnlyObject();

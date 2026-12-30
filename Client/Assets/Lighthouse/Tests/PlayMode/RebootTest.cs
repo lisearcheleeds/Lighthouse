@@ -148,32 +148,20 @@ namespace Lighthouse.Tests.PlayMode
         });
 
         [UnityTest]
-        public IEnumerator Reboot_DoesNotWaitForeverForAScene() => UniTask.ToCoroutine(async () =>
+        public IEnumerator Reboot_WaitsForOnLeave() => UniTask.ToCoroutine(async () =>
         {
             await LaunchAndGoTo(Home);
-            AfterCall = call => call == "Home.OnLeave" ? UniTask.Never(CancellationToken.None) : UniTask.CompletedTask;
+            var isLeaving = true;
+            AfterCall = call => call == "Home.OnLeave" ? UniTask.WaitWhile(() => isLeaving) : UniTask.CompletedTask;
 
-            // The other scenes get their calls after that, but there is no time left for them.
-            foreach (var call in RebootCalls.Skip(1))
-            {
-                LogAssert.Expect(LogType.Error, new Regex($"{call.Split('.')[1]} did not end in time"));
-            }
+            var rebooting = launcher.Reboot();
+            await UniTask.DelayFrame(10);
 
-            // The game may be paused.
-            Time.timeScale = 0;
-            var startTime = Time.realtimeSinceStartup;
-            try
-            {
-                await launcher.Reboot();
-            }
-            finally
-            {
-                Time.timeScale = 1;
-            }
+            CollectionAssert.Contains(Calls, "Home.OnLeave");
+            CollectionAssert.DoesNotContain(Calls, "Home.OnUnload");
+            isLeaving = false;
+            await rebooting;
 
-            // The limit is 5 seconds.
-            Assert.Less(Time.realtimeSinceStartup - startTime, 10);
-            CollectionAssert.IsSubsetOf(RebootCalls, Calls);
             await AssertStartedAgain();
         });
 
@@ -222,7 +210,7 @@ namespace Lighthouse.Tests.PlayMode
             await AssertStartedAgain();
         });
 
-        // As behind a wrapper that a product has written for 1.1.0, without GetLoadedScenes.
+        // As behind a wrapper that a product has written for 1.1.0.
         [UnityTest]
         public IEnumerator PreReboot_OfTheMainSceneManagerAlone_SavesTheSceneOnScreen() => UniTask.ToCoroutine(async () =>
         {
@@ -232,7 +220,6 @@ namespace Lighthouse.Tests.PlayMode
             await mainSceneManager.PreReboot();
 
             CollectionAssert.AreEqual(new[] { "Home.SaveSceneState" }, Calls);
-            CollectionAssert.IsEmpty(mainSceneManager.GetLoadedScenes());
         });
 
         [UnityTest]
@@ -297,26 +284,15 @@ namespace Lighthouse.Tests.PlayMode
         });
 
         [UnityTest]
-        public IEnumerator FailedOnPreReboot_KeepsTheSceneOnScreen([Values] bool isOnAnotherThread) => UniTask.ToCoroutine(async () =>
+        public IEnumerator FailedOnPreReboot_KeepsTheSceneOnScreen() => UniTask.ToCoroutine(async () =>
         {
             await LaunchAndGoTo(Home);
-            AfterCall = async call =>
-            {
-                if (call == "Process.OnPreReboot")
-                {
-                    if (isOnAnotherThread)
-                    {
-                        await EndOnAnotherThread();
-                    }
-
-                    throw new InvalidOperationException("From the test");
-                }
-            };
+            Actions["Process.OnPreReboot"] = () => throw new InvalidOperationException("From the test");
 
             var exception = await CatchException(launcher.Reboot());
 
             Assert.AreEqual("From the test", exception?.Message);
-            CollectionAssert.IsEmpty(CallsOnAnotherThread);
+            Actions.Clear();
             AssertCalls(new[] { "Home", "Header", "Launcher" }, "Home.SaveSceneState");
             AssertScenes("Background Header Home", "Shop");
             Assert.AreEqual(0, InputBlockCount);
@@ -338,59 +314,11 @@ namespace Lighthouse.Tests.PlayMode
             await AssertStartedAgain();
         });
 
-        [UnityTest]
-        public IEnumerator CallsThatEndOnAnotherThread_AreFollowedByCallsOnTheMainThread() => UniTask.ToCoroutine(async () =>
-        {
-            AfterCall = _ => EndOnAnotherThread();
-
-            await launcher.Launch();
-            await TransitionTo(Home);
-            await TransitionTo(Shop);
-            await sceneManager.BackScene();
-            await sceneManager.BackScene();
-            await launcher.Reboot();
-
-            CollectionAssert.IsEmpty(CallsOnAnotherThread);
-            await AssertStartedAgain();
-        });
-
-        [UnityTest]
-        public IEnumerator CallThatFailsOnAnotherThread_FreesTheInput([Values("Home.LoadSceneState", "Home.OnLoad", "Home.OnEnter")] string failingCall) => UniTask.ToCoroutine(async () =>
-        {
-            await launcher.Launch();
-            AfterCall = async call =>
-            {
-                if (call == failingCall)
-                {
-                    await EndOnAnotherThread();
-                    throw new InvalidOperationException("From the test");
-                }
-            };
-            LogAssert.Expect(LogType.Error, new Regex("From the test"));
-
-            var exception = await CatchException(TransitionTo(Home));
-
-            Assert.AreEqual("From the test", exception?.Message);
-            Assert.AreEqual(0, InputBlockCount);
-            CollectionAssert.IsEmpty(CallsOnAnotherThread);
-            AfterCall = null;
-
-            await launcher.Reboot();
-            await AssertStartedAgain();
-        });
-
         protected override void Configure(IContainerBuilder builder)
         {
             base.Configure(builder);
             builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
             builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();
-        }
-
-        static async UniTask EndOnAnotherThread()
-        {
-            // Not at once, or the caller goes on without a wait.
-            await UniTask.Yield();
-            await UniTask.SwitchToThreadPool();
         }
 
         async UniTask LaunchAndGoTo(MainSceneId mainSceneId)

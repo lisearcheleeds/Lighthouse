@@ -5,10 +5,10 @@ namespace LighthouseExtends.TextTable.Editor
 {
     /// <summary>
     /// Gives the TextTable window access to one kind of component that shows a text of the table.
-    /// The package that owns the component implements this in its editor assembly, so TextTable does not depend on that package.
-    /// The window creates every implementation by itself. It needs a constructor without parameters.
+    /// The TextMeshPro package implements this in its editor assembly, so TextTable does not depend on that package.
+    /// The window creates every implementation by itself.
     /// </summary>
-    public interface ITextKeyComponentProvider
+    interface ITextKeyComponentProvider
     {
         /// <summary>
         /// Returns the components of the GameObject and all of its children, inactive ones included.

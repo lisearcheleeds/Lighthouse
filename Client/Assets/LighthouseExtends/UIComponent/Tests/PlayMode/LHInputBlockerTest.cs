@@ -1,11 +1,9 @@
-using System.Collections;
 using System.Reflection;
 using Lighthouse.Input;
 using LighthouseExtends.UIComponent.InputBlocker;
 using NUnit.Framework;
-using UnityEngine;
-using UnityEngine.TestTools;
 using Object = UnityEngine.Object;
+using UnityEngine;
 
 namespace LighthouseExtends.UIComponent.Tests.PlayMode
 {
@@ -17,18 +15,13 @@ namespace LighthouseExtends.UIComponent.Tests.PlayMode
         GameObject root;
         GameObject blockerObject;
         Canvas canvas;
-        LHInputBlocker component;
         IInputBlocker inputBlocker;
 
         bool IsBlocked
         {
             get
             {
-                if (inputBlocker.IsBlocked)
-                {
-                    Assert.IsTrue(blockerObject.activeSelf);
-                }
-
+                Assert.AreEqual(inputBlocker.IsBlocked, blockerObject.activeSelf);
                 return inputBlocker.IsBlocked;
             }
         }
@@ -42,7 +35,7 @@ namespace LighthouseExtends.UIComponent.Tests.PlayMode
             blockerObject.transform.SetParent(root.transform);
             blockerObject.SetActive(false);
 
-            component = root.AddComponent<LHInputBlocker>();
+            var component = root.AddComponent<LHInputBlocker>();
             SetField(component, "blockerCanvas", canvas);
             SetField(component, "blockerObject", blockerObject);
             SetField(component, "systemBlockSortingOrder", SystemOrder);
@@ -151,36 +144,6 @@ namespace LighthouseExtends.UIComponent.Tests.PlayMode
             system.Dispose();
             Assert.AreEqual(DefaultOrder, canvas.sortingOrder);
             Assert.IsTrue(IsBlocked);
-        }
-
-        [UnityTest]
-        public IEnumerator Screen_IsCoveredUntilTheEndOfTheFrameInWhichTheLastBlockEnds()
-        {
-            inputBlocker.Block<OwnerA>().Dispose();
-            Assert.IsTrue(blockerObject.activeSelf);
-
-            yield return null;
-            Assert.IsFalse(blockerObject.activeSelf);
-        }
-
-        [UnityTest]
-        public IEnumerator Screen_StaysCovered_WhenTheNextBlockBeginsInTheSameFrame()
-        {
-            inputBlocker.Block<OwnerA>().Dispose();
-            inputBlocker.Block<OwnerB>();
-
-            yield return null;
-            Assert.IsTrue(IsBlocked);
-        }
-
-        // Such a component has no end of the frame.
-        [Test]
-        public void Screen_IsUncoveredAtOnce_WhenTheBlockerIsDisabled()
-        {
-            component.enabled = false;
-            inputBlocker.Block<OwnerA>().Dispose();
-
-            Assert.IsFalse(blockerObject.activeSelf);
         }
 
         [Test]

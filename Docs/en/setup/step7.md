@@ -9,7 +9,7 @@
 - [Step 5: Launcher scene and launch process](./step5.md)
 - [Step 6: Create scene files and register them in Build Settings](./step6.md)
 - [Step 7: Generate scene scripts](./step7.md)
-- [Step 8: Scene LifetimeScope and base class implementation](./step8.md)
+- [Step 8: Connect the scenes and start the app](./step8.md)
 - [Step 9: Dialogs (ScreenStack)](./step9.md)
 
 ---
@@ -47,5 +47,5 @@ A module scene has the same files. Its scene class is `BackgroundModuleScene`, a
 
 These files are yours, so change them as you like. If you press **Generate** again for a scene that you have changed, a dialog lists the files that would be overwritten. **Cancel** keeps all of them.
 
-> By customizing templates, you can generate scripts that inherit a product-wide common base class or have another structure.  
-> See **Scene Script Templates** in `GenerateSettings` for details.
+> Your own abstract base classes appear in **Base Class** by themselves.  
+> To generate another structure, create a template with **Assets > Create > Lighthouse > Scene Script Template** and add it to **Scene Script Templates** of `GenerateSettings`. The Inspector of the template lists the placeholders.

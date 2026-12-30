@@ -34,8 +34,9 @@ namespace Lighthouse.Scene
 
         /// <summary>
         /// The main scenes that are loaded now, entered or not. A reboot saves and leaves them.
+        /// The default is for a class of the product that implements this interface itself. It ends its scenes in PreReboot.
         /// </summary>
-        IReadOnlyList<MainSceneBase> GetLoadedScenes()
+        internal IReadOnlyList<MainSceneBase> GetLoadedScenes()
         {
             return Array.Empty<MainSceneBase>();
         }

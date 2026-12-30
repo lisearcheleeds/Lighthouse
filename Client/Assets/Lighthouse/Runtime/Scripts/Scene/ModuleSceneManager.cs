@@ -6,19 +6,23 @@ using Cysharp.Threading.Tasks;
 using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
 using UnityEngine;
-using UnityEngine.Scripting;
+using VContainer;
 
 namespace Lighthouse.Scene
 {
     /// <summary>
     /// Implements IModuleSceneManager, tracking loaded module scenes in a list and applying Diff-based load/unload.
     /// </summary>
-    [Preserve]
     public class ModuleSceneManager : IModuleSceneManager
     {
         Func<IDisposable> enqueueParentLifetimeScope;
 
         readonly List<ModuleSceneBase> loadedSceneModules = new();
+
+        [Inject]
+        public ModuleSceneManager()
+        {
+        }
 
         void IModuleSceneManager.SetEnqueueParentLifetimeScope(Func<IDisposable> enqueueParentLifetimeScope)
         {
@@ -77,14 +81,14 @@ namespace Lighthouse.Scene
                 return;
             }
 
-            using (SceneLoadGuard.EnqueueParentLifetimeScope(enqueueParentLifetimeScope, nameof(ModuleSceneManager)))
+            using (SceneLoader.EnqueueParentLifetimeScope(enqueueParentLifetimeScope, nameof(ModuleSceneManager)))
             {
                 var sceneIds = context.SceneTransitionDiff.LoadSceneModuleIds;
-                var scenes = await SceneLoadGuard.LoadScenes<ModuleSceneBase>(sceneIds.Select(x => x.Name), nameof(ModuleSceneManager));
+                var scenes = await SceneLoader.LoadScenes<ModuleSceneBase>(sceneIds.Select(x => x.Name), nameof(ModuleSceneManager));
 
                 foreach (var (sceneId, scene) in sceneIds.Zip(scenes, (sceneId, scene) => (sceneId, scene)))
                 {
-                    SceneLoadGuard.ThrowIfDifferentId(sceneId, scene.ModuleSceneId, scene, nameof(ModuleSceneManager));
+                    SceneLoader.ThrowIfDifferentId(sceneId, scene.ModuleSceneId, scene, nameof(ModuleSceneManager));
                     loadedSceneModules.Add(scene);
                 }
             }
@@ -98,14 +102,16 @@ namespace Lighthouse.Scene
             }
 
             var unloadSceneModules = loadedSceneModules.Where(x => context.SceneTransitionDiff.UnloadSceneModuleIds.Contains(x.ModuleSceneId)).ToArray();
-            await UniTask.WhenAll(unloadSceneModules.Select(s => s.Unload()));
 
-            await UniTask.WhenAll(unloadSceneModules.Select(s => UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(s.ModuleSceneId.Name).ToUniTask()));
-
+            // Before OnUnload, so that a reboot does not call it again when the unload fails.
             foreach (var unloadSceneModule in unloadSceneModules)
             {
                 loadedSceneModules.Remove(unloadSceneModule);
             }
+
+            await UniTask.WhenAll(unloadSceneModules.Select(s => s.OnUnload()));
+
+            await UniTask.WhenAll(unloadSceneModules.Select(s => UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(s.ModuleSceneId.Name).ToUniTask()));
         }
 
         async UniTask IModuleSceneManager.Enter(ISceneTransitionContext context, CancellationToken cancellationToken)

@@ -9,7 +9,7 @@
 - [Step 5: Launcher シーンと起動処理](./step5.md)
 - [Step 6: シーンファイルの作成と Build Settings への登録](./step6.md)
 - [Step 7: シーンスクリプトの生成](./step7.md)
-- [Step 8: シーンの LifetimeScope と基底クラスの実装](./step8.md)
+- [Step 8: シーンの接続とアプリの起動](./step8.md)
 - [Step 9: ダイアログ（ScreenStack）](./step9.md)
 
 ---
@@ -154,7 +154,7 @@ namespace YourProduct.View.Scene.ModuleScene.ScreenStack
 }
 ```
 
-> [Step 4](./step4.md#4-3-スクリプトの作成) と同じように、VContainer は新しい `*LifetimeScope.cs` を読み込み時に空にします。このファイルの中身を確認してください。
+> [Step 4](./step4.md#4-2-スクリプトの作成) と同じように、VContainer は新しい `*LifetimeScope.cs` を読み込み時に空にします。このファイルの中身を確認してください。
 
 ### 9-4. モジュールシーンの作成
 
@@ -344,118 +344,12 @@ namespace YourProduct.View.Scene.MainScene.Home
 
 [Step 8](./step8.md#8-2-タイトルシーンにボタンを追加) と同じように `Home.unity` にボタンを追加し（Text Key: `HomeOpenDialog`）、`HomeView` の **Open Dialog Button** に設定します。シーンを保存し、`Launcher.unity` を開いて再生すると、ホームシーンのボタンでダイアログが開き、ダイアログのボタンで閉じます。
 
-### 9-7. プロダクト共通のダイアログ基底クラス（推奨）
+### 次のステップ
 
-> この節では、InputLayer と [Step 8](./step8.md#8-7-プロダクト共通の基底クラス推奨) のクラスを使います。
+アプリはこれで動きます。ここから先は、それぞれのプロダクトで決めることです。[LighthouseSample](https://github.com/lisearcheleeds/LighthouseSample) に、次のような例があります。
 
-このままでは、`Back` アクションがダイアログの後ろのシーンに届きます。ダイアログごとに専用の InputLayer を持たせます。
+- プロダクトのすべてのシーンとすべてのダイアログの基底クラスと、シーンと一緒に解放されるアセット
+- シーンとダイアログのアニメーション
+- 入力レイヤーと、キー操作で前の画面へ戻る処理（ダイアログを開いているときも含む）
 
-```csharp
-// Assets/YourProduct/Runtime/Scripts/Input/DefaultScreenStackInputLayer.cs
-using System;
-
-namespace YourProduct.Input
-{
-    public class DefaultScreenStackInputLayer : DefaultSceneInputLayer
-    {
-        public DefaultScreenStackInputLayer(InputActions inputActions, Action onBack) : base(inputActions, onBack)
-        {
-        }
-
-        // ダイアログの後ろのシーンには入力が届きません。
-        public override bool BlocksAllInput => true;
-    }
-}
-```
-
-```csharp
-// Assets/YourProduct/Runtime/Scripts/View/Base/YourProductScreenStackBase.cs
-using Cysharp.Threading.Tasks;
-using LighthouseExtends.InputLayer;
-using LighthouseExtends.ScreenStack;
-using VContainer;
-using YourProduct.Input;
-
-namespace YourProduct.View.Base
-{
-    public abstract class YourProductScreenStackBase : ScreenStackBase
-    {
-        IInputLayerController inputLayerController;
-        InputActions inputActions;
-        IInputLayer currentInputLayer;
-
-        [Inject]
-        public void Construct(IInputLayerController inputLayerController, InputActions inputActions)
-        {
-            this.inputLayerController = inputLayerController;
-            this.inputActions = inputActions;
-        }
-
-        // Back アクションでダイアログを閉じる場合にオーバーライドします。
-        protected virtual void OnBack()
-        {
-        }
-
-        public override async UniTask OnEnter(bool isResume)
-        {
-            await base.OnEnter(isResume);
-
-            currentInputLayer = new DefaultScreenStackInputLayer(inputActions, OnBack);
-
-            // ダイアログが使うのは Back だけです。優先度が 1 なので、どちらを後にプッシュしても、優先度 0 のシーンより上に残ります。
-            inputLayerController.PushLayer(currentInputLayer, new[] { inputActions.Scene.Back }, 1);
-        }
-
-        public override async UniTask OnLeave()
-        {
-            // OnEnter が途中で失敗した場合は、null のままです。
-            if (currentInputLayer != null)
-            {
-                inputLayerController.PopLayer(currentInputLayer);
-                currentInputLayer = null;
-            }
-
-            await base.OnLeave();
-        }
-    }
-}
-```
-
-```csharp
-// Assets/YourProduct/Runtime/Scripts/View/Dialog/Message/MessageDialog.cs
-using LighthouseExtends.ScreenStack;
-using UnityEngine;
-using VContainer;
-using YourProduct.View.Base;
-
-namespace YourProduct.View.Dialog.Message
-{
-    public sealed class MessageDialog : YourProductScreenStackBase, IScreenStackSetup<MessageData>
-    {
-        [SerializeField] MessageView messageView;
-
-        MessagePresenter presenter;
-
-        [Inject]
-        public void Construct(IObjectResolver objectResolver)
-        {
-            presenter = new MessagePresenter();
-            objectResolver.Inject(presenter);
-        }
-
-        public void Setup(MessageData screenStackData)
-        {
-            presenter.Bind(messageView, screenStackData);
-        }
-
-        protected override void OnBack()
-        {
-            presenter.Close();
-        }
-    }
-}
-```
-
-新しいダイアログでは、生成ウィンドウの **Base Class** で `YourProductScreenStackBase` を選びます。生成されたスクリプトにはダイアログを閉じる処理がないので、`MessageDialog` と `MessagePresenter` と同じように、`OnBack` と `Close` を追加してください。
-
-ダイアログを動かすには、同じ基底クラスで `PlayInAnimation`・`PlayOutAnimation` と、リセットと終了のメソッドをオーバーライドし、`LHTransitionAnimator` に渡します。別のダイアログが前に開いた時にダイアログを隠すのも、Out アニメーションの役目です。[ScreenStackBase ライフサイクル](../readme.md#screenstackbase-ライフサイクル) を見てください。
+規則は機能リファレンスにあります。たとえば [SceneBase ライフサイクル](../readme.md#scenebase-ライフサイクル)、[起動と再起動](../readme.md#起動と再起動)、[シーンのインターセプト](../readme.md#シーンのインターセプト)、[ScreenStackBase ライフサイクル](../readme.md#screenstackbase-ライフサイクル)、[InputLayer](../readme.md#inputlayer) を見てください。

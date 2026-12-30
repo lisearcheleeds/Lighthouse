@@ -1,6 +1,6 @@
 # Lighthouse Extends — InputLayer
 
-Stack-based input dispatch over `InputActionAsset`. Events are dispatched from the top layer downward and stop when consumed (`return true`) or blocked (`BlocksAllInput = true`). The `canceled` of an action always reaches the layers that received its `started` or `performed`. An action is disabled on pop only when no remaining layer uses it.
+Stack-based input dispatch over `InputActionAsset`. Events are dispatched from the top layer downward and stop when consumed (`return true`) or blocked (`BlocksAllInput = true`). The `canceled` of an action always reaches the layers that received its `started` or `performed`. An `InputActionMap` is disabled on pop only when no remaining layer uses it.
 
 **Version:** 1.2.0 · **Unity:** 6000.0+
 
@@ -18,6 +18,8 @@ Stack-based input dispatch over `InputActionAsset`. Events are dispatched from t
 ## Quick Start
 
 ### Register with VContainer
+
+Create an asset with **Assets > Create > Input Actions**, and turn on **Generate C# Class** in its Inspector.
 
 ```csharp
 // InputActions is the C# class that Unity generates from your Input Actions asset
@@ -66,8 +68,7 @@ public class HomeInputLayer : IInputLayer
 
 ```csharp
 inputLayerController.PushLayer(myLayer, myActionMap);           // ActionMap auto-enabled. The layer receives every enabled action, also of other maps
-inputLayerController.PushLayer(myLayer, new[] { myAction });    // enables only these actions, and the layer receives no others
-inputLayerController.PushLayer(myLayer, new[] { myAction }, 1); // stays above the layers with a lower priority (default: 0)
+inputLayerController.PushLayer(myLayer, myActionMap, 1);        // the higher priority is on top (default: 0), for example a dialog that opens during a transition
 inputLayerController.PopLayer();                                // removes the layer that was pushed last
 inputLayerController.PopLayer(myLayer);                         // removes specific layer by reference
 ```

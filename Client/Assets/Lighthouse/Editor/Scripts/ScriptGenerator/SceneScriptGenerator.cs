@@ -2,15 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using Lighthouse.Editor.ScriptableObject;
 using Lighthouse.Scene.SceneBase;
 using UnityEditor;
 using UnityEditor.Compilation;
-using UnityEditor.PackageManager;
-using UnityEngine;
-using Lighthouse;
-using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
 namespace Lighthouse.Editor.ScriptGenerator
 {
@@ -31,8 +26,6 @@ namespace Lighthouse.Editor.ScriptGenerator
     /// </summary>
     public static class SceneScriptGenerator
     {
-        const string OutputDirective = "#OUTPUT ";
-
         public static bool IsCompiling => EditorApplication.isCompiling;
 
         public static bool HasCompileErrors()
@@ -153,52 +146,10 @@ namespace Lighthouse.Editor.ScriptGenerator
             };
 
             var outputAssetDir = $"{outputRoot}/{sceneTypeName}/{sceneName}";
-            var templateFsDir = AssetPathToFsPath(templateDirPath);
-            var txtFiles = Directory.GetFiles(templateFsDir, "*.txt", SearchOption.TopDirectoryOnly);
-            var files = new List<(string AssetPath, string Content)>();
-
-            foreach (var txtFilePath in txtFiles)
+            if (ScriptTemplateWriter.Write(templateDirPath, outputAssetDir, replacements, canOverwrite))
             {
-                var allText = File.ReadAllText(txtFilePath, Encoding.UTF8);
-                var firstNewlineIndex = allText.IndexOf('\n');
-                if (firstNewlineIndex < 0)
-                {
-                    LHLogger.LogWarning($"[SceneScriptGenerator] Template '{Path.GetFileName(txtFilePath)}' is empty or has no newline. Skipping.");
-                    continue;
-                }
-
-                var firstLine = allText.Substring(0, firstNewlineIndex).TrimEnd('\r');
-                if (!firstLine.StartsWith(OutputDirective))
-                {
-                    LHLogger.LogWarning($"[SceneScriptGenerator] Template '{Path.GetFileName(txtFilePath)}' is missing '{OutputDirective}' directive on the first line. Skipping.");
-                    continue;
-                }
-
-                var outputFileNamePattern = firstLine.Substring(OutputDirective.Length).Trim();
-                var outputFileName = replacements.Aggregate(outputFileNamePattern, (current, pair) => current.Replace(pair.Key, pair.Value));
-                var templateContent = allText.Substring(firstNewlineIndex + 1);
-                if (templateContent.Length == 0)
-                {
-                    continue;
-                }
-
-                var content = replacements.Aggregate(templateContent, (current, pair) => current.Replace(pair.Key, pair.Value));
-                files.Add(($"{outputAssetDir}/{outputFileName}", RemoveNeedlessUsings(content)));
+                LHLogger.Log($"[SceneScriptGenerator] Generated scene scripts for '{sceneName}' at {outputAssetDir}");
             }
-
-            var changedFiles = files.Where(file => HasOtherContent(file.AssetPath, file.Content)).Select(file => file.AssetPath).ToArray();
-            if (0 < changedFiles.Length && !canOverwrite(changedFiles))
-            {
-                return;
-            }
-
-            Directory.CreateDirectory(AssetPathToFsPath(outputAssetDir));
-            foreach (var (assetPath, content) in files)
-            {
-                WriteFile(content, assetPath);
-            }
-
-            LHLogger.Log($"[SceneScriptGenerator] Generated scene scripts for '{sceneName}' at {outputAssetDir}");
         }
 
         public static string GetTemplateValidationError(GenerateSettings settings)
@@ -225,7 +176,7 @@ namespace Lighthouse.Editor.ScriptGenerator
                 return $"Template directory is not configured in \"{template.TemplateName}\".";
             }
 
-            var fsDirPath = AssetPathToFsPath(dirPath);
+            var fsDirPath = ScriptTemplateWriter.AssetPathToFsPath(dirPath);
             if (!Directory.Exists(fsDirPath))
             {
                 return $"Template directory does not exist: {dirPath}";
@@ -238,67 +189,6 @@ namespace Lighthouse.Editor.ScriptGenerator
             }
 
             return null;
-        }
-
-        // A base class without a namespace, or in a namespace that the template uses anyway, leaves a line that the compiler rejects or warns about.
-        static string RemoveNeedlessUsings(string content)
-        {
-            var usings = new HashSet<string> { "using ;" };
-            return string.Join("\n", content.Split('\n').Where(line => !line.StartsWith("using ") || usings.Add(line.TrimEnd())));
-        }
-
-        static bool HasOtherContent(string assetPath, string content)
-        {
-            var fsPath = AssetPathToFsPath(assetPath);
-            return File.Exists(fsPath) && File.ReadAllText(fsPath, Encoding.UTF8) != content;
-        }
-
-        static void WriteFile(string content, string assetPath)
-        {
-            var fsPath = AssetPathToFsPath(assetPath);
-            if (HasOtherContent(assetPath, content))
-            {
-                LHLogger.LogWarning($"[SceneScriptGenerator] Overwriting: {Path.GetFileName(fsPath)}");
-            }
-            else if (File.Exists(fsPath))
-            {
-                return;
-            }
-
-            WriteAndImport(content, fsPath, assetPath);
-
-            // While a new *LifetimeScope.cs is imported, VContainer replaces its content with an empty class
-            // (see VContainerSettings.DisableScriptModifier). Put the generated code back.
-            if (File.ReadAllText(fsPath, Encoding.UTF8) != content)
-            {
-                WriteAndImport(content, fsPath, assetPath);
-            }
-        }
-
-        static void WriteAndImport(string content, string fsPath, string assetPath)
-        {
-            File.WriteAllText(fsPath, content, new UTF8Encoding(false));
-            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
-        }
-
-        static string AssetPathToFsPath(string assetPath)
-        {
-            if (assetPath.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase))
-            {
-                return Path.GetFullPath(Path.Combine(Application.dataPath, assetPath.Substring("Assets/".Length)));
-            }
-
-            if (assetPath.StartsWith("Packages/", StringComparison.OrdinalIgnoreCase))
-            {
-                var info = PackageInfo.FindForAssetPath(assetPath);
-                if (info != null)
-                {
-                    var relative = assetPath.Substring($"Packages/{info.name}/".Length);
-                    return Path.GetFullPath(Path.Combine(info.resolvedPath, relative));
-                }
-            }
-
-            return Path.GetFullPath(Path.Combine(Application.dataPath, assetPath));
         }
 
         // Remove generic arity suffix (e.g. "MainSceneBase`1" -> "MainSceneBase")

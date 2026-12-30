@@ -9,7 +9,7 @@
 - [Step 5: Launcher 场景及启动流程](./step5.md)
 - [Step 6: 创建场景文件并注册到 Build Settings](./step6.md)
 - [Step 7: 生成场景脚本](./step7.md)
-- [Step 8: 场景 LifetimeScope 及基类实现](./step8.md)
+- [Step 8: 连接场景并启动应用](./step8.md)
 - [Step 9: 对话框（ScreenStack）](./step9.md)
 
 ---

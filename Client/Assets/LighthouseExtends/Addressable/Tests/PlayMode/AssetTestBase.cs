@@ -4,13 +4,13 @@ using System.Collections.Generic;
 using System.Linq;
 using Cysharp.Threading.Tasks;
 using NUnit.Framework;
+using Object = UnityEngine.Object;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.AddressableAssets.ResourceLocators;
 using UnityEngine.ResourceManagement.ResourceLocations;
 using UnityEngine.ResourceManagement.ResourceProviders;
 using UnityEngine.TestTools;
-using Object = UnityEngine.Object;
 
 namespace LighthouseExtends.Addressable.Tests.PlayMode
 {

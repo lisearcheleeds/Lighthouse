@@ -1,15 +1,14 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text.RegularExpressions;
 using Lighthouse.Editor.ScriptableObject;
 using Lighthouse.Editor.ScriptGenerator;
 using NUnit.Framework;
+using Object = UnityEngine.Object;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
-using Object = UnityEngine.Object;
 
 namespace Lighthouse.Tests.EditMode
 {
@@ -111,28 +110,6 @@ namespace Lighthouse.Tests.EditMode
             Assert.AreEqual(expected, File.ReadAllText(FirstFile));
         }
 
-        [Test]
-        public void Window_KeepsTheSelectedBaseClass_WhenItGetsTheFocus()
-        {
-            var window = UnityEngine.ScriptableObject.CreateInstance<SceneScriptGeneratorWindow>();
-            try
-            {
-                var labels = (string[])GetField("baseClassLabels").GetValue(window);
-                var selectedIndex = GetField("selectedBaseClassIndex");
-                StringAssert.StartsWith("CanvasMainSceneBase<T>", labels[(int)selectedIndex.GetValue(window)]);
-
-                var index = Array.FindIndex(labels, x => x.StartsWith("MainSceneBase<T>"));
-                selectedIndex.SetValue(window, index);
-                typeof(SceneScriptGeneratorWindow).GetMethod("OnFocus", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(window, null);
-
-                Assert.AreEqual(index, selectedIndex.GetValue(window));
-            }
-            finally
-            {
-                Object.DestroyImmediate(window);
-            }
-        }
-
         // null: it must not ask.
         void Generate(Func<string[], bool> canOverwrite)
         {
@@ -141,11 +118,6 @@ namespace Lighthouse.Tests.EditMode
                 Assert.Fail($"Asked about {string.Join(", ", files)}");
                 return false;
             }));
-        }
-
-        static FieldInfo GetField(string name)
-        {
-            return typeof(SceneScriptGeneratorWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
         }
     }
 }

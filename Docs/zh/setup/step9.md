@@ -9,7 +9,7 @@
 - [Step 5: Launcher 场景及启动流程](./step5.md)
 - [Step 6: 创建场景文件并注册到 Build Settings](./step6.md)
 - [Step 7: 生成场景脚本](./step7.md)
-- [Step 8: 场景 LifetimeScope 及基类实现](./step8.md)
+- [Step 8: 连接场景并启动应用](./step8.md)
 - [Step 9: 对话框（ScreenStack）](./step9.md)
 
 ---
@@ -154,7 +154,7 @@ namespace YourProduct.View.Scene.ModuleScene.ScreenStack
 }
 ```
 
-> 与 [Step 4](./step4.md#4-3-创建脚本) 相同，VContainer 会在导入时清空新的 `*LifetimeScope.cs`。请检查该文件的内容。
+> 与 [Step 4](./step4.md#4-2-创建脚本) 相同，VContainer 会在导入时清空新的 `*LifetimeScope.cs`。请检查该文件的内容。
 
 ### 9-4. 创建模块场景
 
@@ -344,118 +344,12 @@ namespace YourProduct.View.Scene.MainScene.Home
 
 按照与 [Step 8](./step8.md#8-2-在标题场景中添加按钮) 相同的方式，在 `Home.unity` 中添加按钮（Text Key: `HomeOpenDialog`），并设置到 `HomeView` 的 **Open Dialog Button**。保存场景，打开 `Launcher.unity`，进入 Play Mode 后，点击主页场景的按钮会打开对话框，点击对话框的按钮会将其关闭。
 
-### 9-7. 产品公共对话框基类（推荐）
+### 接下来
 
-> 本节使用 InputLayer 以及 [Step 8](./step8.md#8-7-产品公共基类推荐) 中的类。
+应用已经可以运行，其余部分由各个产品自行决定。[LighthouseSample](https://github.com/lisearcheleeds/LighthouseSample) 提供了以下示例：
 
-到目前为止，`Back` 操作仍会传递到对话框背后的场景。为每个对话框提供专用的 InputLayer：
+- 产品中所有场景和所有对话框的基类，以及随场景一起释放的资源
+- 场景和对话框的动画
+- 输入层，以及用按键返回上一个画面（包括对话框打开时）
 
-```csharp
-// Assets/YourProduct/Runtime/Scripts/Input/DefaultScreenStackInputLayer.cs
-using System;
-
-namespace YourProduct.Input
-{
-    public class DefaultScreenStackInputLayer : DefaultSceneInputLayer
-    {
-        public DefaultScreenStackInputLayer(InputActions inputActions, Action onBack) : base(inputActions, onBack)
-        {
-        }
-
-        // 对话框背后的场景不会收到输入。
-        public override bool BlocksAllInput => true;
-    }
-}
-```
-
-```csharp
-// Assets/YourProduct/Runtime/Scripts/View/Base/YourProductScreenStackBase.cs
-using Cysharp.Threading.Tasks;
-using LighthouseExtends.InputLayer;
-using LighthouseExtends.ScreenStack;
-using VContainer;
-using YourProduct.Input;
-
-namespace YourProduct.View.Base
-{
-    public abstract class YourProductScreenStackBase : ScreenStackBase
-    {
-        IInputLayerController inputLayerController;
-        InputActions inputActions;
-        IInputLayer currentInputLayer;
-
-        [Inject]
-        public void Construct(IInputLayerController inputLayerController, InputActions inputActions)
-        {
-            this.inputLayerController = inputLayerController;
-            this.inputActions = inputActions;
-        }
-
-        // 需要通过 Back 操作关闭对话框时重写。
-        protected virtual void OnBack()
-        {
-        }
-
-        public override async UniTask OnEnter(bool isResume)
-        {
-            await base.OnEnter(isResume);
-
-            currentInputLayer = new DefaultScreenStackInputLayer(inputActions, OnBack);
-
-            // 对话框只使用 Back。它的优先级为 1，因此无论哪一方后推入，都会保持在优先级为 0 的场景之上。
-            inputLayerController.PushLayer(currentInputLayer, new[] { inputActions.Scene.Back }, 1);
-        }
-
-        public override async UniTask OnLeave()
-        {
-            // OnEnter 中途失败时，它仍为 null。
-            if (currentInputLayer != null)
-            {
-                inputLayerController.PopLayer(currentInputLayer);
-                currentInputLayer = null;
-            }
-
-            await base.OnLeave();
-        }
-    }
-}
-```
-
-```csharp
-// Assets/YourProduct/Runtime/Scripts/View/Dialog/Message/MessageDialog.cs
-using LighthouseExtends.ScreenStack;
-using UnityEngine;
-using VContainer;
-using YourProduct.View.Base;
-
-namespace YourProduct.View.Dialog.Message
-{
-    public sealed class MessageDialog : YourProductScreenStackBase, IScreenStackSetup<MessageData>
-    {
-        [SerializeField] MessageView messageView;
-
-        MessagePresenter presenter;
-
-        [Inject]
-        public void Construct(IObjectResolver objectResolver)
-        {
-            presenter = new MessagePresenter();
-            objectResolver.Inject(presenter);
-        }
-
-        public void Setup(MessageData screenStackData)
-        {
-            presenter.Bind(messageView, screenStackData);
-        }
-
-        protected override void OnBack()
-        {
-            presenter.Close();
-        }
-    }
-}
-```
-
-对于新对话框，请在脚本生成器窗口的 **Base Class** 中选择 `YourProductScreenStackBase`。生成的脚本不包含关闭对话框的逻辑，因此请像 `MessageDialog` 和 `MessagePresenter` 那样添加 `OnBack` 和 `Close`。
-
-要为对话框添加动画，请在同一个基类中重写 `PlayInAnimation`、`PlayOutAnimation` 以及重置和结束的方法，并转发给 `LHTransitionAnimator`。当其他对话框在前面打开时，隐藏对话框也是由 Out 动画完成的。请参阅 [ScreenStackBase 生命周期](../readme.md#screenstackbase-生命周期)。
+规则请参阅功能参考，例如 [SceneBase 生命周期](../readme.md#scenebase-生命周期)、[启动与重启](../readme.md#启动与重启)、[场景拦截](../readme.md#场景拦截)、[ScreenStackBase 生命周期](../readme.md#screenstackbase-生命周期)和 [InputLayer](../readme.md#inputlayer)。

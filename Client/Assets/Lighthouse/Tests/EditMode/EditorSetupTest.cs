@@ -53,6 +53,21 @@ namespace Lighthouse.Tests.EditMode
             }
         }
 
+        // Importing the package must not change how Play Mode starts.
+        [Test]
+        public void PlayModeStartSettings_AreOffByDefault()
+        {
+            var playModeSettings = UnityEngine.ScriptableObject.CreateInstance<PlayModeStartSceneSettings>();
+            try
+            {
+                Assert.IsFalse(playModeSettings.EnablePlayModeStartScene);
+            }
+            finally
+            {
+                Object.DestroyImmediate(playModeSettings);
+            }
+        }
+
         // GetOrCreateSettings has logged the reason.
         [Test]
         public void SceneIds_AreNotGenerated_WithoutSettings()
@@ -103,7 +118,11 @@ namespace Lighthouse.Tests.EditMode
         [Test]
         public void FindDefaultTemplateIndex_IsMinusOne_WithoutDefaultTemplates()
         {
-            settings.InitializeDefaults(null, null, new SceneScriptTemplate[] { null });
+            var serializedSettings = new SerializedObject(settings);
+            var templates = serializedSettings.FindProperty("sceneScriptTemplates");
+            templates.arraySize = 1;
+            templates.GetArrayElementAtIndex(0).objectReferenceValue = null;
+            serializedSettings.ApplyModifiedPropertiesWithoutUndo();
 
             Assert.AreEqual(-1, SceneScriptGenerator.FindDefaultTemplateIndex(settings, SceneType.MainScene));
         }

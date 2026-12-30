@@ -33,7 +33,7 @@ Client/Assets/
 ├── Lighthouse/
 │   ├── Runtime/Scripts/Scene/          # Core scene management
 │   │   ├── SceneBase/                  # Scene base classes
-│   │   ├── SceneCamera/                # URP camera stack management; UICameraFallback for the UI camera
+│   │   ├── SceneCamera/                # URP camera stack management
 │   │   ├── SceneTransitionPhase/       # Transition phase definitions
 │   │   └── SceneTransitionStep/        # Transition step definitions
 │   └── Editor/Scripts/
@@ -68,9 +68,7 @@ UniTask TransitionScene(TransitionDataBase nextTransitionData,
     TransitionType transitionType = TransitionType.Auto,
     MainSceneId backMainSceneId = null);
 UniTask BackScene(TransitionType transitionType = TransitionType.Auto);
-IDisposable BeginReboot();                      // blocks input and refuses transitions until disposed. Called by IApplicationLauncher
 UniTask PreReboot();                            // SaveSceneState → OnLeave → OnUnload of the loaded scenes, then clears the history
-UniTask PreReboot(Func<UniTask> beforeLeave);   // the same, with beforeLeave between SaveSceneState and OnLeave. Called by IApplicationLauncher
 ```
 
 `TransitionScene` / `BackScene` refuse a request with `LHSceneTransitionRefusedException` (derives from `InvalidOperationException`) while `IsTransition` is true, during a reboot, for the current main scene, and for a `backMainSceneId` that is not in the history. Nothing changes then, so no reboot is needed. `PreReboot` throws `InvalidOperationException` while `IsTransition` is true. To reboot, call `IApplicationLauncher.Reboot`, not `PreReboot`.
@@ -105,7 +103,7 @@ UniTask Launch(CancellationToken cancellationToken = default);   // OnFirstLaunc
 UniTask Reboot(CancellationToken cancellationToken = default);   // wait transition → SaveSceneState → OnPreReboot → OnLeave and OnUnload → load Launcher (Single) → OnLaunch → entry transition → unload Launcher
 ```
 
-From the call of `Reboot` until the Launcher scene is loaded, input is blocked and transitions are refused, also inside `OnPreReboot` (only system dialogs work there). An exception in `SaveSceneState`, `OnLeave` or `OnUnload` is logged and the reboot goes on. It waits at most 5 seconds in total for `OnLeave` and `OnUnload`, but without a limit for `SaveSceneState`. A scene whose `OnEnter` failed is not saved, but gets its `OnLeave`. The token of the caller is ignored once `OnPreReboot` has ended. Never await `Reboot` inside a transition (`OnEnter`, ...): it waits for the end of the transition.
+From the call of `Reboot` until the Launcher scene is loaded, input is blocked and transitions are refused, also inside `OnPreReboot` (only system dialogs work there). An exception in `SaveSceneState`, `OnLeave` or `OnUnload` is logged and the reboot goes on. It waits for the end of these calls without a time limit, so set one in the scene when it waits for a server. A scene whose `OnEnter` failed is not saved, but gets its `OnLeave`. The token of the caller is ignored once `OnPreReboot` has ended. Never await `Reboot` inside a transition (`OnEnter`, ...): it waits for the end of the transition.
 
 ### IApplicationLaunchProcess (implemented by the product)
 **File:** `Lighthouse/Runtime/Scripts/Scene/IApplicationLaunchProcess.cs`  
@@ -124,7 +122,6 @@ TransitionDataBase GetEntryTransitionData();
 
 ```csharp
 void SetEnqueueParentLifetimeScope(Func<IDisposable> factory);
-IReadOnlyList<MainSceneBase> GetLoadedScenes();   // the scenes that a reboot saves and leaves. Your own implementation or wrapper must return them
 ```
 
 ### IModuleSceneManager
@@ -133,7 +130,6 @@ IReadOnlyList<MainSceneBase> GetLoadedScenes();   // the scenes that a reboot sa
 
 ```csharp
 void SetEnqueueParentLifetimeScope(Func<IDisposable> factory);
-IReadOnlyList<ModuleSceneBase> GetLoadedScenes();   // the scenes that a reboot leaves. Your own implementation or wrapper must return them
 ```
 
 ### ISceneGroupProvider
@@ -221,14 +217,14 @@ A key without a text in the current language is returned as it is, with a warnin
 
 ```csharp
 void PushLayer(IInputLayer layer, InputActionMap actionMap); // enables the map; the layer receives every enabled action, also of other maps
-void PushLayer(IInputLayer layer, IEnumerable<InputAction> actions, int priority = 0); // enables only these actions; the layer receives no others
-void PopLayer(); // pops the layer that was pushed last; disables its actions that no other layer uses
+void PushLayer(IInputLayer layer, InputActionMap actionMap, int priority); // stays above the layers with a lower priority (default: 0)
+void PopLayer(); // pops the layer that was pushed last; disables its map when no other layer uses it
 void PopLayer(IInputLayer target);
 ```
 
 A layer is above all layers with a lower priority. With the same priority, the last one pushed is on top.
 
-Events go from the top layer down and stop at the first layer that returns true or has `BlocksAllInput = true`. `canceled` also goes to the layers below that point that received the `started` or `performed` of the action and are still pushed. (The Input System sends no `canceled` after the `performed` of a Tap, SlowTap or MultiTap, and none for a PassThrough action. A layer that misses this `performed` receives the next `canceled` of the action, if there is one.) While the input is blocked, the layers receive only the `canceled` of presses that they received before: a button that is pressed meanwhile stays ignored until it is pressed again, and the value of a stick counts again with its first change after the block.
+Events go from the top layer down and stop at the first layer that returns true or has `BlocksAllInput = true`. `canceled` also goes to the layers below that point that received the `started` or `performed` of the action and are still pushed. (The Input System sends no `canceled` after the `performed` of a Tap, SlowTap or MultiTap, and none for a PassThrough action.) While the input is blocked, the layers receive only the `canceled` of presses that they received before. When a press goes on after the block, they receive the rest of it, for example only its `canceled`.
 
 Layers only stop events. Code that reads a value itself (`action.ReadValue`, `Keyboard.current`) gets it anyway.
 
@@ -247,10 +243,10 @@ bool IsBlocked { get; }                           // implement it too: the defau
 **Files:** `LighthouseExtends/UIComponent/Runtime/Scripts/Button/`  
 **Namespace:** `LighthouseExtends.UIComponent.Button`
 
-`LHButton` extends `UnityEngine.UI.Button`. It ignores a second finger (needs `builder.RegisterExclusiveInput()`), and it ignores keys and gamepads while an `LHInputBlocker` or an `LHRaycastTargetObject`, like the one behind a dialog, covers the center and the corners of its visible part. For a button that is out of sight or has no raycast target, only what covers the whole screen counts.
+`LHButton` extends `UnityEngine.UI.Button`. It ignores a second finger (needs `builder.RegisterExclusiveInput()`), and it ignores the submit of keys and gamepads while an `LHInputBlocker` covers it. A dialog in front of it does not stop them: select an object of the dialog when it opens.
 
 ```csharp
-static bool LHButtonHitChecker.TryClick(LHButton button);   // like a tap on the center of its visible part or on its pivot: does nothing when the button is covered or not interactable
+static bool LHButtonHitChecker.TryClick(LHButton button);   // like a tap on its center: does nothing when the button is covered or not interactable
 static bool LHButtonHitChecker.IsHittable(LHButton button); // only checks
 ```
 
@@ -315,7 +311,7 @@ Base class for dialogs and overlays.
 
 - The clips of one list are played at the same time. Clips and delays run in real time, whatever `Time.timeScale` is.
 - The last call counts. It ends an animation that is playing or waiting for its delay, and the `UniTask` of that animation completes without an exception.
-- Without an assigned `Animator`, the one on the same GameObject is used.
+- Adding a component fills in the `Animator` of the same GameObject. Playing clips without an `Animator` throws.
 
 ---
 
@@ -332,7 +328,7 @@ virtual UniTask LoadSceneState(TransitionDirectionType, CancellationToken)
 
 `LoadSceneState` is executed in `LoadNextSceneStatePhase` (after `SaveCurrentSceneStatePhase` completes). To redirect the transition to a different scene from inside `LoadSceneState`, throw `LHSceneInterceptException`.
 
-`TransitionData` is always defined as a nested class inside the scene class:
+The default templates define `TransitionData` as a nested class inside the scene class:
 
 ```csharp
 public class HomeScene : CanvasMainSceneBase<HomeScene.HomeTransitionData>
@@ -376,7 +372,7 @@ static void LogWarning(object message);
 static void LogError(object message);
 ```
 
-All Lighthouse internal `Debug.Log/LogWarning/LogError` calls go through `LHLogger`. The Unity Console tag is `"Lighthouse"`.
+All `Debug.Log/LogWarning/LogError` calls of the core package go through `LHLogger`. The Unity Console tag is `"Lighthouse"`.
 
 ## LHSceneTransitionRefusedException
 
@@ -390,7 +386,7 @@ Thrown by `TransitionScene` / `BackScene` for a request that cannot start (see `
 **File:** `Lighthouse/Runtime/Scripts/Scene/LHSceneInterceptException.cs`  
 **Namespace:** `Lighthouse.Scene`
 
-Throw inside `TransitionDataBase.LoadSceneState` to redirect the transition to a different scene. Only valid in `LoadNextSceneStatePhase` (`CanTransitionIntercept = true`). Throwing in any other phase is a developer error and is reported as `InvalidOperationException`. More than 10 redirects in a row are reported in the same way, because two scenes that redirect to each other would never end.
+Throw inside `TransitionDataBase.LoadSceneState` to redirect the transition to a different scene. Only valid in `LoadNextSceneStatePhase` (`CanTransitionIntercept = true`). Throwing in any other phase is a developer error and is reported as `InvalidOperationException`. Two scenes that redirect to each other never end.
 
 ```csharp
 public LHSceneInterceptException(TransitionDataBase redirectTo)
@@ -505,15 +501,11 @@ Fixes the scene the Editor enters Play Mode from. Applied by the internal `PlayM
 | `startScene` | The scene Play Mode starts from. Enabled with no start scene logs an error and Play Mode starts from the open scene |
 | `excludedScenes` | Scenes played on their own (benchmarks, sandboxes). While one of them is the active scene, Play Mode starts from it |
 
-### PlayModeCompileGuard
-**File:** `Lighthouse/Editor/Scripts/PostProcess/PlayModeStart/PlayModeCompileGuard.cs` (internal, no settings)  
-While domain reload on entering Play Mode is disabled, cancels entering Play Mode when scripts are compiling or start compiling during the entry, and logs an error. Wait for the compilation to finish, then enter Play Mode again. Does nothing with domain reload enabled.
-
 ---
 
 ## DI Registration Pattern (ProductLifetimeScope)
 
-Standard registration set for a project using Lighthouse. The complete class is in [step 4 of the setup guide](../en/setup/step4.md#4-3-create-the-scripts).
+Standard registration set for a project using Lighthouse. The complete class is in [step 4 of the setup guide](../en/setup/step4.md#4-2-create-the-scripts).
 
 ```csharp
 // Lighthouse core (all required)
@@ -531,8 +523,7 @@ builder.Register<SceneGroupProvider>(Lifetime.Singleton).AsImplementedInterfaces
 builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();      // IApplicationLaunchProcess
 
 // Required: ICanvasSceneObject (UI camera) and IInputBlocker. UIComponent has implementations for both, used as Prefabs.
-// Add UICameraFallback to the UI camera. Without it, nothing is rendered between two scenes when one of them has a camera of its own.
-// With it, another Base camera that has to stay in front of the UI needs a higher depth than the UI camera
+// Nothing is rendered between two scenes when one of them has a camera of its own. A loading screen then needs a permanent Base camera of the product, see SceneCameraManager in the feature reference.
 builder.RegisterComponentInNewPrefab(canvasSceneObjectPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces(); // LHCanvasSceneObject
 builder.RegisterComponentInNewPrefab(inputBlockerPrefab, Lifetime.Singleton).DontDestroyOnLoad().AsImplementedInterfaces();      // LHInputBlocker
 

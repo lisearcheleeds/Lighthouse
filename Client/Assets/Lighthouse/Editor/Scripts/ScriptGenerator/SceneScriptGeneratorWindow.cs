@@ -100,7 +100,7 @@ namespace Lighthouse.Editor.ScriptGenerator
         void SelectDefaultTemplate()
         {
             var index = SceneScriptGenerator.FindDefaultTemplateIndex(settings, sceneType);
-            if (index >= 0)
+            if (0 <= index)
             {
                 selectedTemplateIndex = index;
                 RefreshSelectedTemplateError();

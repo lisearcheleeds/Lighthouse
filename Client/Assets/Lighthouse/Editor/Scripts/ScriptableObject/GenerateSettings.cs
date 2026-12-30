@@ -34,7 +34,7 @@ namespace Lighthouse.Editor.ScriptableObject
 
         public string ProductNameSpace => productNameSpace;
 
-        public bool HasGeneratedFileDirectory => generatedFileDirectoryAsset != null;
+        internal bool HasGeneratedFileDirectory => generatedFileDirectoryAsset != null;
 
         /// <summary>
         /// The output folder, relative to Assets. Empty when it is not set, and also when it is Assets itself: see HasGeneratedFileDirectory.
@@ -111,13 +111,6 @@ namespace Lighthouse.Editor.ScriptableObject
                 templates.Add(moduleTemplate);
             }
             sceneScriptTemplates = templates.ToArray();
-        }
-
-        public void InitializeDefaults(TextAsset mainSceneId, TextAsset moduleSceneId, SceneScriptTemplate[] templates)
-        {
-            mainSceneIdTemplate = mainSceneId;
-            moduleSceneIdTemplate = moduleSceneId;
-            sceneScriptTemplates = templates;
         }
     }
 }

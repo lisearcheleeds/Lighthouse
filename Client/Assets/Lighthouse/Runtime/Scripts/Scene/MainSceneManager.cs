@@ -6,19 +6,23 @@ using Cysharp.Threading.Tasks;
 using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
 using UnityEngine;
-using UnityEngine.Scripting;
+using VContainer;
 
 namespace Lighthouse.Scene
 {
     /// <summary>
     /// Implements IMainSceneManager, loading main scenes additively and tracking them in a dictionary keyed by MainSceneId.
     /// </summary>
-    [Preserve]
     public class MainSceneManager : IMainSceneManager
     {
         readonly Dictionary<MainSceneId, MainSceneBase> loadedScenes = new();
 
         Func<IDisposable> enqueueParentLifetimeScope;
+
+        [Inject]
+        public MainSceneManager()
+        {
+        }
 
         void IMainSceneManager.SetEnqueueParentLifetimeScope(Func<IDisposable> enqueueParentLifetimeScope)
         {
@@ -118,14 +122,14 @@ namespace Lighthouse.Scene
                 return;
             }
 
-            using (SceneLoadGuard.EnqueueParentLifetimeScope(enqueueParentLifetimeScope, nameof(MainSceneManager)))
+            using (SceneLoader.EnqueueParentLifetimeScope(enqueueParentLifetimeScope, nameof(MainSceneManager)))
             {
                 var sceneIds = context.SceneTransitionDiff.LoadMainSceneIds;
-                var scenes = await SceneLoadGuard.LoadScenes<MainSceneBase>(sceneIds.Select(x => x.Name), nameof(MainSceneManager));
+                var scenes = await SceneLoader.LoadScenes<MainSceneBase>(sceneIds.Select(x => x.Name), nameof(MainSceneManager));
 
                 foreach (var (sceneId, scene) in sceneIds.Zip(scenes, (sceneId, scene) => (sceneId, scene)))
                 {
-                    SceneLoadGuard.ThrowIfDifferentId(sceneId, scene.MainSceneId, scene, nameof(MainSceneManager));
+                    SceneLoader.ThrowIfDifferentId(sceneId, scene.MainSceneId, scene, nameof(MainSceneManager));
                     loadedScenes.Add(sceneId, scene);
                 }
             }
@@ -142,14 +146,15 @@ namespace Lighthouse.Scene
                 .Where(loadedScene => context.SceneTransitionDiff.UnloadMainSceneIds.Contains(loadedScene.Key))
                 .ToArray();
 
-            await UniTask.WhenAll(unloadTargetMainScenes.Select(s => s.Value.Unload()));
-
-            await UniTask.WhenAll(unloadTargetMainScenes.Select(s => UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(s.Key.Name).ToUniTask()));
-
+            // Before OnUnload, so that a reboot does not call it again when the unload fails.
             foreach (var unloadTargetMainScene in unloadTargetMainScenes)
             {
                 loadedScenes.Remove(unloadTargetMainScene.Key);
             }
+
+            await UniTask.WhenAll(unloadTargetMainScenes.Select(s => s.Value.OnUnload()));
+
+            await UniTask.WhenAll(unloadTargetMainScenes.Select(s => UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(s.Key.Name).ToUniTask()));
         }
 
         void IMainSceneManager.OnSceneTransitionFinished(ISceneTransitionContext context)
@@ -169,8 +174,8 @@ namespace Lighthouse.Scene
 
         async UniTask IMainSceneManager.PreReboot()
         {
-            // SceneManager has saved and left them already. This is for a product that wraps this class and does not pass on GetLoadedScenes,
-            // which is new in 1.2.0.
+            // SceneManager has saved and left them already, so this does nothing then.
+            // Behind a wrapper of the product, SceneManager cannot reach the scenes, and this is what saves them.
             await RebootSequence.Save(loadedScenes.Values.ToArray(), CancellationToken.None);
             loadedScenes.Clear();
         }

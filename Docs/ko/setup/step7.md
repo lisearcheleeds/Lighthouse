@@ -9,7 +9,7 @@
 - [Step 5: Launcher 씬 및 시작 처리](./step5.md)
 - [Step 6: 씬 파일 생성 및 Build Settings 등록](./step6.md)
 - [Step 7: 씬 스크립트 생성](./step7.md)
-- [Step 8: 씬 LifetimeScope 및 기반 클래스 구현](./step8.md)
+- [Step 8: 씬 연결 및 앱 실행](./step8.md)
 - [Step 9: 다이얼로그 (ScreenStack)](./step9.md)
 
 ---
@@ -47,5 +47,5 @@ UI가 있는 씬에는 `CanvasMainSceneBase` / `CanvasModuleSceneBase`를, Canva
 
 이 파일들은 프로덕트의 것이므로 자유롭게 수정하세요. 수정한 씬에 대해 **Generate** 를 다시 누르면, 덮어쓰게 될 파일의 목록이 대화 상자에 표시됩니다. **Cancel** 을 누르면 모든 파일이 그대로 유지됩니다.
 
-> 템플릿을 커스터마이즈하면 프로덕트 공통 기반 클래스를 상속하는 스크립트나 다른 구성의 스크립트를 생성할 수 있습니다.  
-> 자세한 내용은 `GenerateSettings`의 **Scene Script Templates** 를 참조하세요.
+> 직접 만든 추상 기반 클래스는 **Base Class** 목록에 자동으로 표시됩니다.  
+> 다른 구성의 스크립트를 생성하려면 **Assets > Create > Lighthouse > Scene Script Template** 으로 템플릿을 만들고 `GenerateSettings`의 **Scene Script Templates** 에 추가합니다. 사용할 수 있는 플레이스홀더는 템플릿의 Inspector에 표시됩니다.

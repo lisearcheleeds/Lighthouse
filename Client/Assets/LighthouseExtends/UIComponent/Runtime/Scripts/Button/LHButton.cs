@@ -1,4 +1,5 @@
 using LighthouseExtends.UIComponent.ExclusiveInput;
+using LighthouseExtends.UIComponent.InputBlocker;
 using UnityEngine.EventSystems;
 
 namespace LighthouseExtends.UIComponent.Button
@@ -52,10 +53,10 @@ namespace LighthouseExtends.UIComponent.Button
             }
         }
 
-        // Keys and gamepads press the selected button without a raycast, also behind a dialog or during a scene transition.
+        // Keys and gamepads press the selected button without a raycast, also during a scene transition.
         public override void OnSubmit(BaseEventData eventData)
         {
-            if (!LHButtonHitChecker.IsInputBlocked(this))
+            if (!LHInputBlocker.IsBlocking(this))
             {
                 base.OnSubmit(eventData);
             }

@@ -9,7 +9,7 @@
 - [Step 5: Launcher シーンと起動処理](./step5.md)
 - [Step 6: シーンファイルの作成と Build Settings への登録](./step6.md)
 - [Step 7: シーンスクリプトの生成](./step7.md)
-- [Step 8: シーンの LifetimeScope と基底クラスの実装](./step8.md)
+- [Step 8: シーンの接続とアプリの起動](./step8.md)
 - [Step 9: ダイアログ（ScreenStack）](./step9.md)
 
 ---
@@ -47,5 +47,5 @@ UI のあるシーンには `CanvasMainSceneBase` / `CanvasModuleSceneBase` を�
 
 これらのファイルはプロダクトのものなので、自由に変更してください。変更したシーンについて、もう一度 **Generate** を押すと、上書きされるファイルの一覧がダイアログに表示されます。**Cancel** を押すと、どのファイルも変わりません。
 
-> テンプレートをカスタマイズすることで、プロダクト共通の基底クラスを継承したスクリプトや、別の構成のスクリプトを生成できます。  
-> 詳細は `GenerateSettings` の **Scene Script Templates** を参照してください。
+> 自分で作った抽象基底クラスは、そのまま **Base Class** の選択肢に出ます。  
+> 別の構成のスクリプトを生成したいときは、**Assets > Create > Lighthouse > Scene Script Template** でテンプレートを作り、`GenerateSettings` の **Scene Script Templates** に追加します。使えるプレースホルダーは、テンプレートの Inspector に表示されます。
