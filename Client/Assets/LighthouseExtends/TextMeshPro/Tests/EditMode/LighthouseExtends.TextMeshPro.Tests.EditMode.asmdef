@@ -1,0 +1,29 @@
+{
+    "name": "LighthouseExtends.TextMeshPro.Tests.EditMode",
+    "rootNamespace": "",
+    "references": [
+        "LighthouseExtends.TextMeshPro.Runtime",
+        "LighthouseExtends.TextTable.Editor",
+        "Unity.TextMeshPro",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false,
+    "testPlatforms": [
+        "EditMode"
+    ]
+}

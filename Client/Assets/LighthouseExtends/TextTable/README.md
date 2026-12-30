@@ -2,7 +2,7 @@
 
 Localization service that loads per-language TSV files via `ITextTableLoader` and resolves `{param}` placeholders at runtime. Includes an editor window for managing keys and translations across all scenes and prefabs.
 
-**Version:** 1.1.0 · **Unity:** 6000.0+
+**Version:** 1.2.0 · **Unity:** 6000.0+
 
 ---
 
@@ -10,7 +10,7 @@ Localization service that loads per-language TSV files via `ITextTableLoader` an
 
 | Package | Version |
 |---|---|
-| lighthouse-extends.language | >= 1.1.0 |
+| lighthouse-extends.language | >= 1.2.0 |
 | R3 | >= 1.3.0 |
 | UniTask | >= 2.5.10 |
 | VContainer | >= 1.17.0 |
@@ -21,24 +21,32 @@ Localization service that loads per-language TSV files via `ITextTableLoader` an
 
 ### Implement ITextTableLoader
 
+The loader decides where the texts come from. It returns the texts of one language as pairs of key and text.
+
 ```csharp
 public class MyTextTableLoader : ITextTableLoader
 {
     public async UniTask<IReadOnlyDictionary<string, string>> LoadAsync(
         string languageCode, CancellationToken ct)
     {
-        var asset = await Addressables.LoadAssetAsync<TextAsset>($"TextTable/{languageCode}").ToUniTask(cancellationToken: ct);
-        return ParseTsv(asset.text);
+        // Load the text of this language and return it as pairs of key and text
     }
 }
 ```
 
+The [setup guide (step 3)](https://github.com/lisearcheleeds/Lighthouse/blob/master/Docs/en/setup/step3.md) has a complete implementation that reads the TSV files from StreamingAssets. Unity does not import `.tsv` files as `TextAsset`, so `Resources` and Addressables cannot load them that way.
+
 ### Register with VContainer
 
 ```csharp
-builder.Register<MyTextTableLoader>(Lifetime.Singleton).As<ITextTableLoader>();
-builder.Register<TextTableService>(Lifetime.Singleton).As<ITextTableService>();
+builder.Register<MyTextTableLoader>(Lifetime.Singleton).AsImplementedInterfaces();
+builder.Register<TextTableService>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// Creates the service before the first SetLanguage. Otherwise it misses the change of the language.
+builder.RegisterBuildCallback(container => container.Resolve<ITextTableService>());
 ```
+
+The service also needs the `ILanguageService` of the [Language package](https://github.com/lisearcheleeds/Lighthouse/blob/master/Client/Assets/LighthouseExtends/Language/README.md).
 
 ### Usage
 
@@ -53,7 +61,11 @@ string text = textTableService.GetText(
 
 ### Editor Window
 
-`Window > Lighthouse > TextTable Editor` — view, edit, and validate all keys and translations.
+`Lighthouse > TextTable > Open Editor` — view, edit, and validate all keys and translations.
+
+Your edits are not written before you press **Save**. The window asks before it leaves unsaved changes, and keeps them when Unity reloads the scripts. It also asks before it replaces a text that somebody else has changed in the file. **Check Missing** lists the keys whose text is missing in one or more languages. **Add Language** creates a TSV file of the new language for every table.
+
+The **LHTextMeshPro View** tab lists the components of scenes and prefabs. `LHTextMeshPro` appears there when the TextMeshPro package is installed.
 
 ---
 

@@ -1,0 +1,211 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Cysharp.Threading.Tasks;
+using Lighthouse.Scene;
+using LighthouseExtends.UIComponent.EditorTool;
+using TMPro;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using VContainer;
+using VContainer.Unity;
+using Object = UnityEngine.Object;
+
+namespace InstallCheck
+{
+    /// <summary>
+    /// Plays the result of the guide with real raycasts, so a covered button or a wrong Canvas is an error.
+    /// </summary>
+    static class GuidePlay
+    {
+        const double TimeLimitSeconds = 30;
+
+        public static async UniTask TitleAndHome()
+        {
+            // Checked before anything else: an object that got into Play Mode can disappear again later.
+            CoreCheck.Check(Resources.FindObjectsOfTypeAll<DefaultCanvasSceneEditorOnlyObject>().All(EditorUtility.IsPersistent),
+                "The object for the editor got into Play Mode.");
+
+            await WaitForScene("Title");
+            CoreCheck.Check(!IsLoaded("Launcher"), "The Launcher scene is still loaded.");
+            CheckSingle<Camera>();
+            CheckSingle<AudioListener>();
+            CheckSingle<EventSystem>();
+            CheckText("StartButton", "TitleStart");
+            SaveScreenshot("title");
+
+            Click("StartButton");
+            await WaitForScene("Home");
+            CoreCheck.Check(IsLoaded("Background"), "The module scene of the home scene is not loaded.");
+            CoreCheck.Check(!IsLoaded("Title"), "The title scene is still loaded.");
+            SaveScreenshot("home");
+        }
+
+        public static async UniTask Dialog()
+        {
+            await OpenDialog();
+            CheckText("CloseButton", "DialogClose");
+            SaveScreenshot("dialog");
+            Click("CloseButton");
+            await WaitFor(() => GameObject.Find("CloseButton") == null, "the dialog to close");
+
+            // Nothing may stay in front of the scene.
+            await OpenDialog(false);
+        }
+
+        // Starts again from the home scene, and plays once more. Dialogs that are open must not stay.
+        public static async UniTask Reboot()
+        {
+            await OpenHomeAndDialog();
+            await Resolve<IApplicationLauncher>().Reboot();
+
+            await WaitForScene("Title");
+            CoreCheck.Check(!IsLoaded("Launcher"), "The Launcher scene is still loaded.");
+            CoreCheck.Check(!IsLoaded("Home"), "The home scene is still loaded.");
+            CoreCheck.Check(GameObject.Find("CloseButton") == null, "The dialog is still open.");
+            CheckSingle<Camera>();
+            CheckSingle<AudioListener>();
+            CheckSingle<EventSystem>();
+            await OpenHomeAndDialog();
+        }
+
+        static async UniTask OpenHomeAndDialog()
+        {
+            await OpenHome();
+            if (GuideSection.IsInstalled("ScreenStack"))
+            {
+                await OpenDialog(false);
+            }
+        }
+
+        static async UniTask OpenHome()
+        {
+            await WaitForScene("Title");
+            Click("StartButton");
+            await WaitForScene("Home");
+        }
+
+        static async UniTask OpenDialog(bool isFirst = true)
+        {
+            if (isFirst)
+            {
+                await OpenHome();
+                CheckText("OpenDialogButton", "HomeOpenDialog");
+            }
+
+            var openButton = Find("OpenDialogButton");
+            Click("OpenDialogButton");
+            await WaitFor(() => GameObject.Find("CloseButton") != null, "the dialog to open");
+            await WaitFor(() => Raycast(openButton) != openButton, "the button behind the dialog to be blocked");
+            await WaitFor(() => Raycast(Find("CloseButton")) == Find("CloseButton"), "the button of the dialog");
+        }
+
+        static async UniTask WaitForScene(string name)
+        {
+            await WaitFor(() => IsLoaded(name) && !Resolve<ISceneManager>().IsTransition, $"the scene {name}");
+        }
+
+        static async UniTask WaitFor(Func<bool> condition, string description)
+        {
+            var end = Time.realtimeSinceStartupAsDouble + TimeLimitSeconds;
+            while (!condition())
+            {
+                CoreCheck.Check(Time.realtimeSinceStartupAsDouble < end, $"Waited too long for {description}.");
+                await UniTask.Yield();
+            }
+
+            // uGUI knows the new graphics after they were drawn.
+            await UniTask.DelayFrame(2);
+        }
+
+        static bool IsLoaded(string sceneName)
+        {
+            return UnityEngine.SceneManagement.SceneManager.GetSceneByName(sceneName).isLoaded;
+        }
+
+        static T Resolve<T>()
+        {
+            var scope = Object.FindObjectsByType<LifetimeScope>(FindObjectsSortMode.None).Single(x => x.GetType().Name == "ProductLifetimeScope");
+            return scope.Container.Resolve<T>();
+        }
+
+        static void Click(string buttonName)
+        {
+            var button = Find(buttonName);
+            var hit = Raycast(button);
+            CoreCheck.Check(hit == button, $"A click on {buttonName} hits {(hit == null ? "nothing" : hit.name)}.");
+
+            var eventData = new PointerEventData(EventSystem.current);
+            ExecuteEvents.Execute(button, eventData, ExecuteEvents.pointerDownHandler);
+            ExecuteEvents.Execute(button, eventData, ExecuteEvents.pointerUpHandler);
+            ExecuteEvents.Execute(button, eventData, ExecuteEvents.pointerClickHandler);
+        }
+
+        // What a click in the middle of the object reaches: the button there, or whatever is in front of it.
+        static GameObject Raycast(GameObject target)
+        {
+            var rectTransform = (RectTransform)target.transform;
+            var camera = target.GetComponentInParent<Canvas>().rootCanvas.worldCamera;
+            var eventData = new PointerEventData(EventSystem.current)
+            {
+                position = RectTransformUtility.WorldToScreenPoint(camera, rectTransform.TransformPoint(rectTransform.rect.center))
+            };
+
+            var results = new List<RaycastResult>();
+            EventSystem.current.RaycastAll(eventData, results);
+            var hit = results.Select(result => result.gameObject).FirstOrDefault();
+            return hit == null ? null : ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit) ?? hit;
+        }
+
+        static GameObject Find(string name)
+        {
+            var gameObject = GameObject.Find(name);
+            CoreCheck.Check(gameObject != null, $"There is no active {name}.");
+            return gameObject;
+        }
+
+        // Also finds what a search in the scenes does not, for example an object that the editor left behind.
+        static void CheckSingle<T>() where T : Component
+        {
+            var objects = Resources.FindObjectsOfTypeAll<T>()
+                .Where(x => !EditorUtility.IsPersistent(x) && !x.gameObject.hideFlags.HasFlag(HideFlags.HideInHierarchy))
+                .Select(x => x.transform.root.name)
+                .ToArray();
+            CoreCheck.Check(objects.Length == 1, $"There are {objects.Length} components of the type {typeof(T).Name}: {string.Join(", ", objects)}.");
+        }
+
+        static void CheckText(string buttonName, string textKey)
+        {
+            var expected = textKey;
+            if (GuideSection.IsInstalled("TextTable"))
+            {
+                var language = Application.systemLanguage == SystemLanguage.Japanese ? "ja" : "en";
+                var line = File.ReadLines($"Assets/StreamingAssets/TextTables/Global.{language}.tsv").Single(x => x.StartsWith(textKey + "\t"));
+                expected = line.Substring(textKey.Length + 1);
+            }
+
+            var text = Find(buttonName).GetComponentInChildren<TMP_Text>().text;
+            CoreCheck.Check(text == expected, $"{buttonName} shows '{text}' and not '{expected}'.");
+        }
+
+        // For people: the check itself does not look at the pictures.
+        static void SaveScreenshot(string name)
+        {
+            var camera = Object.FindFirstObjectByType<Camera>();
+            var renderTexture = new RenderTexture(960, 540, 24);
+            var texture = new Texture2D(renderTexture.width, renderTexture.height, TextureFormat.RGB24, false);
+            camera.targetTexture = renderTexture;
+            camera.Render();
+            camera.targetTexture = null;
+
+            RenderTexture.active = renderTexture;
+            texture.ReadPixels(new Rect(0, 0, renderTexture.width, renderTexture.height), 0, 0);
+            RenderTexture.active = null;
+            File.WriteAllBytes($"Guide/{name}.png", texture.EncodeToPNG());
+            Object.Destroy(texture);
+            Object.Destroy(renderTexture);
+        }
+    }
+}

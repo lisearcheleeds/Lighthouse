@@ -1,0 +1,40 @@
+{
+    "name": "InstallCheck.Guide.Editor",
+    "rootNamespace": "",
+    "references": [
+        "InstallCheck.Compile.Editor",
+        "InstallCheck.Core.Editor",
+        "Lighthouse.Runtime",
+        "Lighthouse.Editor",
+        "LighthouseExtends.ScreenStack.Editor",
+        "LighthouseExtends.UIComponent.Runtime",
+        "UniTask",
+        "VContainer",
+        "Unity.Addressables.Editor",
+        "Unity.InputSystem",
+        "Unity.TextMeshPro",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.lisearcheleeds.lighthouse-extends.screenstack",
+            "expression": "",
+            "define": "WITH_SCREENSTACK"
+        },
+        {
+            "name": "com.unity.addressables",
+            "expression": "",
+            "define": "WITH_ADDRESSABLES"
+        }
+    ],
+    "noEngineReferences": false
+}

@@ -4,6 +4,8 @@
     "references": [
         "Lighthouse.Runtime",
         "UniTask",
+        "VContainer",
+        "Unity.RenderPipelines.Universal.Runtime",
         "UnityEngine.TestRunner"
     ],
     "includePlatforms": [],

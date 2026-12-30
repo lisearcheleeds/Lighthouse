@@ -13,10 +13,6 @@ namespace Lighthouse.Editor.Menu
     {
         const string SettingsDefaultDirectory = "Assets/Settings/Lighthouse";
         const string SettingsFileExtension = ".asset";
-        static string DefaultMainSceneTemplatesDir => $"{LighthouseEditorPaths.PackageBasePath}/Editor/Scripts/ScriptGenerator/DefaultSceneScriptTemplates/MainScene";
-        static string DefaultModuleSceneTemplatesDir => $"{LighthouseEditorPaths.PackageBasePath}/Editor/Scripts/ScriptGenerator/DefaultSceneScriptTemplates/ModuleScene";
-        static string DefaultMainSceneTemplateDir => $"{LighthouseEditorPaths.PackageBasePath}/Editor/Scripts/ScriptGenerator/DefaultTemplates/DefaultMainSceneTemplate";
-        static string DefaultModuleSceneTemplateDir => $"{LighthouseEditorPaths.PackageBasePath}/Editor/Scripts/ScriptGenerator/DefaultTemplates/DefaultModuleSceneTemplate";
 
         [MenuItem("Lighthouse/Settings/GenerateSettings")]
         public static void ShowGenerateSettings()
@@ -36,6 +32,9 @@ namespace Lighthouse.Editor.Menu
             ShowSettings<PlayModeStartSceneSettings>();
         }
 
+        /// <summary>
+        /// Returns null when the settings file exists, but Unity cannot read it.
+        /// </summary>
         public static T GetOrCreateSettings<T>() where T : UnityEngine.ScriptableObject
         {
             return LoadSettings<T>() ?? CreateSettings<T>();
@@ -59,6 +58,15 @@ namespace Lighthouse.Editor.Menu
 
         static T CreateSettings<T>() where T : UnityEngine.ScriptableObject
         {
+            var assetPath = $"{SettingsDefaultDirectory}/{typeof(T).Name}{SettingsFileExtension}";
+            if (File.Exists(assetPath))
+            {
+                LHLogger.LogError(
+                    $"[LighthouseEditor] Unity cannot read {assetPath}. Repair the file, for example after a merge conflict, " +
+                    "or delete it to get the default settings.");
+                return null;
+            }
+
             var settings = (T)CreateInstance(typeof(T));
             if (settings == null)
             {
@@ -72,59 +80,17 @@ namespace Lighthouse.Editor.Menu
                 AssetDatabase.Refresh();
             }
 
-            var assetPath = $"{SettingsDefaultDirectory}/{typeof(T).Name}{SettingsFileExtension}";
             AssetDatabase.CreateAsset(settings, assetPath);
 
             if (settings is GenerateSettings generateSettings)
             {
-                EnsureDefaultTemplateDirectoryExists(DefaultMainSceneTemplateDir);
-                EnsureDefaultTemplateDirectoryExists(DefaultModuleSceneTemplateDir);
-
-                var mainSceneTemplate = GetOrCreateSceneScriptTemplate(
-                    GenerateSettings.DefaultMainSceneTemplatePath,
-                    "Default MainScene",
-                    DefaultMainSceneTemplatesDir);
-
-                var moduleSceneTemplate = GetOrCreateSceneScriptTemplate(
-                    GenerateSettings.DefaultModuleSceneTemplatePath,
-                    "Default ModuleScene",
-                    DefaultModuleSceneTemplatesDir);
-
-                generateSettings.InitializeDefaults(
-                    AssetDatabase.LoadAssetAtPath<TextAsset>(GenerateSettings.DefaultMainSceneIdTemplatePath),
-                    AssetDatabase.LoadAssetAtPath<TextAsset>(GenerateSettings.DefaultModuleSceneIdTemplatePath),
-                    new[] { mainSceneTemplate, moduleSceneTemplate });
+                generateSettings.InitializeDefaults();
                 EditorUtility.SetDirty(settings);
             }
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             return settings;
-        }
-
-        static void EnsureDefaultTemplateDirectoryExists(string assetDirPath)
-        {
-            var fsDirPath = Path.Combine(Application.dataPath, "..", assetDirPath);
-            if (!Directory.Exists(fsDirPath))
-            {
-                Directory.CreateDirectory(fsDirPath);
-                AssetDatabase.Refresh();
-            }
-        }
-
-        static SceneScriptTemplate GetOrCreateSceneScriptTemplate(string assetPath, string templateName, string templateDirAssetPath)
-        {
-            var existing = AssetDatabase.LoadAssetAtPath<SceneScriptTemplate>(assetPath);
-            if (existing != null)
-            {
-                return existing;
-            }
-
-            var template = (SceneScriptTemplate)CreateInstance(typeof(SceneScriptTemplate));
-            AssetDatabase.CreateAsset(template, assetPath);
-            template.InitializeDefaults(templateName, templateDirAssetPath);
-            EditorUtility.SetDirty(template);
-            return template;
         }
 
         static T LoadSettings<T>() where T : UnityEngine.ScriptableObject

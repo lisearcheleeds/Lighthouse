@@ -2,12 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
+using Lighthouse.Editor.ScriptGenerator;
 using LighthouseExtends.ScreenStack.Editor.ScriptableObject;
 using UnityEditor;
 using UnityEditor.Compilation;
 using UnityEngine;
-using Assembly = System.Reflection.Assembly;
 
 namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
 {
@@ -31,8 +30,6 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
     /// </summary>
     public static class ScreenStackDialogScriptGenerator
     {
-        const string OutputDirective = "#OUTPUT ";
-
         public static bool IsCompiling => EditorApplication.isCompiling;
 
         public static bool HasCompileErrors()
@@ -57,10 +54,9 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
         {
             var rootType = typeof(ScreenStackBase);
 
-            return AppDomain.CurrentDomain.GetAssemblies()
-                .SelectMany(SafeGetTypes)
-                .Where(t => t.IsAbstract && !t.IsInterface)
-                .Where(t => t == rootType || InheritsFrom(t, rootType))
+            return TypeCache.GetTypesDerivedFrom(rootType)
+                .Append(rootType)
+                .Where(t => t.IsAbstract)
                 .Select(t => new ScreenStackDialogBaseClassInfo
                 {
                     TypeName = t.Name,
@@ -73,6 +69,13 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
 
         public static void GenerateFiles(string dialogName, ScreenStackDialogBaseClassInfo baseClass,
             ScreenStackGenerateSettings settings, ScreenStackScriptTemplate template)
+        {
+            GenerateFiles(dialogName, baseClass, settings, template, _ => true);
+        }
+
+        // canOverwrite is called with the paths of the files that exist with another content. When it returns false, nothing is written.
+        internal static void GenerateFiles(string dialogName, ScreenStackDialogBaseClassInfo baseClass,
+            ScreenStackGenerateSettings settings, ScreenStackScriptTemplate template, Func<string[], bool> canOverwrite)
         {
             if (settings == null)
             {
@@ -121,44 +124,10 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
             };
 
             var outputAssetDir = $"{outputRoot}/{dialogName}";
-            var outputFsDir = AssetPathToFsPath(outputAssetDir);
-
-            if (!Directory.Exists(outputFsDir))
+            if (ScriptTemplateWriter.Write(templateDirPath, outputAssetDir, replacements, canOverwrite))
             {
-                Directory.CreateDirectory(outputFsDir);
+                Debug.Log($"[ScreenStackDialogScriptGenerator] Generated dialog scripts for '{dialogName}' at {outputAssetDir}");
             }
-
-            var templateFsDir = AssetPathToFsPath(templateDirPath);
-            var txtFiles = Directory.GetFiles(templateFsDir, "*.txt", SearchOption.TopDirectoryOnly);
-
-            foreach (var txtFilePath in txtFiles)
-            {
-                var allText = File.ReadAllText(txtFilePath, Encoding.UTF8);
-                var firstNewlineIndex = allText.IndexOf('\n');
-                if (firstNewlineIndex < 0)
-                {
-                    Debug.LogWarning($"[ScreenStackDialogScriptGenerator] Template '{Path.GetFileName(txtFilePath)}' is empty or has no newline. Skipping.");
-                    continue;
-                }
-
-                var firstLine = allText.Substring(0, firstNewlineIndex).TrimEnd('\r');
-                if (!firstLine.StartsWith(OutputDirective))
-                {
-                    Debug.LogWarning($"[ScreenStackDialogScriptGenerator] Template '{Path.GetFileName(txtFilePath)}' is missing '{OutputDirective}' directive on the first line. Skipping.");
-                    continue;
-                }
-
-                var outputFileNamePattern = firstLine.Substring(OutputDirective.Length).Trim();
-                var outputFileName = replacements.Aggregate(outputFileNamePattern, (current, pair) => current.Replace(pair.Key, pair.Value));
-                var templateContent = allText.Substring(firstNewlineIndex + 1);
-
-                var outputAssetPath = $"{outputAssetDir}/{outputFileName}";
-                WriteFromTemplate(templateContent, replacements, AssetPathToFsPath(outputAssetPath));
-                AssetDatabase.ImportAsset(outputAssetPath, ImportAssetOptions.ForceSynchronousImport);
-            }
-
-            Debug.Log(
-                $"[ScreenStackDialogScriptGenerator] Generated dialog scripts for '{dialogName}' at {outputAssetDir}");
         }
 
         public static string GetTemplateValidationError(ScreenStackGenerateSettings settings)
@@ -185,7 +154,7 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 return $"Template directory is not configured in \"{template.TemplateName}\".";
             }
 
-            var fsDirPath = AssetPathToFsPath(dirPath);
+            var fsDirPath = ScriptTemplateWriter.AssetPathToFsPath(dirPath);
             if (!Directory.Exists(fsDirPath))
             {
                 return $"Template directory does not exist: {dirPath}";
@@ -200,47 +169,6 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
             return null;
         }
 
-        static void WriteFromTemplate(string template, Dictionary<string, string> replacements, string fsPath)
-        {
-            if (string.IsNullOrEmpty(template))
-            {
-                return;
-            }
-
-            var content = replacements.Aggregate(template, (current, pair) => current.Replace(pair.Key, pair.Value));
-
-            if (File.Exists(fsPath))
-            {
-                var existing = File.ReadAllText(fsPath, Encoding.UTF8);
-                if (existing == content)
-                {
-                    return;
-                }
-
-                Debug.LogWarning($"[ScreenStackDialogScriptGenerator] Overwriting: {Path.GetFileName(fsPath)}");
-            }
-
-            File.WriteAllText(fsPath, content, new UTF8Encoding(false));
-        }
-
-        static string AssetPathToFsPath(string assetPath) => ScreenStackEditorPaths.AssetPathToFsPath(assetPath);
-
-        static bool InheritsFrom(Type type, Type baseType)
-        {
-            var current = type.BaseType;
-            while (current != null && current != typeof(object))
-            {
-                if (current == baseType)
-                {
-                    return true;
-                }
-
-                current = current.BaseType;
-            }
-
-            return false;
-        }
-
         static string ToCamelCase(string s)
         {
             if (string.IsNullOrEmpty(s))
@@ -249,18 +177,6 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
             }
 
             return char.ToLowerInvariant(s[0]) + s.Substring(1);
-        }
-
-        static IEnumerable<Type> SafeGetTypes(Assembly assembly)
-        {
-            try
-            {
-                return assembly.GetTypes();
-            }
-            catch
-            {
-                return Array.Empty<Type>();
-            }
         }
     }
 }

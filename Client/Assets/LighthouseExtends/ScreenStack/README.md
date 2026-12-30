@@ -2,7 +2,7 @@
 
 Dialog and overlay stack management with system/default layers, input blocking, and scene suspend/resume. Open/Close operations are queued and executed sequentially.
 
-**Version:** 1.1.0 · **Unity:** 6000.0+
+**Version:** 1.2.0 · **Unity:** 6000.0+
 
 ---
 
@@ -10,14 +10,16 @@ Dialog and overlay stack management with system/default layers, input blocking, 
 
 | Package | Version |
 |---|---|
-| lighthouse | >= 1.1.0 |
-| lighthouse-extends.uicomponent | >= 1.1.0 |
+| lighthouse | >= 1.2.0 |
+| lighthouse-extends.uicomponent | >= 1.2.0 |
 | UniTask | >= 2.5.10 |
 | VContainer | >= 1.17.0 |
 
 ---
 
 ## Quick Start
+
+Dialogs live in a module scene of their own. The [setup guide (step 9)](https://github.com/lisearcheleeds/Lighthouse/blob/master/Docs/en/setup/step9.md) builds this scene and a first dialog.
 
 ### Define Screen Data
 
@@ -33,15 +35,22 @@ public class SampleDialogData : IScreenStackData
 
 ### Implement a Dialog
 
+`IScreenStackSetup<TData>` connects the dialog with its data. The generated `ScreenStackEntityFactory` knows only the dialogs that implement it.
+
 ```csharp
-public class SampleDialog : ScreenStackBase
+public class SampleDialog : ScreenStackBase, IScreenStackSetup<SampleDialogData>
 {
-    public override async UniTask OnEnter(bool isResume)
+    [SerializeField] TMP_Text messageText;
+
+    // Called once, before OnInitialize and OnEnter
+    public void Setup(SampleDialogData screenStackData)
     {
-        // Initialize UI
+        messageText.text = screenStackData.Message;
     }
 }
 ```
+
+**Lighthouse > Generate > Open ScreenStack scripts generator** creates both classes, together with a view and a presenter. It asks before it overwrites files that have changed.
 
 ### Usage
 

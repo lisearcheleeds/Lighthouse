@@ -3,6 +3,7 @@
     "rootNamespace": "",
     "references": [
         "LighthouseExtends.TextTable.Runtime",
+        "LighthouseExtends.TextTable.Editor",
         "LighthouseExtends.Language.Runtime",
         "UniTask",
         "UnityEngine.TestRunner",
@@ -18,7 +19,9 @@
         "nunit.framework.dll"
     ],
     "autoReferenced": false,
-    "defineConstraints": [],
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
     "versionDefines": [],
     "noEngineReferences": false,
     "testPlatforms": [

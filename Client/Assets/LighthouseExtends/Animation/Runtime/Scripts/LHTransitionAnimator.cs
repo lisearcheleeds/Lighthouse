@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 
@@ -7,6 +8,7 @@ namespace LighthouseExtends.Animation
     /// <summary>
     /// MonoBehaviour that manages In and Out animations via separate LHAnimationClipPlayers.
     /// Supports per-direction start delay and stops the opposing player before each playback to ensure mutual exclusivity.
+    /// The delay is counted in unscaled time, like the clips. Every call ends a start that is still delayed, so the last call decides what is played.
     /// </summary>
     public class LHTransitionAnimator : MonoBehaviour, ILHTransitionAnimator, IAnimationClipSource
     {
@@ -19,8 +21,19 @@ namespace LighthouseExtends.Animation
         LHAnimationClipPlayer inAnimationClipPlayer;
         LHAnimationClipPlayer outAnimationClipPlayer;
 
-        void InitializeIfNeeded()
+        CancellationTokenSource delayCancellationTokenSource;
+
+#if UNITY_EDITOR
+        void Reset()
         {
+            animator = GetComponent<Animator>();
+        }
+#endif
+
+        void Prepare()
+        {
+            CancelDelay();
+
             if (inAnimationClipPlayer == null && inAnimationClips != null)
             {
                 inAnimationClipPlayer = new LHAnimationClipPlayer(animator, inAnimationClips);
@@ -34,7 +47,7 @@ namespace LighthouseExtends.Animation
 
         public void ResetInAnimation()
         {
-            InitializeIfNeeded();
+            Prepare();
 
             if (inAnimationClipPlayer == null)
             {
@@ -51,7 +64,7 @@ namespace LighthouseExtends.Animation
 
         public async UniTask InAnimation()
         {
-            InitializeIfNeeded();
+            Prepare();
 
             if (inAnimationClipPlayer == null)
             {
@@ -63,17 +76,15 @@ namespace LighthouseExtends.Animation
                 outAnimationClipPlayer.Stop();
             }
 
-            if (inDelayMilliSec != 0)
+            if (await WaitForDelay(inDelayMilliSec))
             {
-                await UniTask.Delay(inDelayMilliSec);
+                await inAnimationClipPlayer.PlayAnimationAsync(true, true);
             }
-
-            await inAnimationClipPlayer.PlayAnimationAsync(true, true);
         }
 
         public void EndInAnimation()
         {
-            InitializeIfNeeded();
+            Prepare();
 
             if (inAnimationClipPlayer == null)
             {
@@ -90,7 +101,7 @@ namespace LighthouseExtends.Animation
 
         public void ResetOutAnimation()
         {
-            InitializeIfNeeded();
+            Prepare();
 
             if (outAnimationClipPlayer == null)
             {
@@ -107,7 +118,7 @@ namespace LighthouseExtends.Animation
 
         public async UniTask OutAnimation()
         {
-            InitializeIfNeeded();
+            Prepare();
 
             if (outAnimationClipPlayer == null)
             {
@@ -119,17 +130,15 @@ namespace LighthouseExtends.Animation
                 inAnimationClipPlayer.Stop();
             }
 
-            if (outDelayMilliSec != 0)
+            if (await WaitForDelay(outDelayMilliSec))
             {
-                await UniTask.Delay(outDelayMilliSec);
+                await outAnimationClipPlayer.PlayAnimationAsync(true, true);
             }
-
-            await outAnimationClipPlayer.PlayAnimationAsync(true, true);
         }
 
         public void EndOutAnimation()
         {
-            InitializeIfNeeded();
+            Prepare();
 
             if (outAnimationClipPlayer == null)
             {
@@ -157,8 +166,45 @@ namespace LighthouseExtends.Animation
             }
         }
 
+        /// <summary>
+        /// Returns false when another call has come in the meantime, or when this object has been destroyed.
+        /// </summary>
+        async UniTask<bool> WaitForDelay(int delayMilliSec)
+        {
+            if (delayMilliSec <= 0)
+            {
+                return true;
+            }
+
+            using var cancellationTokenSource = new CancellationTokenSource();
+            delayCancellationTokenSource = cancellationTokenSource;
+
+            var remainingSeconds = delayMilliSec * 0.001f;
+            while (0f < remainingSeconds)
+            {
+                if (await UniTask.NextFrame(cancellationTokenSource.Token).SuppressCancellationThrow())
+                {
+                    return false;
+                }
+
+                // Limited like Time.deltaTime. The frame in which a scene appears can be so long that it would use up the whole delay.
+                remainingSeconds -= Mathf.Min(Time.unscaledDeltaTime, Time.maximumDeltaTime);
+            }
+
+            delayCancellationTokenSource = null;
+            return true;
+        }
+
+        void CancelDelay()
+        {
+            var cancellationTokenSource = delayCancellationTokenSource;
+            delayCancellationTokenSource = null;
+            cancellationTokenSource?.Cancel();
+        }
+
         void OnDestroy()
         {
+            CancelDelay();
             inAnimationClipPlayer?.Dispose();
             outAnimationClipPlayer?.Dispose();
         }

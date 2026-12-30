@@ -4,6 +4,8 @@
     "references": [
         "LighthouseExtends.InputLayer.Runtime",
         "Unity.InputSystem",
+        "Unity.InputSystem.TestFramework",
+        "VContainer",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
@@ -17,7 +19,9 @@
         "nunit.framework.dll"
     ],
     "autoReferenced": false,
-    "defineConstraints": [],
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
     "versionDefines": [],
     "noEngineReferences": false,
     "testPlatforms": [

@@ -145,5 +145,30 @@ namespace Lighthouse.Tests.EditMode
             Assert.AreEqual(0, diff.LoadMainSceneIds.Length);
             Assert.AreEqual(0, diff.UnloadMainSceneIds.Length);
         }
+
+        [Test]
+        public void Reboot_LeavesEverythingThatIsLoadedAndHasNoNextScene()
+        {
+            var group = MakeGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
+            {
+                { MainA, new[] { ModuleX } },
+                { MainB, new[] { ModuleY } }
+            });
+
+            var diff = new SceneTransitionDiff(group, MainA, new[] { MainA, MainB }, new[] { ModuleX, ModuleZ });
+
+            Assert.AreSame(group, diff.CurrentSceneGroup);
+            Assert.AreEqual(MainA, diff.CurrentMainSceneId);
+            Assert.IsNull(diff.NextMainSceneId);
+            CollectionAssert.IsEmpty(diff.NextSceneGroup.MainSceneIds);
+            CollectionAssert.IsEmpty(diff.NextSceneGroup.SceneModuleIds);
+            Assert.IsFalse(diff.IsInnerGroupTransition);
+            CollectionAssert.AreEqual(new[] { MainA, MainB }, diff.UnloadMainSceneIds);
+            CollectionAssert.AreEqual(new[] { ModuleX, ModuleZ }, diff.UnloadSceneModuleIds);
+            CollectionAssert.AreEqual(new[] { ModuleX, ModuleZ }, diff.DeactivateSceneModuleIds);
+            CollectionAssert.IsEmpty(diff.LoadMainSceneIds);
+            CollectionAssert.IsEmpty(diff.LoadSceneModuleIds);
+            CollectionAssert.IsEmpty(diff.ActivateSceneModuleIds);
+        }
     }
 }

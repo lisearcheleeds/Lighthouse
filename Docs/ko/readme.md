@@ -1,8 +1,11 @@
 # Lighthouse — 기능 레퍼런스
 
+프로젝트에서 정할 일과 그 예는 [프로젝트에서 할 수 있는 일](./tips.md)에 있습니다.
+
 ## 목차
 
 - [씬 시스템](#씬-시스템)
+  - [등록](#등록)
   - [SceneGroup](#scenegroup)
   - [TransitionDataBase](#transitiondatabase)
   - [씬 기반 클래스](#씬-기반-클래스)
@@ -12,11 +15,14 @@
   - [씬 인터셉트](#씬-인터셉트)
   - [뒤로 가기 내비게이션](#뒤로-가기-내비게이션)
   - [현재 메인 씬](#현재-메인-씬)
+  - [거부된 요청](#거부된-요청)
+  - [취소된 전환](#취소된-전환)
   - [실행과 재시작](#실행과-재시작)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode 시작 씬 (에디터 전용)](#play-mode-시작-씬-에디터-전용)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
+  - [호출이 실패했을 때](#호출이-실패했을-때)
   - [IScreenStackData](#iscreenstackdata)
   - [ScreenStackBase 라이프사이클](#screenstackbase-라이프사이클)
   - [Suspend / Resume](#suspend--resume)
@@ -40,6 +46,18 @@
 
 씬 시스템은 프레임워크의 핵심입니다. 씬을 스택으로 관리하고 전환을 비동기 페이즈 파이프라인으로 실행합니다.
 
+### 등록
+
+씬 시스템에는 씬의 부모가 되는 스코프에 다음 항목이 필요합니다. 빠진 것이 있으면 시작할 때 VContainer가 예외로 알려 줍니다.
+
+- Lighthouse의 클래스: `SceneManager`, `SceneTransitionController`, `DefaultSceneTransitionContextFactory`, `DefaultSceneTransitionSequenceProvider`, `MainSceneManager`, `ModuleSceneManager`, `SceneCameraManager`, `ApplicationLauncher`
+- 프로덕트의 클래스: `ISceneGroupProvider`와 `IApplicationLaunchProcess`의 구현
+- `ICanvasSceneObject`(UI 카메라)와 `IInputBlocker`. UIComponent 패키지의 `LHCanvasSceneObject`와 `LHInputBlocker`를 사용할 수 있습니다
+
+전체 코드는 [세팅 가이드의 Step 4](./setup/step4.md#4-2-스크립트-작성)에 있습니다.
+
+---
+
 ### SceneGroup
 
 `SceneGroup`은 동시에 로드·언로드되는 씬의 묶음을 나타내는 클래스입니다. 하나 이상의 **메인 씬**과 각각에 대응하는 **모듈 씬**의 조합으로 구성됩니다.
@@ -48,13 +66,17 @@
 // 예시: SceneGroup 정의 (ISceneGroupProvider를 구현하여 DI에 등록)
 new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 {
-    { SceneIds.Home,     new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Setting,  new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Detail,   new[] { SceneIds.Header } },
+    { YourProductMainSceneId.Home,    new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Setting, new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Detail,  new[] { YourProductModuleSceneId.Header } },
 });
 ```
 
-같은 `SceneGroup`에 속하는 씬은 캐시됩니다. 그룹을 넘나드는 전환 시에만 씬의 로드·언로드가 발생하므로 그룹의 단위에 따라 성능과 메모리의 균형을 조절할 수 있습니다.
+`SceneGroup`의 메인 씬은 그룹에 들어갈 때 모두 로드되고, 그룹을 벗어날 때까지 남아 있습니다. 따라서 그룹의 단위에 따라 성능과 메모리의 균형을 조절할 수 있습니다.
+
+모듈 씬은 표시 중인 메인 씬에 맞춰 로드됩니다. 다음 메인 씬이 사용하지 않는 모듈은 같은 그룹 안에서도 언로드되고, 필요해지면 다시 로드됩니다. 위의 예에서는 `Detail`에서 `Home`으로 전환할 때마다 `Footer`를 로드합니다. 그룹 안의 전환에서 아무것도 로드하지 않으려면 메인 씬들의 모듈 구성을 같게 하세요.
+
+표시되지 않는 메인 씬은 비활성 상태이므로 `Update`가 호출되지 않습니다. 반면 VContainer의 엔트리 포인트(`ITickable` 등)는 게임오브젝트에 속하지 않으므로, 씬이 로드되어 있는 동안 계속 동작합니다. `OnEnter` 전과 `OnLeave` 후에는 아무것도 하지 않도록 하세요.
 
 ---
 
@@ -65,7 +87,7 @@ new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 ```csharp
 public class HomeTransitionData : TransitionDataBase
 {
-    public override MainSceneId MainSceneId => SceneIds.Home;
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
 
     // CanTransition = false 로 하면 이 데이터로의 전환도 돌아가기도 하지 않음(예외 없이 건너뜀)
     // CanBackTransition = false 로 하면 뒤로 가기 스택 대상에서 제외됨
@@ -100,6 +122,9 @@ public class HomeTransitionData : TransitionDataBase
 ```csharp
 public class HomeScene : MainSceneBase<HomeTransitionData>
 {
+    // 이 컴포넌트가 놓인 씬의 ID여야 합니다
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
+
     protected override async UniTask OnEnter(
         HomeTransitionData data, ISceneTransitionContext context, CancellationToken ct)
     {
@@ -107,18 +132,40 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
     }
 
     // 이탈 전에 상태를 저장하려면 오버라이드
-    // LHSceneInterceptException을 throw하여 다른 씬으로 리다이렉트도 가능
+    // 여기서는 다른 씬으로 리다이렉트할 수 없음 (TransitionDataBase.LoadSceneState에서만 가능)
     public override UniTask SaveSceneState(CancellationToken ct) => UniTask.CompletedTask;
 }
 ```
+
+`OnEnter`는 이 컴포넌트가 놓인 게임오브젝트를 활성화하고, `OnLeave`는 비활성화합니다. 씬에 표시할 것은 모두 그 자식으로 두세요. 씬 파일의 다른 루트 오브젝트는 같은 그룹의 다른 씬이 표시되는 동안에도 활성 상태로 남습니다.
 
 #### CanvasMainSceneBase\<TTransitionData\>
 
 UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup`의 알파값을 자동 제어합니다(로드 시=0, 진입 시=1, 이탈 시=0). `CanvasGroup`과 `SceneCanvasInitializer` 컴포넌트가 필요합니다.
 
+`SceneCanvasInitializer`는 목록에 있는 Canvas에 UI용 카메라를 할당합니다.
+
 #### ModuleSceneBase
 
 여러 메인 씬에서 공유되는 모듈 씬(헤더·푸터 등)의 기반 클래스입니다. `SceneTransitionDiff`를 기반으로 게임오브젝트의 Active를 자동으로 전환합니다.
+
+훅은 모든 전환에서 호출됩니다. 계속 표시되는 모듈도 마찬가지입니다.
+
+- `Cross`: `OnEnter`, `InAnimation`과 `OutAnimation`, `OnLeave` 순서. 같은 `SceneGroup` 안에서는 들어오거나 나가는 모듈에서도 모두 호출됨
+- `Exclusive`: `OutAnimation`, `OnLeave`, `OnEnter`, `InAnimation` 순서
+
+따라서 `OnEnter`에서 활성화하고 `OnLeave`에서 비활성화하는 것은 `Cross` 전환 후에 모듈이 표시되고 있어도 비활성 상태가 됩니다. `OnEnter`에서 시작하는 구독은 `OnLeave`에서 해제하기 전에 한 번 더 시작됩니다. 이렇게 짝을 이루는 처리는 `OnSetup`과 `OnDestroy`에서 하세요. 모듈이 실제로 들어오거나 나가는지는 `SceneTransitionDiff`로 알 수 있습니다. 애니메이션의 예입니다.
+
+```csharp
+// 계속 표시되는 헤더는 애니메이션하지 않음
+protected override UniTask InAnimation(ISceneTransitionContext context)
+{
+    var isNew = context.SceneTransitionDiff.ActivateSceneModuleIds.Contains(ModuleSceneId);
+    return isNew ? animator.InAnimation() : UniTask.CompletedTask;
+}
+```
+
+`ResetInAnimation`에서도 똑같이 판단하고, `OutAnimation`에서는 `DeactivateSceneModuleIds`로 판단합니다.
 
 #### CanvasModuleSceneBase
 
@@ -132,17 +179,49 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 
 | 메서드 | 타이밍 | 비고 |
 |---|---|---|
-| `OnSetup()` | 최초 진입 시만 | DI 비의존의 한 번만 실행되는 초기화 |
-| `OnLoad()` | 씬 그룹 로드 시 | 기본적으로 `gameObject.SetActive(false)` 호출 |
+| `OnSetup()` | 최초 진입 시만 | 한 번만 실행되는 초기화. 주입된 객체를 사용할 수 있음 |
+| `OnLoad()` | Unity가 씬을 로드한 직후. 그려지기 전 | 기본적으로 `gameObject.SetActive(false)` 호출 |
 | `OnEnter(context, ct)` | 진입 시 | 매번 호출됨. TransitionData는 여기서 수신 |
 | `InAnimation(context)` | 진입 애니메이션 재생 시 | `OnBeginInAnimation` / `OnCompleteInAnimation`도 있음 |
 | `OutAnimation(context)` | 이탈 애니메이션 재생 시 | `OnBeginOutAnimation` / `OnCompleteOutAnimation`도 있음 |
-| `OnLeave(context, ct)` | 이탈 시 | |
-| `OnUnload()` | 씬 그룹 언로드 시 | |
-| `OnSceneTransitionFinished(diff)` | 전환이 완전히 완료된 후 | |
-| `ResetInAnimation(context)` | InAnimation의 초기 상태로 리셋 | Cross 전환 시 사용 |
+| `OnLeave(context, ct)` | 이탈 시 | 재시작 전에도 호출됨. 이때 `context.SceneTransitionDiff.NextMainSceneId`는 `null` |
+| `OnUnload()` | 씬 그룹 언로드 시 | 재시작 전에도 호출됨 |
+| `OnSceneTransitionFinished(diff)` | 전환의 마지막. 애니메이션 후 | `IsTransition`은 아직 `true`. 여기서 다음 전환을 시작하려면 `false`가 될 때까지 기다림 |
+| `ResetInAnimation(context)` | 로드 페이즈 후와 `OnEnter` 후 | InAnimation의 초기 상태로 설정. 모든 전환에서 호출됨 |
+
+모든 훅은 전환의 일부입니다. 스플래시 화면처럼 여기서 다음 씬으로 진행하려면 직접 만든 메서드를 `Forget()`으로 시작하고 그 안에서 기다리세요:
+
+```csharp
+// 다음 전환은 지금 전환이 끝난 뒤에만 시작할 수 있음
+await UniTask.WaitWhile(() => sceneManager.IsTransition, cancellationToken: destroyCancellationToken);
+await sceneManager.TransitionScene(new TitleTransitionData());
+```
 
 `context` (`ISceneTransitionContext`)에서는 `TransitionData`·`SceneTransitionDiff`·`TransitionDirectionType`·`TransitionType`·`CurrentHistoryEntryId`·`NextHistoryEntryId` 등을 참조할 수 있습니다.
+
+#### 데이터를 로드하는 위치
+
+| 위치 | 타이밍 | 다음 씬의 상태 |
+|---|---|---|
+| 전환 데이터의 `LoadSceneState` | 전환할 때마다. 현재 씬을 떠나기 전 | 같은 그룹이 아니면 아직 로드되지 않음. 전환 데이터에는 아무것도 주입되지 않음 |
+| `OnSetup()` | 첫 `OnEnter` 전 | 보이지 않음 |
+| `OnEnter(context, ct)`의 오버라이드에서 기반 메서드를 호출하기 전 | 진입할 때마다 | 보이지 않음 |
+| `OnEnter(data, context, ct)` | 그 후 | 이미 보임 |
+
+씬을 활성화하는 것은 `OnEnter(context, ct)`의 기반 메서드입니다. 씬에 필요한 것은 그것을 호출하기 전에 로드하세요.
+
+```csharp
+protected override async UniTask OnEnter(ISceneTransitionContext context, CancellationToken ct)
+{
+    var data = (ShopTransitionData)context.TransitionData;
+    items = await itemRepository.LoadItems(data.ShopId, ct);
+
+    // 여기서 씬이 보이게 됨
+    await base.OnEnter(context, ct);
+}
+```
+
+이전 씬이나 다음 씬에 전용 카메라가 있으면 그동안 아무것도 그려지지 않습니다. 로딩 화면을 표시하는 방법은 [SceneCameraManager](#scenecameramanager)에 있습니다.
 
 ---
 
@@ -156,7 +235,7 @@ UI Canvas를 가진 메인 씬을 위한 기반 클래스입니다. `CanvasGroup
 | `Exclusive` | OutAnimation → 이전 씬 이탈 → 씬 로드/언로드 → 새 씬 진입 → InAnimation 순서로 실행 |
 | `Cross` | 이전 씬과 새 씬을 병렬로 교체. 크로스페이드 애니메이션을 사용할 때 활용 |
 
-현재 메인 씬과 같은 `MainSceneId`로의 전환은 `InvalidOperationException`이 발생하며 전환이 시작되지 않습니다. 같은 그룹 내 전환으로 처리되어 씬이 다시 만들어지지 않고 비활성화된 채로 끝나기 때문입니다. 인터셉트의 리다이렉트 대상이 현재 씬인 경우도 마찬가지입니다. `BackScene`은 현재 씬을 돌아갈 대상으로 고르지 않습니다.
+현재 메인 씬과 같은 `MainSceneId`로의 전환은 `LHSceneTransitionRefusedException`으로 거부되며 시작되지 않습니다. 같은 그룹 내 전환으로 처리되어 씬이 다시 만들어지지 않고 비활성화된 채로 끝나기 때문입니다. 인터셉트의 리다이렉트 대상이 현재 씬인 경우에는 `InvalidOperationException`이 발생합니다. `BackScene`은 현재 씬을 돌아갈 대상으로 고르지 않습니다.
 
 ---
 
@@ -173,10 +252,10 @@ OutAnimationPhase           → 현재 씬의 OutAnimation 병렬 실행
 LeaveScenePhase             → 현재 씬의 OnLeave 호출
 LoadSceneGroupPhase         → 다음 씬 그룹을 어디티브 로드
 UnloadSceneGroupPhase       → 불필요한 씬 그룹 언로드
-EnterScenePhase             → 다음 씬의 OnEnter 호출
+EnterScenePhase             → 다음 씬의 OnEnter 호출 및 카메라 스택 재구성
 InAnimationPhase            → 다음 씬의 InAnimation 병렬 실행
 FinishTransitionPhase       → OnSceneTransitionFinished 알림
-CleanupPhase                → 카메라 스택 재구성
+CleanupPhase                → 사용하지 않는 에셋 해제 및 GC
 ```
 
 **Cross 시퀀스 (기본값)**
@@ -211,6 +290,8 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 
 인터셉트는 `LoadNextSceneStatePhase` 실행 중에만 유효합니다. 다른 페이즈에서 throw하면 `InvalidOperationException`이 됩니다.
 
+리다이렉트된 씬도 다시 리다이렉트할 수 있습니다. 두 씬이 서로 리다이렉트하면 전환이 끝나지 않으므로 피하세요.
+
 ---
 
 ### 뒤로 가기 내비게이션
@@ -220,7 +301,7 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 - `CanTransition = false` 또는 `CanBackTransition = false`인 항목은 건너뜁니다
 - 현재 씬과 같은 `MainSceneId`인 항목도 돌아갈 대상으로 삼지 않습니다
 - 돌아갈 대상을 찾지 못하면 아무것도 하지 않으며 스택도 바뀌지 않습니다(예: A → B(`CanBackTransition = false`) → A로 진행한 뒤의 Back)
-- 전환 중(`IsTransition`이 `true`)에 `TransitionScene` / `BackScene`을 호출하면 요청을 조용히 버리지 않고 `InvalidOperationException`을 던집니다. 호출하기 전에 `IsTransition`을 확인하세요
+- 전환 중(`IsTransition`이 `true`)에 호출하면 예외가 발생합니다([거부된 요청](#거부된-요청)). 호출하기 전에 `IsTransition`을 확인하세요
 
 ```csharp
 // 이전 씬으로 돌아가기
@@ -230,7 +311,7 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-또한 `TransitionScene`의 `backMainSceneId` 인수를 지정하면 전환 후 스택을 지정된 씬까지 잘라내어, 전환한 씬에서 `BackScene`을 호출했을 때 지정된 씬으로 돌아가게 할 수 있습니다(특정 씬으로의 단축 전환에 유용). 예를 들어 스택이 A → B → C일 때 `backMainSceneId: A`로 D로 전환하면 스택은 A → D가 됩니다. 지정된 씬이 스택에 없으면 전환을 시작하기 전에 `InvalidOperationException`을 던집니다(전환도 스택 변경도 일어나지 않습니다). 전환 대상 씬 자신을 지정하면 스택에 있는 해당 씬의 항목과 그 위의 이력을 새 항목으로 대체합니다.
+또한 `TransitionScene`의 `backMainSceneId` 인수를 지정하면 전환 후 스택을 지정된 씬까지 잘라내어, 전환한 씬에서 `BackScene`을 호출했을 때 지정된 씬으로 돌아가게 할 수 있습니다(특정 씬으로의 단축 전환에 유용). 예를 들어 스택이 A → B → C일 때 `backMainSceneId: A`로 D로 전환하면 스택은 A → D가 됩니다. 지정된 씬이 스택에 없으면 전환을 시작하기 전에 `LHSceneTransitionRefusedException`을 던집니다(전환도 스택 변경도 일어나지 않습니다). 전환 대상 씬 자신을 지정하면 스택에 있는 해당 씬의 항목과 그 위의 이력을 새 항목으로 대체합니다.
 
 #### 히스토리 엔트리와 ISceneHistory
 
@@ -241,7 +322,7 @@ await sceneManager.BackScene(TransitionType.Cross);
 - 통지 대상은 Back으로 떠난 엔트리, 돌아갈 대상을 찾는 도중 건너뛴 엔트리, 인터셉트된 Back의 대상, `backMainSceneId`로 잘라낸 엔트리입니다. 전환이 완료될 때 한꺼번에 통지합니다
 - `PreReboot()`는 남아 있는 모든 엔트리를 통지합니다. 예외로 끝난 전환의 엔트리는 이때 통지됩니다
 
-`ISceneTransitionContextFactory`나 `ISceneTransitionController`를 직접 구현한 경우에는 `currentHistoryEntryId`와 `nextHistoryEntryId` 인수를 추가하세요.
+재시작 전에 호출되는 `OnLeave`에는 다음 씬이 없습니다. 이때는 `nextHistoryEntryId`, 전환 데이터의 `MainSceneId`, diff의 `NextMainSceneId`가 `null`입니다.
 
 ---
 
@@ -255,6 +336,32 @@ await sceneManager.BackScene(TransitionType.Cross);
 
 ---
 
+### 거부된 요청
+
+`TransitionScene` / `BackScene`은 다음 요청을 조용히 버리지 않고 `LHSceneTransitionRefusedException`으로 거부합니다. 전환은 시작되지 않으며, 씬도 히스토리도 바뀌지 않습니다.
+
+- 다른 전환이 실행 중일 때(`IsTransition`이 `true`)의 호출
+- 재시작 중의 호출(`Reboot()`를 호출한 때부터 Launcher 씬이 로드될 때까지)
+- 현재 메인 씬으로의 `TransitionScene`
+- 히스토리에 없는 씬을 `backMainSceneId`로 지정한 `TransitionScene`
+
+`LHSceneTransitionRefusedException`은 `InvalidOperationException`의 파생 클래스입니다. 거부된 요청은 아무것도 망가뜨리지 않으므로 `Reboot()`는 필요하지 않습니다.
+
+---
+
+### 취소된 전환
+
+`TransitionScene` / `BackScene`은 전환이 취소되면 `OperationCanceledException`을 던집니다. 앱(에디터에서는 Play Mode)이 끝났을 때, `SceneManager`를 가진 스코프가 파기되었을 때, 전환 안의 처리가 취소되었을 때 전환이 취소됩니다.
+
+- `LoadSceneState`, `OnEnter`, `OnLeave` 등에 전달되는 `CancellationToken`은 앱이 끝날 때, 스코프가 파기될 때, 같은 전환의 다른 처리가 실패했을 때 취소됩니다. 그 안에서 await하는 처리에 전달하세요. 씬을 떠나도 취소되지 않으므로, 전환 뒤에도 계속되는 처리에는 `destroyCancellationToken`을 사용하세요
+- 취소는 실패로 다루지 않습니다. 에러 로그를 남기지 않고, `IsTransition`은 `false`로 돌아가며, `CurrentMainSceneId`는 전환 전 씬의 ID 그대로입니다
+- 취소된 `BackScene`에서는 떠나려던 엔트리와 돌아갈 대상이 이미 히스토리에서 빠져 있습니다. observer에는 다음 전환이 완료될 때 또는 `PreReboot()` 때 통지됩니다
+- 예외를 잡아 `Reboot()`를 호출할 때는 취소와 [거부된 요청](#거부된-요청)을 제외하세요: `catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))`
+- 앱이 실행되는 동안 직접 작성한 처리가 취소된 경우(`TaskCanceledException`으로 전달되는 타임아웃 등)에는 씬 전환이 도중에 멈춰 있을 수 있습니다. 호출자가 실패로 처리할 수 있도록 그곳에서 다른 예외를 던지세요
+- `ISceneTransitionController`를 직접 구현한 경우에는 `OperationCanceledException`을 삼키지 마세요. 정상적으로 반환되면 전환이 완료된 것으로 처리됩니다
+
+---
+
 ### 실행과 재시작
 
 `IApplicationLauncher`(구현은 `ApplicationLauncher`)가 앱의 실행과 재시작 절차를 담당합니다. 프로덕트는 `IApplicationLaunchProcess`를 구현하고 각 타이밍의 처리만 작성합니다. Launcher 씬은 Build Settings의 index 0 씬입니다.
@@ -262,7 +369,7 @@ await sceneManager.BackScene(TransitionType.Cross);
 | 메서드 | 처리 순서 |
 |---|---|
 | `Launch()` | `OnFirstLaunch` → `OnLaunch` → `GetEntryTransitionData`의 씬으로 전환 → Launcher 씬 언로드 |
-| `Reboot()` | 전환 완료를 기다림 → `OnPreReboot` → `ISceneManager.PreReboot` → Launcher 씬을 Single로 로드 → `OnLaunch` → 전환 → Launcher 씬 언로드 |
+| `Reboot()` | 전환 완료를 기다림 → 화면에 있는 씬의 `SaveSceneState` → `OnPreReboot` → 로드된 씬의 `OnLeave`와 `OnUnload` → Launcher 씬을 Single로 로드 → `OnLaunch` → 전환 → Launcher 씬 언로드 |
 
 ```csharp
 builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
@@ -276,6 +383,10 @@ await applicationLauncher.Reboot();               // 타이틀로 돌아갈 때,
 - `OnFirstLaunch`는 한 번 성공할 때까지 `Reboot`할 때마다 다시 실행됩니다.
 - 재시작 중의 `Reboot()`는 실행 중인 재시작에 합류합니다. `Launch()` 실행 중의 `Reboot()`와 두 번째 `Launch()`는 `InvalidOperationException`이 발생합니다.
 - `Reboot()`는 씬 전환 완료를 기다리므로 `OnEnter` 등 씬 전환 처리 안에서 await하지 마세요(`Forget()`으로 호출합니다).
+- `Reboot()`를 호출한 때부터 Launcher 씬이 로드될 때까지 입력이 막히고 새 전환은 거부됩니다. `OnPreReboot` 안에서도 전환할 수 없습니다. 거기서 사용자의 조작을 기다리는 다이얼로그는 `IsSystem`을 `true`로 설정하세요.
+- 진입이 끝나지 않은 씬은 저장하지 않습니다. `OnEnter`가 호출된 씬에는 `OnEnter`가 실패했더라도 `OnLeave`를 호출합니다.
+- 저장이나 이탈 도중에 씬이 예외를 던져도 로그를 남기고 재시작을 계속합니다. `SaveSceneState`, `OnLeave`, `OnUnload`는 끝날 때까지 기다립니다. 서버와의 통신 등을 기다릴 때는 직접 시간 제한을 두세요.
+- `OnPreReboot`가 예외를 던지면 재시작은 거기서 끝나고 화면에 있는 씬은 그대로 남습니다. `Reboot()`에 전달한 `CancellationToken`으로 멈출 수 있는 것도 `OnPreReboot`가 끝날 때까지입니다. 그 뒤에는 무시됩니다.
 - `ISceneManager.PreReboot()`는 씬 전환 중에 호출하면 `InvalidOperationException`이 발생합니다.
 
 자세한 내용은 [세팅 가이드 Step 5](./setup/step5.md)를 참조하세요.
@@ -286,11 +397,34 @@ await applicationLauncher.Reboot();               // 타이틀로 돌아갈 때,
 
 전환 시마다 URP 카메라 스택을 자동으로 재구성합니다.
 
-- 각 씬의 `GetSceneCameraList()`에서 수집한 카메라를 `SceneCameraType`과 `CameraDefaultDepth`로 정렬
+- 메인 씬이 `GetSceneCameraList()`로 반환한 카메라를 `SceneCameraType`과 `CameraDefaultDepth`로 정렬
 - 첫 번째 카메라를 **Base**, 나머지를 **Overlay**로 설정
-- UI용 카메라(Canvas가 사용)는 항상 마지막 Overlay로 추가
+- UI용 카메라(Canvas가 사용)는 항상 마지막. 자체 카메라가 없는 씬에서는 UI용 카메라가 Base가 됨
 
-카메라 순서를 제어하려면 `ISceneCamera`를 구현하고 `SceneCameraType`과 `CameraDefaultDepth`를 반환하면 됩니다.
+3D나 2D 월드가 있는 씬에는 전용 카메라가 필요합니다. Camera가 있는 GameObject에 `SceneCamera`를 추가하고 **Scene Camera Type** 과 **Bind Camera** 를 설정한 다음 메인 씬에서 반환합니다. UI는 그 위에 그려집니다. 모듈 씬의 카메라는 수집되지 않습니다.
+
+```csharp
+public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
+{
+    [SerializeField] SceneCamera battleCamera;
+
+    public override ISceneCamera[] GetSceneCameraList()
+    {
+        return new ISceneCamera[] { battleCamera };
+    }
+}
+```
+
+`SceneCamera`는 기본 깊이를 Camera에서 가져옵니다. 다른 순서가 필요하면 `ISceneCamera`를 구현하고 `SceneCameraType`과 `CameraDefaultDepth`를 반환하면 됩니다.
+
+이런 씬의 카메라는 씬이 보이는 동안에만 활성화되어 있습니다. 그리고 URP는 Overlay 카메라를 Base 카메라와 함께일 때만 그립니다. 그래서 이런 씬을 떠난 뒤 다음 씬이 보일 때까지 아무것도 그려지지 않습니다. 이런 씬이 보이기 전에 무언가를 로드하는 동안에도 마찬가지입니다. **Screen Space - Overlay** Canvas도 그려지지 않고 화면에는 직전의 그림이 남습니다. 재시작 중과 전환이 실패한 뒤에도 같습니다.
+
+그동안 로딩 화면이나 오류 다이얼로그를 표시하려면 언로드되지 않는 Base 카메라를 프로덕트에서 하나 준비하세요:
+
+1. 앱이 실행되는 동안 계속 남아 있는 오브젝트(예: 프로덕트 스코프의 Prefab)에 Camera를 추가합니다. **Render Type** 을 Base, **Culling Mask** 를 Nothing, **Background Type** 을 Solid Color로 하고, 깊이(**Priority**)를 다른 모든 카메라보다 작은 값(예: `-100`)으로 설정합니다.
+2. 로딩 화면은 **Screen Space - Overlay** Canvas에 둡니다. 이 동안 UI용 카메라는 아무것도 그리지 않으므로 **Screen Space - Camera** Canvas는 보이지 않습니다.
+
+UI용 카메라는 [세팅 가이드의 Step 1](./setup/step1.md)처럼 **Render Type** 을 Base로 저장하세요. Overlay로 저장하면 전용 카메라가 없는 씬에서 URP가 화면을 노란색으로 채웁니다.
 
 재구성할 때마다 스택은 현재 카메라 목록만으로 다시 구성됩니다. 새 Base 카메라는 Base로 설정한 직후 스택을 비우고, 그 다음 Overlay 카메라를 순서대로 추가합니다. Inspector에서 카메라에 구성한 스택은 사용되지 않습니다. 이전 Base 카메라는 아직 살아 있고 새 Base 카메라와 다를 때만 비웁니다(`Exclusive` 전환으로 이미 파괴되었을 수 있습니다). Overlay 카메라는 비우지 않습니다.
 
@@ -301,7 +435,7 @@ await applicationLauncher.Reboot();               // 타이틀로 돌아갈 때,
 임의로 열린 씬(예: 모듈 씬)에서 Play Mode에 들어가면 프로덕트가 시작되기 전에 그 씬의 LifetimeScope가 구성되어 시작이 깨집니다. `PlayModeStartSceneSettings`를 사용하면 에디터는 항상 정해진 시작 씬에서 Play Mode에 들어갑니다.
 
 - 설정 에셋: `Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset` (메뉴 `Lighthouse/Settings/PlayModeStartSceneSettings`). `SceneEditSettings`와 마찬가지로 에디터가 스크립트를 로드할 때 기능의 활성화 여부와 관계없이 자동으로 생성됩니다(batch mode와 플레이어 빌드 중은 제외). 메뉴를 열 때도 생성됩니다. 기본적으로 비활성화되어 있으므로 Play Mode는 바뀌지 않습니다.
-- `enablePlayModeStartScene`: 기본값은 비활성화. 패키지를 가져와도 Play Mode의 시작 방식은 바뀌지 않습니다.
+- `enablePlayModeStartScene`: 기본값은 비활성화. 패키지를 가져와도 Play Mode의 시작 방식은 바뀌지 않습니다. 비활성화되어 있는 동안에는 프로젝트나 다른 도구가 `EditorSceneManager.playModeStartScene`으로 설정한 시작 씬을 건드리지 않습니다.
 - `startScene`: Play Mode를 시작할 씬. 활성화되어 있는데 시작 씬이 설정되지 않은 경우 오류로 로그에 출력하고, 열린 씬에서 Play Mode를 시작합니다.
 - `excludedScenes`: 단독으로 재생하기 위한 씬(벤치마크, 샌드박스 등). 이 중 하나가 활성 씬일 때는 그 씬에서 Play Mode를 시작합니다.
 - Unity Test Framework의 테스트 실행 중에는 시작 씬을 바꾸지 않습니다. Test Framework는 선택적 참조(`versionDefines`)이며, 없으면 PlayMode 테스트용 씬(`Assets/InitTestScene*`)만으로 감지합니다.
@@ -311,7 +445,7 @@ await applicationLauncher.Reboot();               // 타이틀로 돌아갈 때,
 ## ScreenStack
 
 **패키지:** `com.lisearcheleeds.lighthouse-extends.screenstack`  
-**의존 패키지:** `com.lisearcheleeds.lighthouse` (코어)
+**의존 패키지:** `com.lisearcheleeds.lighthouse`(코어) · `com.lisearcheleeds.lighthouse-extends.uicomponent`
 
 다이얼로그나 오버레이를 스택으로 관리하는 모듈입니다. Open / Close 작업은 큐에 쌓이고 이전 작업이 완료된 후 다음이 실행됩니다.
 
@@ -324,7 +458,7 @@ await screenStackModule.Enqueue(new SampleDialogData());
 // 큐의 맨 앞을 열기 (직전에 Enqueue 필요)
 await screenStackModule.Open();
 
-// Enqueue와 Open을 한 번에 수행 (일반적으로 이것을 사용)
+// 이 스크린을 바로 열기. 큐에서 기다리는 것이 있어도 먼저 열림 (일반적으로 이것을 사용)
 await screenStackModule.Open(new SampleDialogData());
 
 // 가장 앞의 스크린 닫기
@@ -339,6 +473,20 @@ await screenStackModule.ClearCurrentAll();
 // 씬을 넘어선 전체 스택 초기화
 await screenStackModule.ClearAll();
 ```
+
+---
+
+### 호출이 실패했을 때
+
+각 호출은 각자의 결과를 받습니다. 실패한 호출 뒤에 쌓인 호출도 이어서 실행됩니다.
+
+- **잘못된 호출:** 큐가 비어 있을 때의 `Open()`과 이미 맨 앞에 있는 스크린의 `Open(data)`는 `InvalidOperationException`을 던집니다. 스택은 바뀌지 않습니다.
+- **생성 실패:** 에셋을 불러오지 못한 경우처럼 팩토리가 예외를 던지면 새 스크린은 열리지 않습니다. 열려 있는 스크린은 그대로 남고, 예외는 호출자에게 전달됩니다.
+- **스크린 안의 예외:** 스크린의 메서드가 예외를 던지면 상태를 알 수 없으므로 모든 스크린을 제거합니다. 다른 씬의 저장도 버려집니다. 예외는 호출자에게 전달됩니다.
+- **취소:** 다 열리기 전의 스크린이 `OperationCanceledException`을 던지면 그 스크린만 제거되고, 아래의 스크린은 열린 채로 남습니다. 이 예외는 `Open`의 호출자에게 전달됩니다. 닫는 도중의 취소는 아무것도 멈추지 않으며, 스크린은 닫힙니다.
+- **스코프의 끝:** 앱(에디터에서는 Play Mode)이 끝나거나 모듈 씬이 언로드되면 `CreateScreenStackInstance`에 전달된 `CancellationToken`이 취소됩니다. 끝나지 않은 호출은 모두 `OperationCanceledException`을 던집니다. 재시작할 때도 마찬가지입니다.
+
+`OnEnter`나 `OnLeave` 같은 스크린의 메서드 안에서 호출을 `await`하지 마세요. 호출은 현재 작업이 끝나기를 기다리고, 현재 작업은 호출이 끝나기를 기다리므로 둘 다 끝나지 않습니다. 그곳에서는 `Forget()`을 사용하세요. `TransitionScene`과 `BackScene`도 도중에 스크린을 닫으므로 마찬가지로 `await`하지 마세요. 버튼을 눌렀을 때의 처리는 작업 도중이 아니므로 모두 `await`할 수 있습니다.
 
 ---
 
@@ -373,9 +521,11 @@ public class SampleDialogData : IScreenStackData
 | `OnInitialize()` | Prefab 인스턴스화 직후, 표시 전 |
 | `OnEnter(isResume)` | 스택의 맨 앞이 되었을 때. `isResume=true`는 다른 스크린이 닫혀서 돌아온 때 |
 | `PlayInAnimation()` | 진입 애니메이션. `ResetInAnimation()`으로 초기화 |
-| `OnLeave()` | 스택에서 제거되기 직전 |
+| `OnLeave()` | 위에 다른 스크린이 열릴 때 또는 스택에서 제거되기 직전. `OnEnter` 한 번마다 한 번 |
 | `PlayOutAnimation()` | 이탈 애니메이션. `ResetOutAnimation()`으로 초기화 |
 | `Dispose()` | 닫힌 후 GameObject 파괴 |
+
+다른 화면이 앞에 열리면 아래 화면은 이탈 애니메이션을 재생하고 활성 상태로 남습니다. 아래 화면을 숨기는 것은 이 애니메이션뿐입니다. 애니메이션이 없으면 새 화면 뒤에 계속 보입니다.
 
 ---
 
@@ -384,9 +534,12 @@ public class SampleDialogData : IScreenStackData
 `ScreenStackModuleSceneBase`를 상속한 씬을 사용하면 씬 전환을 넘어서 스택의 상태가 유지됩니다.
 
 - **Forward 전환(전진)**: 현재 스택을 `Suspend`(저장)하고 이탈
-- **Back 전환(뒤로)**: 진입 시 저장된 스택을 `Resume`(복원)
+- **Back 전환(뒤로)**: 현재 스택을 저장하지 않고 닫은 뒤, 진입 시 저장된 스택을 `Resume`(복원)
+- **재시작**: 열려 있는 스크린의 `OnLeave`를 호출하고, 애니메이션 없이 모두 닫음. 저장된 스택도 버림
 
-이를 통해 「다이얼로그를 열고 다른 씬으로 이동한 뒤 돌아오면 다이얼로그가 복원되는」 동작을 구현할 수 있습니다.
+이를 통해 「다이얼로그를 열고 다른 씬으로 이동한 뒤 돌아오면 다이얼로그가 복원되는」 동작을 구현할 수 있습니다. 큐에 남아 있는 데이터도 함께 저장되며, 돌아왔을 때는 열린 상태가 됩니다.
+
+다음 메인 씬이 `OnEnter`에서 연 스크린은 다음 씬의 것이 됩니다. Back 전환에서는 복원된 스크린 위에 열립니다.
 
 저장은 씬 히스토리 엔트리(`SceneHistoryEntryId`)마다 하나입니다. 같은 씬을 두 번 방문해도 각 방문의 저장이 따로 남고, 돌아간 방문의 저장이 복원됩니다. 저장은 해당 엔트리가 히스토리에서 사라졌다고 `ISceneHistory`가 통지할 때 버려지므로, 히스토리보다 오래 남지 않습니다. 히스토리의 규칙(쌓기・뒤로・잘라내기)은 `SceneManager`만 가집니다.
 
@@ -398,8 +551,9 @@ public class SampleDialogData : IScreenStackData
 
 DI 스코프를 넘어 스택 API에 접근하기 위한 프록시 클래스입니다.
 
-- `ScreenStackModuleProxy`(씬 스코프)가 `ScreenStackModule`(모듈 스코프)에 대한 참조를 보유
-- 씬 스코프에서 `IScreenStackModule`로 주입받은 쪽은 스코프 차이를 의식하지 않고 사용 가능
+- `ScreenStackModuleProxy`(프로덕트 스코프)가 `ScreenStackModule`(모듈 씬의 스코프)에 대한 참조를 보유
+- 어느 스코프의 씬이나 다이얼로그에도 `IScreenStackModule`을 주입할 수 있습니다
+- 모듈 씬이 로드되어 있지 않은 동안에는 호출해도 아무 일도 일어나지 않습니다. `Enqueue`와 `Open`은 Warning을 출력합니다
 
 ---
 
@@ -429,7 +583,7 @@ DI 스코프를 넘어 스택 API에 접근하기 위한 프록시 클래스입�
 **패키지:** `com.lisearcheleeds.lighthouse-extends.addressable`  
 **의존 패키지:** UniTask · Unity Addressables
 
-참조 카운트 방식의 Addressables 래퍼입니다. 스코프 단위의 에셋 수명 관리와 병렬 로드를 지원합니다. 주소별로 참조 카운트를 관리하며, 동일 주소를 여러 스코프가 공유할 경우 같은 `AsyncOperationHandle`을 재사용합니다. 마지막 핸들이 해제될 때 비로소 `Addressables.Release`가 호출됩니다.
+참조 카운트 방식의 Addressables 래퍼입니다. 스코프 단위의 에셋 수명 관리와 병렬 로드를 지원합니다. 주소와 타입별로 참조 카운트를 관리하며, 같은 에셋을 여러 스코프가 공유할 경우 같은 `AsyncOperationHandle`을 재사용합니다. 마지막 핸들이 해제될 때 비로소 `Addressables.Release`가 호출됩니다.
 
 ### IAssetManager
 
@@ -479,7 +633,7 @@ scope.Dispose();
 | `TryLoadAsync(ParallelLoadData data, ct)` | 다양한 타입의 에셋을 병렬 로드. 부분 실패 허용. `ParallelLoadResult` 반환 |
 | `Dispose()` | 스코프가 취득한 모든 핸들 해제 |
 
-`ExistsAsync` / `LoadIfExistsAsync`는 **없는 것이 사양상 올바른 에셋**(예: ID별로 선택적으로 두는 대체 에셋)에만 사용하세요. 반드시 있어야 하는 에셋은 `LoadAsync`로 로드하여, 없으면 에러로 멈추게 합니다. 반드시 있어야 하는 에셋에 사용하면 주소의 오타나 그룹 누락이 에러가 되지 않고 조용히 기본값으로 계속 동작합니다.
+`ExistsAsync` / `LoadIfExistsAsync`는 **사양상 없어도 되는 에셋**(예: ID별로 선택적으로 두는 대체 에셋)에만 사용하세요. 반드시 있어야 하는 에셋은 `LoadAsync`로 로드하여, 없으면 에러로 멈추게 합니다. 반드시 있어야 하는 에셋에 사용하면 주소의 오타나 그룹 누락이 에러가 되지 않고 조용히 기본값으로 계속 동작합니다.
 
 ### IAssetHandle\<T\>
 
@@ -523,21 +677,26 @@ if (!result.IsSuccess(audioReq))
 
 `CancellationToken`을 전달하면 **await**가 취소되지만, 해당 핸들을 다른 호출자가 공유하고 있을 수 있으므로 Addressables 내부 로드는 취소되지 않습니다. 토큰이 발동되면 `OperationCanceledException`이 발생하고 해당 주소의 참조 카운트가 감소합니다. 핸들은 스코프에 추가되지 않습니다.
 
+`TryLoadAsync`에서도 예외가 발생합니다. 취소는 요청 실패로 취급하지 않습니다. 그때까지 로드한 에셋은 해제됩니다.
+
 ---
 
 ## Animation
 
 **패키지:** `com.lisearcheleeds.lighthouse-extends.animation`  
-**의존 패키지:** 없음 (코어 패키지 없이 단독 사용 가능)
+**의존 패키지:** UniTask (코어 패키지 없이 단독 사용 가능)
 
 `PlayableGraph`를 통해 `AnimationClip`을 재생하는 In/Out 애니메이션 컴포넌트 군입니다.
 
 ### LHTransitionAnimator
 
-씬이나 다이얼로그의 InAnimation / OutAnimation 훅에 연결하여 사용하는 컴포넌트입니다.
+씬이나 다이얼로그의 `ResetInAnimation` / `InAnimation` / `OutAnimation` 훅에 연결하여 사용하는 컴포넌트입니다.
 
 ```csharp
-// 예시: SceneBase.InAnimation을 오버라이드하여 호출
+// 예시: 씬의 훅에서 호출. ResetInAnimation은 진입 애니메이션이 시작될 때까지 첫 프레임을 표시
+public override void ResetInAnimation(ISceneTransitionContext context)
+    => transitionAnimator.ResetInAnimation();
+
 protected override UniTask InAnimation(ISceneTransitionContext context)
     => transitionAnimator.InAnimation();
 
@@ -547,23 +706,37 @@ protected override UniTask OutAnimation(ISceneTransitionContext context)
 
 | 인스펙터 설정 | 설명 |
 |---|---|
-| `inAnimationClips` | 진입 시 순서대로 재생할 AnimationClip 배열 |
+| `animator` | 클립을 재생하는 `Animator`. 컴포넌트를 추가하면 같은 GameObject의 것이 들어감 |
+| `inAnimationClips` | 진입 시 재생할 AnimationClip 배열. 모두 동시에 재생되며 가장 긴 클립과 함께 끝남 |
 | `inDelayMilliSec` | 진입 애니메이션 시작 전 대기 시간 (밀리초) |
-| `outAnimationClips` | 이탈 시 순서대로 재생할 AnimationClip 배열 |
-| `outDelayMilliSec` | 이탈 애니메이션 시작 전 대기 시간 |
+| `outAnimationClips` | 이탈 시 재생할 AnimationClip 배열. 역시 모두 동시에 재생 |
+| `outDelayMilliSec` | 이탈 애니메이션 시작 전 대기 시간 (밀리초) |
 
-In과 Out은 배타 제어되어 있어 하나가 재생 중에 다른 하나를 호출하면 자동으로 정지됩니다.
+- 대기 시간과 클립은 실제 시간으로 진행됩니다. `Time.timeScale`이 `0`이어도 멈추지 않습니다.
+- 마지막 호출이 우선합니다. 재생 중인 애니메이션도, 시작을 기다리는 애니메이션도 다음 호출로 정지됩니다.
+- 다른 호출로 정지된 `InAnimation()`과 `OutAnimation()`은 예외 없이 끝납니다.
+- Animation 창에서 만든 클립은 **Loop Time** 이 켜져 있으니 끄세요. 켜 두면 마지막 프레임에 둔 키(오브젝트를 숨기는 키 등)가 적용되지 않습니다. **Assets > Create > Animation > Animation Clip** 으로 만든 클립은 처음부터 꺼져 있습니다.
 
 ### LHSceneTransitionAnimator / LHSceneTransitionAnimatorManager
 
-여러 씬에 걸친 복잡한 트랜지션 연출을 관리하는 컴포넌트입니다. `LHSceneTransitionAnimatorManager`가 여러 `LHSceneTransitionAnimator`를 묶어서 제어합니다.
+`LHSceneTransitionAnimatorManager`는 한 씬에 있는 여러 `LHSceneTransitionAnimator`를 함께 재생합니다. 씬의 `ResetInAnimation`, `InAnimation`, `OutAnimation`에서 위의 예처럼 호출하세요. **Is Auto Collect** 가 켜져 있으면 에디터가 활성화된 자식 오브젝트의 컴포넌트를 수집합니다. **Collect Animators** 를 누르면 바로 수집합니다.
+
+`LHSceneTransitionAnimator`는 다음 설정이 있는 `LHTransitionAnimator`입니다. 처음에는 모두 켜져 있습니다.
+
+| 인스펙터 설정 | 끄면 |
+|---|---|
+| `invokeResetInAnimation` | 매니저의 `ResetInAnimation` 대상에서 제외됨 |
+| `invokeInAnimation` | 매니저의 `InAnimation` 대상에서 제외됨 |
+| `invokeOutAnimation` | 매니저의 `OutAnimation` 대상에서 제외됨 |
+
+`invokeInAnimation`만 끄면, 컴포넌트의 `InAnimation()`을 직접 호출할 때까지 진입 애니메이션의 첫 프레임에 머무릅니다.
 
 ---
 
 ## Language
 
 **패키지:** `com.lisearcheleeds.lighthouse-extends.language`  
-**의존 패키지:** R3
+**의존 패키지:** R3 · UniTask · VContainer
 
 앱의 언어를 전환하는 서비스입니다.
 
@@ -607,7 +780,7 @@ Create > Lighthouse > Language > Supported Language Settings
 ## Font
 
 **패키지:** `com.lisearcheleeds.lighthouse-extends.font`  
-**의존 패키지:** `com.lisearcheleeds.lighthouse-extends.language` · TextMeshPro
+**의존 패키지:** `com.lisearcheleeds.lighthouse-extends.language` · R3 · TextMesh Pro (Unity UI에 포함)
 
 언어에 따라 `TMP_FontAsset`을 자동으로 전환하는 서비스입니다.
 
@@ -666,27 +839,41 @@ public class MyTextTableLoader : ITextTableLoader
     public async UniTask<IReadOnlyDictionary<string, string>> LoadAsync(
         string languageCode, CancellationToken ct)
     {
-        // Resources나 Addressables에서 TSV를 로드하여 파싱 후 반환
+        // 이 언어의 텍스트를 로드하여 키와 텍스트의 쌍으로 반환
     }
 }
 ```
+
+전체 구현은 [세팅 가이드의 Step 3](./setup/step3.md#3-3-itexttableloader-구현)에 있습니다.
 
 ### TextData.CreateTextData (에디터 전용)
 
 에디터에서 키를 새로 추가하면서 구현할 때의 보조 메서드입니다.
 
 ```csharp
-// 에디터 전용: 이 코드를 작성하고 Lighthouse 확장 기능을 실행하면
-// TSV에 항목이 추가되고 이 코드 자체가 new TextData("HomeTitle")로 재작성됨
-var data = TextData.CreateTextData("Home", "HomeTitle", "환영합니다");
+// 에디터 전용: 키는 category와 textKey를 이어 붙인 것. 여기서는 "HomeTitle"
+var data = TextData.CreateTextData("Home", "Title", "환영합니다");
 ```
+
+**Lighthouse > TextTable > Generate TextTable raw from scripts** 를 실행하면 category의 테이블(`Home.en.tsv`와 다른 언어의 파일)에 텍스트가 추가되고, 코드는 `new TextData("HomeTitle")`로 재작성됩니다.
+
+- category, textKey, text는 각각 하나의 문자열 리터럴로 작성하세요. `"가격: " + price` 같은 식을 전달한 호출은 재작성되지 않고, 그 위치가 Console에 표시됩니다. 실행 시에 정해지는 값은 텍스트에 `{price}`라고 쓰고 네 번째 인수로 전달합니다.
+- 키에 이미 같은 텍스트가 있으면(어느 테이블이든, 한 언어에만 있어도) 테이블과 번역은 그대로이고, 아직 텍스트가 없는 언어에만 추가됩니다. 다른 텍스트만 있으면 호출은 재작성되지 않습니다.
+- 스크립트는 TSV 파일을 저장한 후에 재작성됩니다. 언어가 하나도 없으면 실행할 수 없으므로, 먼저 에디터 윈도우의 **Add Language** 로 추가하세요.
 
 ### 에디터 윈도우
 
-`Window > Lighthouse > TextTable Editor`에서 윈도우를 열면:
+**Lighthouse > TextTable > Open Editor** 에서 윈도우를 열면:
 
 - 씬이나 Prefab을 넘어서 모든 키와 번역 텍스트를 일람·편집 가능
-- 중복 키나 미번역 키 검출 윈도우도 제공
+- **Check Duplicates** 로 여러 테이블에 있는 키를 검출
+- **Check Missing** 으로 텍스트가 없는 키를 언어별로 검출 (열려 있는 씬은 그대로 유지)
+
+테이블은 `Global.en.tsv`와 `Global.ja.tsv`처럼 언어마다 하나의 TSV 파일을 가집니다. `Global` 외에 씬, Prefab, category마다 테이블이 있습니다. 게임은 `ITextTableLoader`가 읽는 테이블만 사용하므로, 새 테이블은 거기에도 추가하세요. **Add Language** 는 모든 테이블에 새 언어의 파일을 만듭니다.
+
+편집한 내용은 **Save** 를 누르기 전에는 기록되지 않습니다. 저장하지 않은 변경 사항에서 벗어나기 전에 확인 창이 표시되고, Unity가 스크립트를 다시 로드해도 변경 사항은 유지됩니다. 그 사이에 다른 사람이 파일에서 변경한 텍스트를 바꾸기 전에도 확인 창이 표시됩니다. 읽을 수 없는 TSV 파일(다른 애플리케이션이 사용 중이거나 UTF-8이 아닌 경우 등)이 있는 동안에는 아무것도 저장되지 않습니다.
+
+> **참고:** 비워 둔 텍스트는 TSV 파일에 기록되지 않습니다. 게임에는 대신 키가 표시되므로 번역이 빠졌다는 것을 알 수 있습니다.
 
 ---
 
@@ -720,17 +907,34 @@ lhText.SetTextData(new TextData("RetryCount", new Dictionary<string, object> { [
 ## InputLayer
 
 **패키지:** `com.lisearcheleeds.lighthouse-extends.inputlayer`  
-**의존 패키지:** Input System
+**의존 패키지:** Input System · VContainer
 
 `InputActionAsset` 위에서 스택 기반의 입력 디스패치를 제공합니다. 이벤트는 가장 위의 레이어부터 순서대로 전달되며 소비 또는 차단되면 아래 레이어에는 전달되지 않습니다.
+
+### 등록
+
+```csharp
+builder.Register<IInputLayerController>(container =>
+{
+    var inputBlocker = container.Resolve<IInputBlocker>();
+    return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
+}, Lifetime.Singleton);
+```
+
+씬 전환 중이나 다이얼로그가 열리고 닫히는 동안처럼 `IInputBlocker`가 입력을 차단하는 동안에는 레이어에 입력이 전달되지 않습니다. 입력 차단기보다 앞에 표시되는 시스템 다이얼로그의 레이어에도 전달되지 않습니다. 그보다 먼저 누른 조작을 받은 레이어에 그 조작의 `canceled`만 전달됩니다. 차단 중에 시작된 조작이 차단이 끝난 뒤에도 계속되면 나머지 부분(예: `canceled`만)이 전달됩니다.
+
+두 번째 인수를 전달하지 않으면 입력이 차단된 동안에도 레이어에 전달됩니다. `builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces()`도 같은 동작이며, `InputActionAsset`을 컨테이너에서 가져옵니다.
 
 ### 사용 방법
 
 ```csharp
-// 레이어 푸시 (ActionMap이 자동으로 활성화됨)
+// 레이어를 푸시하고 ActionMap을 활성화. 다른 맵의 액션까지 포함하여 활성화된 모든 액션이 전달됨
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// 가장 위의 레이어 팝
+// 우선순위를 지정한다(기본값은 0). 높은 쪽이 위가 된다. 전환 중에 열린 다이얼로그도 나중에 푸시되는 다음 씬의 레이어보다 위에 둘 수 있다
+inputLayerController.PushLayer(myLayer, myActionMap, 1);
+
+// 마지막으로 푸시한 레이어 팝
 inputLayerController.PopLayer();
 
 // 특정 레이어를 지정하여 팝
@@ -771,16 +975,25 @@ public class HomeInputLayer : IInputLayer
 | `return false` | 이벤트 통과. 하위 레이어에 전달됨 |
 | `BlocksAllInput = true` | 반환값에 관계없이 하위 레이어로의 전파를 모두 차단 |
 
-같은 `ActionMap`을 참조하는 레이어가 남아 있으면 팝 시 `ActionMap`은 비활성화되지 않습니다.
+`canceled`만은 예외입니다. 액션의 `started` 또는 `performed`를 받은 레이어에는, 스택에 남아 있는 동안 상위 레이어가 이벤트를 소비하거나 차단하더라도 그 액션의 `canceled`가 반드시 전달됩니다. 놓을 때 무언가를 시작하는 레이어는, 상위 레이어가 모든 입력을 차단하는 동안에도 호출된다는 점을 전제로 작성하세요.
+
+단, **Tap**, **Slow Tap**, **Multi Tap** 의 `performed` 뒤와 **Pass Through** 액션에서는 Input System이 `canceled`를 보내지 않습니다.
+
+팝한 레이어의 ActionMap은 비활성화됩니다. 단, 스택에 남아 있는 다른 레이어가 사용하고 있으면 활성 상태로 남습니다.
+
+다음 두 가지에 주의하세요.
+
+- 차단되는 것은 이벤트뿐입니다. `action.ReadValue`나 `Keyboard.current`로 값을 직접 읽는 코드에는 다이얼로그 뒤에서도, 입력이 차단된 동안에도 값이 전달됩니다.
+- 활성화된 두 맵에 같은 키를 할당하면 액션이 두 개 발생합니다. 한쪽을 소비해도 다른 한쪽은 하위 레이어에 전달됩니다.
 
 ---
 
 ## UIComponent
 
 **패키지:** `com.lisearcheleeds.lighthouse-extends.uicomponent`  
-**의존 패키지:** 없음 (코어 패키지 없이 단독 사용 가능)
+**의존 패키지:** `com.lisearcheleeds.lighthouse` (코어)
 
-UI에 관한 범용 컴포넌트 군입니다.
+UI에 관한 범용 컴포넌트 군입니다. `LHCanvasSceneObject`와 `LHInputBlocker`는 [씬 시스템에 필요한](#등록) 구성 요소입니다.
 
 ### LHButton
 
@@ -788,7 +1001,21 @@ UI에 관한 범용 컴포넌트 군입니다.
 
 - 여러 `LHButton`이 동시에 탭된 경우 첫 번째 탭만 유효
 - 앱이 백그라운드로 전환되면 누름 상태를 자동 리셋
-- `ExclusiveInputService`가 미등록인 경우 일반 `Button`과 같은 동작
+- `ExclusiveInputService`가 미등록인 경우 일반 `Button`처럼 여러 버튼을 동시에 누를 수 있음
+- 키나 게임패드의 결정 조작은 앞에 무엇이 있든 선택된 버튼을 누름. `LHButton`은 씬 전환 중처럼 `LHInputBlocker`로 덮여 있는 동안에만 이 조작을 무시. 다이얼로그 뒤의 버튼은 눌리므로, 다이얼로그를 열면 그 안의 오브젝트를 선택할 것
+
+### LHButtonHitChecker
+
+`LHButton`의 중심을 탭한 것처럼 코드에서 누릅니다. 버튼을 조작할 수 없거나 중심이 무언가로 덮여 있으면 아무 일도 일어나지 않습니다. 이를 사용하면 화면의 버튼과 같은 동작을 키로도 할 수 있습니다:
+
+```csharp
+void OnBack()
+{
+    LHButtonHitChecker.TryClick(closeButton);
+}
+```
+
+`TryClick`은 버튼을 눌렀는지를 반환합니다. `IsHittable`은 지금 누를 수 있는지만 확인합니다.
 
 ### ExclusiveInputService
 
@@ -808,8 +1035,21 @@ builder.RegisterExclusiveInput();
 
 ### LHCanvasSceneObject
 
-Canvas와 씬 카메라의 연결을 관리하는 컴포넌트입니다. `CanvasMainSceneBase`와 조합하여 사용합니다.
+`ICanvasSceneObject`의 구현입니다. 모든 씬이 공유하는 UI 카메라와 EventSystem을 가집니다. 씬 시스템은 이 카메라로 씬의 Canvas를 표시하고, 이 카메라를 카메라 스택에 추가합니다.
+
+### LHInputBlocker
+
+`IInputBlocker`의 구현입니다. 차단 요청이 하나라도 남아 있는 동안 화면을 덮어 입력을 막습니다. 씬 시스템은 이것으로 전환 중의 입력을 막습니다. 직접 작성한 처리에서도 사용할 수 있습니다:
+
+```csharp
+using (inputBlocker.Block<HomePresenter>())
+{
+    await LoadAsync();
+}
+```
+
+`IsBlocked`는 차단이 남아 있는 동안 `true`입니다. [InputLayer](#inputlayer)는 이것을 사용하여 키 조작도 막습니다. `IInputBlocker`를 직접 구현하는 경우 `IsBlocked`도 구현하세요. 기본값은 `false`이므로 그대로 두면 키 조작이 차단되지 않습니다.
 
 ### DefaultCanvasSceneEditorOnlyObject
 
-에디터에서만 표시되는 오브젝트를 관리하는 컴포넌트입니다. `IEditorOnlyObjectCanvasScene`을 구현한 컴포넌트와 조합하여 실제 빌드에서 제외하고 싶은 디버그 UI 등에 사용합니다.
+`IEditorOnlyObjectCanvasScene`의 구현입니다. 편집 중에 열려 있는 씬의 Canvas를 UI 카메라로 표시합니다. 에디터는 `SceneEditSettings`에 설정한 Prefab을 열려 있는 씬에 배치합니다. 이 오브젝트는 씬에 저장되지 않으며 Play Mode에는 존재하지 않습니다. 실행 시와 같은 카메라와 Canvas 설정으로 미리 볼 수 있습니다. 이 Prefab은 [세팅 가이드의 Step 1](./setup/step1.md#1-4-canvassceneobject-및-canvassceneeditoronlyobject-prefab-생성)에서 만듭니다.

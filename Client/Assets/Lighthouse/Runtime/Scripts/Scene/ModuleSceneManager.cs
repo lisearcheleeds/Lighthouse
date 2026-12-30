@@ -6,19 +6,23 @@ using Cysharp.Threading.Tasks;
 using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
 using UnityEngine;
-using UnityEngine.SceneManagement;
+using VContainer;
 
 namespace Lighthouse.Scene
 {
     /// <summary>
     /// Implements IModuleSceneManager, tracking loaded module scenes in a list and applying Diff-based load/unload.
-    /// Scene activation is deferred until progress reaches 0.9f, matching the same pattern as MainSceneManager.
     /// </summary>
     public class ModuleSceneManager : IModuleSceneManager
     {
         Func<IDisposable> enqueueParentLifetimeScope;
 
         readonly List<ModuleSceneBase> loadedSceneModules = new();
+
+        [Inject]
+        public ModuleSceneManager()
+        {
+        }
 
         void IModuleSceneManager.SetEnqueueParentLifetimeScope(Func<IDisposable> enqueueParentLifetimeScope)
         {
@@ -77,39 +81,16 @@ namespace Lighthouse.Scene
                 return;
             }
 
-            using (enqueueParentLifetimeScope.Invoke())
+            using (SceneLoader.EnqueueParentLifetimeScope(enqueueParentLifetimeScope, nameof(ModuleSceneManager)))
             {
-                // The scene loading progress is not linear, and the loading itself is completed in 0.9f.
-                // Call OnLoad before the scene's Active state to initialize the display.
-                var loadOperations = context.SceneTransitionDiff.LoadSceneModuleIds
-                    .Select(sceneId => (sceneId: sceneId, ops: UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(sceneId.Name, LoadSceneMode.Additive)))
-                    .ToArray();
+                var sceneIds = context.SceneTransitionDiff.LoadSceneModuleIds;
+                var scenes = await SceneLoader.LoadScenes<ModuleSceneBase>(sceneIds.Select(x => x.Name), nameof(ModuleSceneManager));
 
-                await UniTask.WhenAll(loadOperations.Select(x => UniTask.WaitUntil(() => x.ops.progress >= 0.9f)));
-
-                foreach (var loadOperation in loadOperations)
+                foreach (var (sceneId, scene) in sceneIds.Zip(scenes, (sceneId, scene) => (sceneId, scene)))
                 {
-                    loadOperation.ops.allowSceneActivation = true;
+                    SceneLoader.ThrowIfDifferentId(sceneId, scene.ModuleSceneId, scene, nameof(ModuleSceneManager));
+                    loadedSceneModules.Add(scene);
                 }
-
-                await UniTask.WhenAll(
-                        loadOperations.Select(async x =>
-                        {
-                            await UniTask.WaitUntil(() =>
-                            {
-                                var s = UnityEngine.SceneManagement.SceneManager.GetSceneByName(x.sceneId.Name);
-                                return s.IsValid() && s.isLoaded;
-                            });
-
-                            var scene = FindSceneBase(x.sceneId);
-                            await scene.OnLoad();
-                            await x.ops;
-                            return scene;
-                        }))
-                    .ContinueWith(scenes =>
-                    {
-                        loadedSceneModules.AddRange(scenes);
-                    });
             }
         }
 
@@ -121,14 +102,16 @@ namespace Lighthouse.Scene
             }
 
             var unloadSceneModules = loadedSceneModules.Where(x => context.SceneTransitionDiff.UnloadSceneModuleIds.Contains(x.ModuleSceneId)).ToArray();
-            await UniTask.WhenAll(unloadSceneModules.Select(s => s.OnUnload()));
 
-            await UniTask.WhenAll(unloadSceneModules.Select(s => UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(s.ModuleSceneId.Name).ToUniTask()));
-
+            // Before OnUnload, so that a reboot does not call it again when the unload fails.
             foreach (var unloadSceneModule in unloadSceneModules)
             {
                 loadedSceneModules.Remove(unloadSceneModule);
             }
+
+            await UniTask.WhenAll(unloadSceneModules.Select(s => s.OnUnload()));
+
+            await UniTask.WhenAll(unloadSceneModules.Select(s => UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(s.ModuleSceneId.Name).ToUniTask()));
         }
 
         async UniTask IModuleSceneManager.Enter(ISceneTransitionContext context, CancellationToken cancellationToken)
@@ -178,27 +161,15 @@ namespace Lighthouse.Scene
             }
         }
 
+        IReadOnlyList<ModuleSceneBase> IModuleSceneManager.GetLoadedScenes()
+        {
+            return loadedSceneModules.ToArray();
+        }
+
         UniTask IModuleSceneManager.PreReboot()
         {
             loadedSceneModules.Clear();
             return UniTask.CompletedTask;
-        }
-
-        ModuleSceneBase FindSceneBase(ModuleSceneId moduleSceneId)
-        {
-            try
-            {
-                return UnityEngine.SceneManagement.SceneManager
-                    .GetSceneByName(moduleSceneId.Name)
-                    .GetRootGameObjects()
-                    .Select(x => x.GetComponent<ModuleSceneBase>())
-                    .First(x => x != null);
-            }
-            catch (InvalidOperationException)
-            {
-                LHLogger.LogError($"[ModuleSceneManager] SceneModule NotFound {moduleSceneId}");
-                throw;
-            }
         }
     }
 }

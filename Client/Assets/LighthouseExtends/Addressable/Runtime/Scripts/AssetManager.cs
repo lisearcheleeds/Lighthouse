@@ -4,9 +4,11 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
+using UnityEngine.Scripting;
 
 namespace LighthouseExtends.Addressable
 {
+    [Preserve]
     public sealed class AssetManager : IAssetManager
     {
         class Entry
@@ -15,7 +17,8 @@ namespace LighthouseExtends.Addressable
             public int RefCount { get; set; }
         }
 
-        readonly Dictionary<string, Entry> entries = new();
+        // By the type of the result as well: an address can have a Texture2D and a Sprite, and a label can have the name of an address.
+        readonly Dictionary<(Type, string), Entry> entries = new();
 
         bool disposed;
 
@@ -27,49 +30,23 @@ namespace LighthouseExtends.Addressable
         internal async UniTask<AssetHandle<T>> LoadInternalAsync<T>(string address, CancellationToken ct)
             where T : UnityEngine.Object
         {
-            if (disposed)
-            {
-                throw new ObjectDisposedException(nameof(AssetManager));
-            }
+            var key = (typeof(T), address);
+            var asset = await LoadSharedAsync(key, () => Addressables.LoadAssetAsync<T>(address), ct);
+            return new AssetHandle<T>(asset, () => Release(key));
+        }
 
-            if (!entries.TryGetValue(address, out var entry))
-            {
-                entry = new Entry
-                {
-                    Handle = Addressables.LoadAssetAsync<T>(address),
-                    RefCount = 0,
-                };
-                entries[address] = entry;
-            }
-
-            entry.RefCount++;
-
-            try
-            {
-                // ct cancels this await but not the underlying Addressables load;
-                // other callers may share the same handle.
-                await entry.Handle.ToUniTask(cancellationToken: ct);
-                if (entry.Handle.Status != AsyncOperationStatus.Succeeded)
-                {
-                    throw entry.Handle.OperationException
-                        ?? new InvalidOperationException($"Addressables load failed for '{address}'.");
-                }
-                return new AssetHandle<T>((T)entry.Handle.Result, () => Release(address));
-            }
-            catch
-            {
-                Release(address);
-                throw;
-            }
+        internal async UniTask<AssetListHandle<T>> LoadAssetsInternalAsync<T>(string label, CancellationToken ct)
+            where T : UnityEngine.Object
+        {
+            var key = (typeof(IList<T>), label);
+            var assets = await LoadSharedAsync(key, () => Addressables.LoadAssetsAsync<T>(label, null), ct);
+            return new AssetListHandle<T>(assets, () => Release(key));
         }
 
         internal async UniTask<bool> ExistsInternalAsync<T>(string address, CancellationToken ct)
             where T : UnityEngine.Object
         {
-            if (disposed)
-            {
-                throw new ObjectDisposedException(nameof(AssetManager));
-            }
+            ThrowIfDisposed();
 
             var handle = Addressables.LoadResourceLocationsAsync(address, typeof(T));
 
@@ -98,22 +75,15 @@ namespace LighthouseExtends.Addressable
             }
         }
 
-        internal async UniTask<AssetListHandle<T>> LoadAssetsInternalAsync<T>(string label, CancellationToken ct)
-            where T : UnityEngine.Object
+        // Every load that ends without an exception needs one call of Release.
+        async UniTask<TResult> LoadSharedAsync<TResult>((Type type, string name) key, Func<AsyncOperationHandle<TResult>> load, CancellationToken ct)
         {
-            if (disposed)
-            {
-                throw new ObjectDisposedException(nameof(AssetManager));
-            }
+            ThrowIfDisposed();
 
-            if (!entries.TryGetValue(label, out var entry))
+            if (!entries.TryGetValue(key, out var entry))
             {
-                entry = new Entry
-                {
-                    Handle = Addressables.LoadAssetsAsync<T>(label, null),
-                    RefCount = 0,
-                };
-                entries[label] = entry;
+                entry = new Entry { Handle = load() };
+                entries[key] = entry;
             }
 
             entry.RefCount++;
@@ -123,23 +93,28 @@ namespace LighthouseExtends.Addressable
                 // ct cancels this await but not the underlying Addressables load;
                 // other callers may share the same handle.
                 await entry.Handle.ToUniTask(cancellationToken: ct);
+
+                // Dispose has released the handle.
+                ThrowIfDisposed();
+
                 if (entry.Handle.Status != AsyncOperationStatus.Succeeded)
                 {
                     throw entry.Handle.OperationException
-                        ?? new InvalidOperationException($"Addressables load failed for '{label}'.");
+                        ?? new InvalidOperationException($"Addressables load failed for '{key.name}'.");
                 }
-                return new AssetListHandle<T>((IList<T>)entry.Handle.Result, () => Release(label));
+
+                return (TResult)entry.Handle.Result;
             }
             catch
             {
-                Release(label);
+                Release(key);
                 throw;
             }
         }
 
-        void Release(string address)
+        void Release((Type, string) key)
         {
-            if (!entries.TryGetValue(address, out var entry))
+            if (!entries.TryGetValue(key, out var entry))
             {
                 return;
             }
@@ -149,7 +124,15 @@ namespace LighthouseExtends.Addressable
             if (entry.RefCount <= 0)
             {
                 Addressables.Release(entry.Handle);
-                entries.Remove(address);
+                entries.Remove(key);
+            }
+        }
+
+        void ThrowIfDisposed()
+        {
+            if (disposed)
+            {
+                throw new ObjectDisposedException(nameof(AssetManager));
             }
         }
 

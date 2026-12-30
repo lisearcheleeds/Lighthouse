@@ -1,9 +1,11 @@
 {
   "name": "com.lisearcheleeds.lighthouse-extends.uicomponent",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "displayName": "Lighthouse Extends - UIComponent",
   "description": "UI component utilities for Lighthouse-based projects.",
   "unity": "6000.0",
+  "license": "MIT",
+  "licensesUrl": "https://github.com/lisearcheleeds/Lighthouse/blob/master/LICENSE",
   "author": {
     "name": "Lise",
     "url": "https://github.com/lisearcheleeds"
@@ -14,7 +16,8 @@
     "vcontainer"
   ],
   "dependencies": {
-    "com.lisearcheleeds.lighthouse": "1.1.0",
-    "jp.hadashikick.vcontainer": "1.17.0"
+    "com.lisearcheleeds.lighthouse": "1.2.0",
+    "jp.hadashikick.vcontainer": "1.17.0",
+    "com.unity.ugui": "2.0.0"
   }
 }

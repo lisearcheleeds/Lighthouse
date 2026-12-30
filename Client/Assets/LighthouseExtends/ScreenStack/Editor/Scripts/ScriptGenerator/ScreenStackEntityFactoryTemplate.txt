@@ -16,6 +16,7 @@ namespace {{NAMESPACE}}
         readonly IObjectResolver objectResolver;
         readonly IScreenStackInstanceFactory screenStackInstanceFactory;
 
+        [Inject]
         public {{CLASS_NAME}}(IObjectResolver objectResolver, IScreenStackInstanceFactory screenStackInstanceFactory)
         {
             this.objectResolver = objectResolver;

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using Lighthouse.Input;
 using Lighthouse.Scene;
 using NUnit.Framework;
 using UnityEngine.TestTools;
@@ -26,7 +27,7 @@ namespace Lighthouse.Tests.EditMode
             sceneManager = new StubSceneManager(log);
             launchProcess = new StubLaunchProcess(log);
             loader = new StubLauncherSceneLoader(log);
-            launcher = new ApplicationLauncher(sceneManager, launchProcess, loader);
+            launcher = new ApplicationLauncher(sceneManager, launchProcess, new StubInputBlocker(log), loader);
         }
 
         [UnityTest]
@@ -85,7 +86,7 @@ namespace Lighthouse.Tests.EditMode
             await launcher.Reboot();
 
             CollectionAssert.AreEqual(
-                new[] { "OnPreReboot", "PreReboot", "LoadLauncherSingle", "OnLaunch", "TransitionScene:Entry", "UnloadLauncher" },
+                new[] { "Block", "OnPreReboot", "PreReboot", "LoadLauncherSingle", "UnBlock", "OnLaunch", "TransitionScene:Entry", "UnloadLauncher" },
                 log);
             Assert.IsFalse(launcher.IsLaunching);
         });
@@ -102,7 +103,7 @@ namespace Lighthouse.Tests.EditMode
             await launcher.Reboot();
 
             CollectionAssert.AreEqual(
-                new[] { "OnPreReboot", "PreReboot", "LoadLauncherSingle", "OnFirstLaunch", "OnLaunch", "TransitionScene:Entry", "UnloadLauncher" },
+                new[] { "Block", "OnPreReboot", "PreReboot", "LoadLauncherSingle", "UnBlock", "OnFirstLaunch", "OnLaunch", "TransitionScene:Entry", "UnloadLauncher" },
                 log);
         });
 
@@ -153,12 +154,14 @@ namespace Lighthouse.Tests.EditMode
 
             await UniTask.Yield();
             await UniTask.Yield();
-            CollectionAssert.IsEmpty(log);
+
+            // From the first moment, and not only after the transition.
+            CollectionAssert.AreEqual(new[] { "Block" }, log);
 
             sceneManager.IsTransition = false;
             await reboot;
 
-            Assert.AreEqual("OnPreReboot", log[0]);
+            Assert.AreEqual("OnPreReboot", log[1]);
         });
 
         [UnityTest]
@@ -177,6 +180,69 @@ namespace Lighthouse.Tests.EditMode
             Assert.AreEqual("UnloadLauncher", log[log.Count - 1]);
         });
 
+        [UnityTest]
+        public IEnumerator Reboot_FailsBeforeTheLauncherIsLoaded_FreesTheInput(
+            [Values("OnPreReboot", "LoadLauncherSingle")] string failingStep) => UniTask.ToCoroutine(async () =>
+        {
+            await launcher.Launch();
+            log.Clear();
+            var exception = new ApplicationException("failed");
+            launchProcess.OnPreRebootException = failingStep == "OnPreReboot" ? exception : null;
+            loader.LoadException = failingStep == "LoadLauncherSingle" ? exception : null;
+
+            await AssertThrows<ApplicationException>(() => launcher.Reboot());
+
+            Assert.AreEqual("UnBlock", log[log.Count - 1]);
+            Assert.AreEqual(failingStep, log[log.Count - 2]);
+            Assert.IsFalse(launcher.IsLaunching);
+
+            launchProcess.OnPreRebootException = null;
+            loader.LoadException = null;
+            await launcher.Reboot();
+            Assert.AreEqual("UnloadLauncher", log[log.Count - 1]);
+        });
+
+        [UnityTest]
+        public IEnumerator Reboot_CancelledDuringATransition_StopsThere() => UniTask.ToCoroutine(async () =>
+        {
+            await launcher.Launch();
+            log.Clear();
+            using var cancellationTokenSource = new CancellationTokenSource();
+            sceneManager.IsTransition = true;
+
+            var reboot = launcher.Reboot(cancellationTokenSource.Token);
+            cancellationTokenSource.Cancel();
+            await AssertThrows<OperationCanceledException>(() => reboot);
+
+            CollectionAssert.AreEqual(new[] { "Block", "UnBlock" }, log);
+            Assert.IsFalse(launcher.IsLaunching);
+        });
+
+        [UnityTest]
+        public IEnumerator Reboot_CancelledAfterOnPreReboot_GoesOn([Values] bool withFirstLaunch) => UniTask.ToCoroutine(async () =>
+        {
+            launchProcess.OnFirstLaunchException = withFirstLaunch ? new ApplicationException("first launch failed") : null;
+            try
+            {
+                await launcher.Launch();
+            }
+            catch (ApplicationException)
+            {
+                launchProcess.OnFirstLaunchException = null;
+            }
+
+            // The token of a scene, which ends together with that scene.
+            using var cancellationTokenSource = new CancellationTokenSource();
+            sceneManager.OnPreReboot = cancellationTokenSource.Cancel;
+            launchProcess.IsCancelled = false;
+
+            await launcher.Reboot(cancellationTokenSource.Token);
+
+            Assert.IsTrue(cancellationTokenSource.IsCancellationRequested);
+            Assert.AreEqual("UnloadLauncher", log[log.Count - 1]);
+            Assert.IsFalse(launchProcess.IsCancelled);
+        });
+
         static async UniTask AssertThrows<TException>(Func<UniTask> action) where TException : Exception
         {
             try
@@ -193,6 +259,7 @@ namespace Lighthouse.Tests.EditMode
 
         // ---- stubs ----
 
+        // Without the members that are new in 1.2.0, like one that a product has written for 1.1.0.
         class StubSceneManager : ISceneManager
         {
             readonly List<string> log;
@@ -205,6 +272,7 @@ namespace Lighthouse.Tests.EditMode
             public bool IsTransition { get; set; }
 
             public MainSceneId CurrentMainSceneId => null;
+            public Action OnPreReboot { get; set; }
 
             public UniTask TransitionScene(TransitionDataBase nextTransitionData, TransitionType transitionType, MainSceneId backMainSceneId)
             {
@@ -217,7 +285,29 @@ namespace Lighthouse.Tests.EditMode
             public UniTask PreReboot()
             {
                 log.Add("PreReboot");
+                OnPreReboot?.Invoke();
                 return UniTask.CompletedTask;
+            }
+        }
+
+        class StubInputBlocker : IInputBlocker
+        {
+            readonly List<string> log;
+
+            public StubInputBlocker(List<string> log)
+            {
+                this.log = log;
+            }
+
+            public IDisposable Block<T>(bool isSystemLayer = false)
+            {
+                log.Add("Block");
+                return null;
+            }
+
+            public void UnBlock<T>(bool isSystemLayer = false)
+            {
+                log.Add("UnBlock");
             }
         }
 
@@ -233,18 +323,22 @@ namespace Lighthouse.Tests.EditMode
             public TransitionDataBase EntryTransitionData { get; set; } = new EntryTransitionDataStub();
             public Exception OnFirstLaunchException { get; set; }
             public Exception OnLaunchException { get; set; }
+            public Exception OnPreRebootException { get; set; }
             public UniTaskCompletionSource OnLaunchHold { get; set; }
             public UniTaskCompletionSource OnPreRebootHold { get; set; }
+            public bool IsCancelled { get; set; }
 
             public UniTask OnFirstLaunch(CancellationToken cancellationToken)
             {
                 log.Add("OnFirstLaunch");
+                IsCancelled |= cancellationToken.IsCancellationRequested;
                 return OnFirstLaunchException != null ? UniTask.FromException(OnFirstLaunchException) : UniTask.CompletedTask;
             }
 
             public async UniTask OnLaunch(CancellationToken cancellationToken)
             {
                 log.Add("OnLaunch");
+                IsCancelled |= cancellationToken.IsCancellationRequested;
                 if (OnLaunchHold != null)
                 {
                     await OnLaunchHold.Task;
@@ -263,9 +357,17 @@ namespace Lighthouse.Tests.EditMode
                 {
                     await OnPreRebootHold.Task;
                 }
+
+                if (OnPreRebootException != null)
+                {
+                    throw OnPreRebootException;
+                }
             }
 
-            public TransitionDataBase GetEntryTransitionData() => EntryTransitionData;
+            public TransitionDataBase GetEntryTransitionData()
+            {
+                return EntryTransitionData;
+            }
         }
 
         class StubLauncherSceneLoader : ILauncherSceneLoader
@@ -277,10 +379,12 @@ namespace Lighthouse.Tests.EditMode
                 this.log = log;
             }
 
+            public Exception LoadException { get; set; }
+
             public UniTask LoadLauncherSceneSingle()
             {
                 log.Add("LoadLauncherSingle");
-                return UniTask.CompletedTask;
+                return LoadException != null ? UniTask.FromException(LoadException) : UniTask.CompletedTask;
             }
 
             public UniTask UnloadLauncherScene()

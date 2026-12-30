@@ -56,10 +56,10 @@ namespace Lighthouse.Scene
                 throw new InvalidOperationException($"[SceneTransitionWorker] Scene transition is not possible in the current phase. {CurrentTransitionPhase}");
             }
 
-            CurrentTransitionPhase = null;
+            // Before any side effect (context, input block, loading priority), so a cancelled request leaves nothing behind.
+            cancelToken.ThrowIfCancellationRequested();
 
-            var prevPriority = Application.backgroundLoadingPriority;
-            Application.backgroundLoadingPriority = UnityEngine.ThreadPriority.High;
+            CurrentTransitionPhase = null;
 
             if (transitionType == TransitionType.Auto)
             {
@@ -81,18 +81,33 @@ namespace Lighthouse.Scene
 
             var context = contextFactory.Create(transitionData, transitionDirectionType, transitionType, sceneTransitionDiff, currentHistoryEntryId, nextHistoryEntryId, mainSceneManager, moduleSceneManager, sceneCameraManager);
 
+            // Also cancelled when the transition fails: what still runs next to the part that has failed must not go on
+            // with a scene that a reboot closes in the meantime.
+            using var stepCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
+            var isCompleted = false;
+
             inputBlocker.Block<SceneTransitionController>();
+            var prevPriority = Application.backgroundLoadingPriority;
+            Application.backgroundLoadingPriority = UnityEngine.ThreadPriority.High;
 
             try
             {
                 foreach (var transitionPhase in transitionSequence)
                 {
+                    // Steps may complete without observing the token (e.g. scene loading at the end of Play mode).
+                    // Checked between phases so that a cancelled transition does not move on to the next phase.
+                    cancelToken.ThrowIfCancellationRequested();
+
                     CurrentTransitionPhase = transitionPhase;
 
-                    var tasks = transitionPhase.Steps.Select(step => step.Run(context, cancelToken));
+                    var tasks = transitionPhase.Steps.Select(step => step.Run(context, stepCancellationTokenSource.Token));
 
                     await UniTask.WhenAll(tasks);
                 }
+
+                // The last phase may also complete without observing the token. A cancelled transition is never reported as completed.
+                cancelToken.ThrowIfCancellationRequested();
+                isCompleted = true;
             }
             catch (LHSceneInterceptException) when (CurrentTransitionPhase?.CanTransitionIntercept == true)
             {
@@ -105,15 +120,18 @@ namespace Lighthouse.Scene
                     $"where CanTransitionIntercept is false. " +
                     $"LHSceneInterceptException must only be thrown during interceptable phases (e.g. LoadNextSceneStatePhase).", e);
             }
-            catch (OperationCanceledException)
-            {
-            }
             finally
             {
-                inputBlocker.UnBlock<SceneTransitionController>();
+                // Without the phase, the next transition can start, whatever happens to the rest.
+                CurrentTransitionPhase = null;
 
                 Application.backgroundLoadingPriority = prevPriority;
-                CurrentTransitionPhase = null;
+                inputBlocker.UnBlock<SceneTransitionController>();
+
+                if (!isCompleted)
+                {
+                    stepCancellationTokenSource.Cancel();
+                }
             }
         }
     }

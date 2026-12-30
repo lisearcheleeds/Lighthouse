@@ -15,6 +15,13 @@ namespace LighthouseExtends.Animation
 
         LHAnimationClipPlayer animationClipPlayer;
 
+#if UNITY_EDITOR
+        void Reset()
+        {
+            animator = GetComponent<Animator>();
+        }
+#endif
+
         public void PlayAnimation(bool isRestart, bool isEndEvaluate, Action onComplete)
         {
             InitializeIfNeeded();

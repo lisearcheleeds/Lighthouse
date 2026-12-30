@@ -2,7 +2,7 @@
 
 Automatically switches `TMP_FontAsset` based on the current language. Subscribes to `ILanguageService` and updates `CurrentFont` before `CurrentLanguage` is published, so `LHTextMeshPro` always receives the correct font.
 
-**Version:** 1.1.0 · **Unity:** 6000.0+
+**Version:** 1.2.0 · **Unity:** 6000.0+
 
 ---
 
@@ -10,7 +10,8 @@ Automatically switches `TMP_FontAsset` based on the current language. Subscribes
 
 | Package | Version |
 |---|---|
-| lighthouse-extends.language | >= 1.1.0 |
+| lighthouse-extends.language | >= 1.2.0 |
+| Unity UI (includes TextMesh Pro) | >= 2.0.0 |
 | R3 | >= 1.3.0 |
 | UniTask | >= 2.5.10 |
 | VContainer | >= 1.17.0 |
@@ -22,9 +23,16 @@ Automatically switches `TMP_FontAsset` based on the current language. Subscribes
 ### Register with VContainer
 
 ```csharp
-builder.RegisterComponentInHierarchy<LanguageFontSettings>();
-builder.Register<FontService>(Lifetime.Singleton).As<IFontService>();
+[SerializeField] LanguageFontSettings languageFontSettings; // in your LifetimeScope
+
+builder.RegisterInstance(languageFontSettings);
+builder.Register<FontService>(Lifetime.Singleton).AsImplementedInterfaces();
+
+// Creates the service before the first SetLanguage. Otherwise it misses the change of the language.
+builder.RegisterBuildCallback(container => container.Resolve<IFontService>());
 ```
+
+The service also needs the `ILanguageService` of the [Language package](https://github.com/lisearcheleeds/Lighthouse/blob/master/Client/Assets/LighthouseExtends/Language/README.md).
 
 ### LanguageFontSettings
 

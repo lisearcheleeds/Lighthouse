@@ -1,5 +1,5 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-![Version](https://img.shields.io/badge/version-1.1.0-brightgreen)
+![Version](https://img.shields.io/badge/version-1.2.0-brightgreen)
 
 **[English](README.md) | [한국어](README.ko.md) | [中文](README.zh.md)**
 
@@ -8,7 +8,7 @@
 [VContainer](https://github.com/hadashiA/VContainer) と [UniTask](https://github.com/Cysharp/UniTask) を基盤とした、
 構造化されたシーン管理システム・ダイアログスタック・拡張可能なランタイムモジュール群を提供する Unity アプリケーションフレームワークです。
 
-現在のバージョンは **1.1.0** です。
+現在のバージョンは **1.2.0** です。
 
 <img width="1677" height="938" alt="lighthouse" src="https://github.com/user-attachments/assets/f0e9c5de-f858-4e0d-be63-7e57a4d6558c" />
 
@@ -16,14 +16,15 @@
 
 ## 動作要件
 
-| 依存ライブラリ | バージョン |
-|---|---|
-| Unity | 6000.0 以降 (URP) |
-| VContainer | 1.17.0 以降 |
-| UniTask | 2.5.10 以降 |
-| R3 | 1.3.0 以降 |
-| TextMeshPro | 3.x |
-| Input System | 1.17.0 以降 |
+| 依存ライブラリ | バージョン | 使うパッケージ |
+|---|---|---|
+| Unity | 6000.0 以降 (URP) | すべて |
+| VContainer | 1.17.0 以降 | Addressable と Animation 以外のすべて |
+| UniTask | 2.5.10 以降 | InputLayer 以外のすべて |
+| Unity UI（TextMesh Pro を含む） | 2.0.0 以降 | Lighthouse、UIComponent、Font、TextMeshPro |
+| R3 | 1.3.0 以降 | Language、Font、TextTable、TextMeshPro |
+| Input System | 1.17.0 以降 | InputLayer |
+| Addressables | 2.9.1 以降 | Addressable |
 
 ---
 
@@ -44,31 +45,22 @@ https://lisearcheleeds.github.io/LighthouseSample/
 
 ## インストール
 
+Lighthouse と、必要な拡張を入れます。拡張の中には、Lighthouse のほかのパッケージが必要なものがあります。
+
+| パッケージ | 必要なパッケージ |
+|---|---|
+| UIComponent | Lighthouse |
+| ScreenStack | Lighthouse、UIComponent |
+| Font | Language |
+| TextTable | Language |
+| TextMeshPro | Font、Language、TextTable |
+| Addressable、Animation、InputLayer、Language | — |
+
+インストールが終わったら、[セットアップガイド](Docs/ja/setup.md) に進んでください。新しいプロジェクトが動くアプリになるまでを、順に説明しています。
+
 ### 方法 1: Unity Package Manager — Git URL
 
 `Packages/manifest.json` を開き、必要なパッケージを追加します：
-
-```json
-{
-  "dependencies": {
-    "com.lisearcheleeds.lighthouse": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/Lighthouse#v1.1.0",
-
-    "com.lisearcheleeds.lighthouse-extends.animation":   "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Animation#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.inputlayer":  "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/InputLayer#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.language":    "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Language#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.font":        "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Font#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.texttable":   "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextTable#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.1.0"
-  }
-}
-```
-
-> **注意:** Git URL 方式では依存ライブラリ（UniTask・VContainer・R3 など）は自動解決されません。手動で追加するか [OpenUPM](https://openupm.com) を利用してください。
-
-### 方法 2: OpenUPM
 
 ```json
 {
@@ -76,18 +68,87 @@ https://lisearcheleeds.github.io/LighthouseSample/
     {
       "name": "OpenUPM",
       "url": "https://package.openupm.com",
-      "scopes": ["com.lisearcheleeds", "com.cysharp", "jp.hadashikick"]
+      "scopes": ["com.cysharp", "jp.hadashikick", "org.nuget"]
     }
   ],
   "dependencies": {
-    "com.lisearcheleeds.lighthouse": "1.1.0"
+    "com.lisearcheleeds.lighthouse": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/Lighthouse#v1.2.0",
+
+    "com.lisearcheleeds.lighthouse-extends.animation":   "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Animation#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.inputlayer":  "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/InputLayer#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.language":    "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Language#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.font":        "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Font#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.texttable":   "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextTable#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.2.0",
+
+    "org.nuget.r3": "1.3.0"
   }
 }
 ```
 
+- `scopedRegistries` は必須です。UniTask・VContainer・R3 をどこから取るかを Unity に伝えます。これらは Unity が自動で入れます。
+- `org.nuget.r3` は R3 本体のライブラリです。R3 の Unity 用パッケージは、これを自動では入れません。Language・Font・TextTable・TextMeshPro のどれも使わない場合は、書かなくて構いません。
+- Git URL 方式では、Lighthouse のほかのパッケージは自動で追加されません。上の表を見て、必要なものをすべて書いてください。
+
+### 方法 2: OpenUPM
+
+`Packages/manifest.json` に次の内容を追加します：
+
+```json
+{
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": ["com.lisearcheleeds", "com.cysharp", "jp.hadashikick", "org.nuget"]
+    }
+  ],
+  "dependencies": {
+    "com.lisearcheleeds.lighthouse": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.addressable": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.animation": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.inputlayer": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.screenstack": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "1.2.0",
+
+    "org.nuget.r3": "1.3.0"
+  }
+}
+```
+
+これで、すべてのパッケージが入ります。一覧にないパッケージも、ほかのパッケージに必要なので、Unity が自動で追加します。`org.nuget.r3` については、方法 1 を見てください。
+
 ### 方法 3: UnityPackage
 
-[Releases](https://github.com/lisearcheleeds/Lighthouse/releases) から最新の `.unitypackage` をダウンロードし、`Assets > Import Package > Custom Package` からインポートしてください。
+`.unitypackage` には依存ライブラリが入っていません。先に、URP のプロジェクトの `Packages/manifest.json` に追加してください：
+
+```json
+{
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": ["com.cysharp", "jp.hadashikick", "org.nuget"]
+    }
+  ],
+  "dependencies": {
+    "com.cysharp.unitask": "2.5.10",
+    "jp.hadashikick.vcontainer": "1.17.0",
+
+    "com.cysharp.r3": "1.3.0",
+    "org.nuget.r3": "1.3.0",
+    "com.unity.addressables": "2.9.1",
+    "com.unity.inputsystem": "1.17.0"
+  }
+}
+```
+
+最後の 4 つは、それを使うパッケージを入れる時だけ必要です（[動作要件](#動作要件)を参照）。
+
+そのあと、[Releases](https://github.com/lisearcheleeds/Lighthouse/releases) から最新の `.unitypackage` をダウンロードし、`Assets > Import Package > Custom Package` からインポートしてください。`Assets/Lighthouse` と `Assets/LighthouseExtends` のフォルダは、移動しないでください。スクリプトの生成ツールは、デフォルトのテンプレートをこの場所から探します。
 
 ---
 
@@ -97,14 +158,14 @@ https://lisearcheleeds.github.io/LighthouseSample/
 
 - **シーンのスタック管理** - シーンは遷移するたびにスタックとして積まれ、前の画面に戻るという機能を提供しています
 - **メイン + モジュールシーンモデル** — ゲーム画面は1つ以上のメインシーンと複数のモジュールシーンを組み合わせて表現されます。ヘッダーや背景といった共通UIはそのままに、画面中央のコンテンツのみ入れ替えるといった表現が可能です
-- **シーンキャッシュ** - シーンは `SceneGroup` という単位でロード/アンロードされます。シーンに遷移しようとした時、同じ `SceneGroup` に所属している他のメインシーンとモジュールシーンも同時に読み込まれてキャッシュされます。 この `SceneGroup` はプロダクト側で定義するため、単一のSceneGroupを定義することでユーザー体験とパフォーマンスのバランスを調整出来ます
+- **シーンキャッシュ** — 1 つの `SceneGroup` のメインシーンはまとめて読み込まれ、そのどれかを表示している間は読み込まれたままです。グループの中の遷移では、メインシーンのロードは起きません。モジュールシーンは、表示中のメインシーンに合わせて読み込まれます。グループはプロダクト側で定義するので、ロード時間とメモリのバランスを調整できます
 - **フェーズ / ステップ パイプライン** — シーン遷移は順序付きフェーズ（例: `OutAnimationPhase`、`LoadSceneGroupPhase`、`EnterScenePhase`）で構成され、各フェーズは並列ステップを持ちます。シーケンスはプロダクト側で `ISceneTransitionSequenceProvider` を定義することで差し替え可能です
 - **遷移タイプ** — `Exclusive`（アウト/インアニメーション付き切り替え）と `Cross`（クロスフェード）が組み込まれています。`Auto` はシーングループに基づいて適切なタイプを自動選択します
-- **シーン基底クラス** — `MainSceneBase<TTransitionData>` と `ModuleSceneBase` がアクティブ化・アニメーションフック・Canvas インジェクションを処理します。Canvas バリアント（`CanvasMainSceneBase`、`CanvasModuleSceneBase`）は CanvasGroup のアルファ制御を追加します
+- **シーン基底クラス** — `MainSceneBase<TTransitionData>` と `ModuleSceneBase` がアクティブ化とアニメーションフックを処理します。Canvas バリアント（`CanvasMainSceneBase`、`CanvasModuleSceneBase`）は、Canvas への UI カメラの設定と CanvasGroup のアルファ制御を追加します
 - **カメラスタック管理** — `SceneCameraManager` が各遷移時に URP カメラスタックを再構築し、Base/Overlay ロールと深度順を自動で割り当てます
 - **戻るナビゲーション** — `SceneManager` が遷移履歴スタックを保持し、`CanTransition = false` / `CanBackTransition = false` のエントリをスキップしながら正しい戻り先を解決します。戻り先が無い Back は何もせず、`backMainSceneId` で履歴を切り詰めて指定シーンへ戻るようにもできます。遷移中の要求は黙って捨てずに例外にします
 - **シーン履歴** — 履歴の各エントリは `SceneHistoryEntryId` を持ちます。`ISceneHistory` で、どのエントリが履歴から外れたかを他のモジュールが受け取れる（`ISceneHistoryObserver`）ので、エントリごとに持つ状態を正しいタイミングで解放できます
-- **起動と再起動** — `ApplicationLauncher` が起動・再起動の手順（Launcher シーンの再ロード、`PreReboot`、最初のシーンへの遷移、Launcher シーンのアンロード）を持ちます。プロダクトは `IApplicationLaunchProcess` の各処理を実装するだけです
+- **起動と再起動** — `ApplicationLauncher` が起動・再起動の手順（シーンの保存と離脱、Launcher シーンの再ロード、最初のシーンへの遷移）を持ちます。プロダクトは `IApplicationLaunchProcess` の各処理を実装するだけです
 
 ### スクリーンスタック (`LighthouseExtends.ScreenStack`)
 
@@ -112,7 +173,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
 - **System / Default レイヤー** — 各スクリーンやオーバーレイは `IScreenStackData.IsSystem` によってシステム Canvas レイヤーまたはデフォルトレイヤーに配置されます。
 - **入力ブロック** — `ScreenStackBackgroundInputBlocker` が最前面のスクリーンの背後にフルスクリーンのレイキャストターゲットを配置し、タッチスルーを防止します。
 - **シーンのサスペンド & リジューム** — `ScreenStackModuleSceneBase` がシーン遷移イベントにフックし、前進離脱時にスタックをサスペンド、戻る入場時にリジュームしてシーン遷移をまたいだ状態を保持します。サスペンドしたスタックはシーン履歴のエントリごとに保存し、そのエントリが履歴から外れた時に破棄します。
-- **プロキシパターン** — `ScreenStackModuleProxy`（シーンスコープ）が `ScreenStackModule`（モジュールスコープ）へ橋渡しし、任意の DI スコープからスタック API にアクセスできます。
+- **プロキシパターン** — `ScreenStackModuleProxy`（プロダクトスコープ）が `ScreenStackModule`（モジュールシーンのスコープ）へ橋渡しし、任意の DI スコープからスタック API にアクセスできます。
 - **コード生成** — `ScreenStackDialogScriptGeneratorWindow` と `ScreenStackEntityFactoryGenerator` がテンプレートからダイアログスクリプトのボイラープレートと `ScreenStackEntityFactory` スイッチテーブルを生成します。ファクトリは型名を完全修飾で書き、ダイアログの型を削除・改名・移動しても自動で復旧します。
 
 ### 拡張モジュール (`LighthouseExtends`)
@@ -133,7 +194,7 @@ https://lisearcheleeds.github.io/LighthouseSample/
 ## アーキテクチャ
 
 ```
-LighthouseArchitecture/
+Client/Assets/
 ├── Lighthouse/                     # コアフレームワーク
 │   └── Scene/
 │       ├── SceneBase/              # シーン用 MonoBehaviour 基底クラス
@@ -157,10 +218,14 @@ LighthouseArchitecture/
 **依存関係・方向**
 
 ```
-ゲームコード
-    └── Lighthouse (ISceneManager, IScreenStackModule, ILanguageService, ...)
-            └── LighthouseExtends (Animation, Font, TextTable, ScreenStack, ...)
+プロダクト ──> LighthouseExtends, Lighthouse
+
+ScreenStack ──> UIComponent ──> Lighthouse
+TextMeshPro ──> Font, TextTable ──> Language
+Addressable, Animation, InputLayer          （Lighthouse のほかのパッケージに依存しない）
 ```
+
+Lighthouse は拡張を知りません。拡張はプロダクトを知りません。
 
 ---
 
@@ -169,15 +234,17 @@ LighthouseArchitecture/
 ### シーンの定義
 
 ```csharp
-// 1. 遷移データクラスの定義
+// 1. 遷移データクラスの定義（YourProductMainSceneId はシーンの一覧から生成されます）
 public class HomeTransitionData : TransitionDataBase
 {
-    public override MainSceneId MainSceneId => SceneIds.Home;
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
 }
 
 // 2. シーンの実装
 public class HomeScene : MainSceneBase<HomeTransitionData>
 {
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
+
     protected override UniTask OnEnter(HomeTransitionData data,
         ISceneTransitionContext context, CancellationToken ct)
     {
@@ -216,8 +283,8 @@ Inspector で任意の `LHTextMeshPro` コンポーネントに **Text Key** を
 コードからキーを登録する場合：
 
 ```csharp
-// エディター専用: TSV エントリを生成し new TextData("key") に書き換えます
-var data = TextData.CreateTextData("Home", "HomeTitle", "ようこそ");
+// エディター専用: TSV エントリを生成し new TextData("HomeTitle") に書き換えます
+var data = TextData.CreateTextData("Home", "Title", "ようこそ");
 lhText.SetTextData(data);
 ```
 

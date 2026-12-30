@@ -2,16 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using Lighthouse.Editor.ScriptableObject;
 using Lighthouse.Scene.SceneBase;
 using UnityEditor;
 using UnityEditor.Compilation;
-using UnityEditor.PackageManager;
-using UnityEngine;
-using Lighthouse;
-using Assembly = System.Reflection.Assembly;
-using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
 namespace Lighthouse.Editor.ScriptGenerator
 {
@@ -32,8 +26,6 @@ namespace Lighthouse.Editor.ScriptGenerator
     /// </summary>
     public static class SceneScriptGenerator
     {
-        const string OutputDirective = "#OUTPUT ";
-
         public static bool IsCompiling => EditorApplication.isCompiling;
 
         public static bool HasCompileErrors()
@@ -59,10 +51,11 @@ namespace Lighthouse.Editor.ScriptGenerator
                 ? typeof(MainSceneBase)
                 : typeof(ModuleSceneBase);
 
-            return AppDomain.CurrentDomain.GetAssemblies()
-                .SelectMany(SafeGetTypes)
-                .Where(t => t.IsAbstract && !t.IsInterface)
-                .Where(t => t == rootType || InheritsFrom(t, rootType))
+            return TypeCache.GetTypesDerivedFrom(rootType)
+                .Append(rootType)
+                .Where(t => t.IsAbstract)
+                // Main scenes inherit MainSceneBase<TTransitionData>. The class without transition data is only its root.
+                .Where(t => t != typeof(MainSceneBase))
                 .Select(t => new GenerateBaseClassInfo
                 {
                     TypeName = CleanTypeName(t.Name),
@@ -74,7 +67,24 @@ namespace Lighthouse.Editor.ScriptGenerator
                 .ToArray();
         }
 
+        // The template that comes with the package for this type of scene, or -1 when the project uses only its own templates.
+        internal static int FindDefaultTemplateIndex(GenerateSettings settings, SceneType sceneType)
+        {
+            var defaultPath = sceneType == SceneType.MainScene
+                ? GenerateSettings.DefaultMainSceneTemplatePath
+                : GenerateSettings.DefaultModuleSceneTemplatePath;
+
+            return Array.FindIndex(settings.SceneScriptTemplates, t => t != null && AssetDatabase.GetAssetPath(t) == defaultPath);
+        }
+
         public static void GenerateFiles(string sceneName, SceneType sceneType, GenerateBaseClassInfo generateBaseClass, GenerateSettings settings, SceneScriptTemplate template)
+        {
+            GenerateFiles(sceneName, sceneType, generateBaseClass, settings, template, _ => true);
+        }
+
+        // canOverwrite is called with the paths of the files that exist with another content. When it returns false, nothing is written.
+        internal static void GenerateFiles(string sceneName, SceneType sceneType, GenerateBaseClassInfo generateBaseClass, GenerateSettings settings, SceneScriptTemplate template,
+            Func<string[], bool> canOverwrite)
         {
             if (settings == null)
             {
@@ -136,43 +146,10 @@ namespace Lighthouse.Editor.ScriptGenerator
             };
 
             var outputAssetDir = $"{outputRoot}/{sceneTypeName}/{sceneName}";
-            var outputFsDir = AssetPathToFsPath(outputAssetDir);
-
-            if (!Directory.Exists(outputFsDir))
+            if (ScriptTemplateWriter.Write(templateDirPath, outputAssetDir, replacements, canOverwrite))
             {
-                Directory.CreateDirectory(outputFsDir);
+                LHLogger.Log($"[SceneScriptGenerator] Generated scene scripts for '{sceneName}' at {outputAssetDir}");
             }
-
-            var templateFsDir = AssetPathToFsPath(templateDirPath);
-            var txtFiles = Directory.GetFiles(templateFsDir, "*.txt", SearchOption.TopDirectoryOnly);
-
-            foreach (var txtFilePath in txtFiles)
-            {
-                var allText = File.ReadAllText(txtFilePath, Encoding.UTF8);
-                var firstNewlineIndex = allText.IndexOf('\n');
-                if (firstNewlineIndex < 0)
-                {
-                    LHLogger.LogWarning($"[SceneScriptGenerator] Template '{Path.GetFileName(txtFilePath)}' is empty or has no newline. Skipping.");
-                    continue;
-                }
-
-                var firstLine = allText.Substring(0, firstNewlineIndex).TrimEnd('\r');
-                if (!firstLine.StartsWith(OutputDirective))
-                {
-                    LHLogger.LogWarning($"[SceneScriptGenerator] Template '{Path.GetFileName(txtFilePath)}' is missing '{OutputDirective}' directive on the first line. Skipping.");
-                    continue;
-                }
-
-                var outputFileNamePattern = firstLine.Substring(OutputDirective.Length).Trim();
-                var outputFileName = replacements.Aggregate(outputFileNamePattern, (current, pair) => current.Replace(pair.Key, pair.Value));
-                var templateContent = allText.Substring(firstNewlineIndex + 1);
-
-                var outputAssetPath = $"{outputAssetDir}/{outputFileName}";
-                WriteFromTemplate(templateContent, replacements, AssetPathToFsPath(outputAssetPath));
-                AssetDatabase.ImportAsset(outputAssetPath, ImportAssetOptions.ForceSynchronousImport);
-            }
-
-            LHLogger.Log($"[SceneScriptGenerator] Generated scene scripts for '{sceneName}' at {outputAssetDir}");
         }
 
         public static string GetTemplateValidationError(GenerateSettings settings)
@@ -199,7 +176,7 @@ namespace Lighthouse.Editor.ScriptGenerator
                 return $"Template directory is not configured in \"{template.TemplateName}\".";
             }
 
-            var fsDirPath = AssetPathToFsPath(dirPath);
+            var fsDirPath = ScriptTemplateWriter.AssetPathToFsPath(dirPath);
             if (!Directory.Exists(fsDirPath))
             {
                 return $"Template directory does not exist: {dirPath}";
@@ -212,69 +189,6 @@ namespace Lighthouse.Editor.ScriptGenerator
             }
 
             return null;
-        }
-
-        static void WriteFromTemplate(string template, Dictionary<string, string> replacements, string fsPath)
-        {
-            if (string.IsNullOrEmpty(template))
-            {
-                return;
-            }
-
-            var content = replacements.Aggregate(template, (current, pair) => current.Replace(pair.Key, pair.Value));
-
-            if (File.Exists(fsPath))
-            {
-                var existing = File.ReadAllText(fsPath, Encoding.UTF8);
-                if (existing == content)
-                {
-                    return;
-                }
-
-                LHLogger.LogWarning($"[SceneScriptGenerator] Overwriting: {Path.GetFileName(fsPath)}");
-            }
-
-            File.WriteAllText(fsPath, content, new UTF8Encoding(false));
-        }
-
-        static string AssetPathToFsPath(string assetPath)
-        {
-            if (assetPath.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase))
-            {
-                return Path.GetFullPath(Path.Combine(Application.dataPath, assetPath.Substring("Assets/".Length)));
-            }
-
-            if (assetPath.StartsWith("Packages/", StringComparison.OrdinalIgnoreCase))
-            {
-                var info = PackageInfo.FindForAssetPath(assetPath);
-                if (info != null)
-                {
-                    var relative = assetPath.Substring($"Packages/{info.name}/".Length);
-                    return Path.GetFullPath(Path.Combine(info.resolvedPath, relative));
-                }
-            }
-
-            return Path.GetFullPath(Path.Combine(Application.dataPath, assetPath));
-        }
-
-        // Traverse BaseType chain handling open generic types
-        static bool InheritsFrom(Type type, Type baseType)
-        {
-            var current = type.BaseType;
-            while (current != null && current != typeof(object))
-            {
-                var normalized = current.IsGenericType
-                    ? current.GetGenericTypeDefinition()
-                    : current;
-                if (normalized == baseType)
-                {
-                    return true;
-                }
-
-                current = current.BaseType;
-            }
-
-            return false;
         }
 
         // Remove generic arity suffix (e.g. "MainSceneBase`1" -> "MainSceneBase")
@@ -292,18 +206,6 @@ namespace Lighthouse.Editor.ScriptGenerator
             }
 
             return char.ToLowerInvariant(s[0]) + s.Substring(1);
-        }
-
-        static IEnumerable<Type> SafeGetTypes(Assembly assembly)
-        {
-            try
-            {
-                return assembly.GetTypes();
-            }
-            catch
-            {
-                return Array.Empty<Type>();
-            }
         }
     }
 }

@@ -1,4 +1,4 @@
-# Step 5: Launcher シーンと Launcher の実装
+# Step 5: Launcher シーンと起動処理
 
 ## セットアップガイド — 目次
 
@@ -6,140 +6,84 @@
 - [Step 2: ScreenStack の設定](./step2.md)
 - [Step 3: TextTable の設定](./step3.md)
 - [Step 4: VContainer LifetimeScope の実装](./step4.md)
-- [Step 5: Launcher シーンと Launcher の実装](./step5.md)
+- [Step 5: Launcher シーンと起動処理](./step5.md)
 - [Step 6: シーンファイルの作成と Build Settings への登録](./step6.md)
 - [Step 7: シーンスクリプトの生成](./step7.md)
-- [Step 8: シーンの LifetimeScope と基底クラスの実装](./step8.md)
+- [Step 8: シーンの接続とアプリの起動](./step8.md)
+- [Step 9: ダイアログ（ScreenStack）](./step9.md)
 
 ---
 
-### Launcher シーンの役割
+### 5-1. Launcher シーンの作成
 
 Launcher シーンはアプリケーションの**エントリーポイントとなるシーン**です。  
 Unity 起動時に最初にロードされ、VContainer が `RootLifetimeScope` を生成する起点となります。  
 シーン自体にゲームロジックは持たせず、極力空に保ちます。
 
+**File > New Scene** で **Empty** テンプレートからシーンを作成し、`Assets/YourProduct/Runtime/Scene/Launcher.unity` として保存します。
+
 Lighthouse は **Build Settings の index 0 のシーンを Launcher シーンとして扱います**（[Step 6](./step6.md) 参照）。シーン名の設定は不要です。
 
-```
-Build Settings:
-  0: Launcher      ← 起動時に最初にロードされるシーン
-  1: (各ゲームシーン)
-```
-
-### 起動と再起動の流れ
+### 5-2. 起動と再起動の流れ
 
 起動・再起動の手順は Lighthouse の `IApplicationLauncher`（実装は `ApplicationLauncher`）が持ちます。  
 プロダクトは `IApplicationLaunchProcess` を実装し、各タイミングで行う処理だけを書きます。
 
 ```
 Launch()                                   Reboot()
-  ├── OnFirstLaunch()  ※初回のみ             ├── 実行中のシーン遷移の完了を待つ
-  ├── OnLaunch()                            ├── OnPreReboot()
-  ├── 最初のシーンへ遷移                       ├── ISceneManager.PreReboot()
-  │     (GetEntryTransitionData)            ├── Launcher シーンを Single でロード
-  └── Launcher シーンをアンロード              ├── OnFirstLaunch()  ※一度も成功していない場合のみ
-                                            ├── OnLaunch()
-                                            ├── 最初のシーンへ遷移
-                                            └── Launcher シーンをアンロード
+  ├── OnFirstLaunch()  ※初回だけ            ├── 実行中のシーン遷移の完了を待つ
+  ├── OnLaunch()                             ├── 表示中のシーンの SaveSceneState()
+  ├── 最初のシーンへ遷移                     ├── OnPreReboot()
+  │     (GetEntryTransitionData)             ├── シーンの OnLeave() と OnUnload()
+  └── Launcher シーンをアンロード            ├── Launcher シーンを Single でロード
+                                             ├── OnFirstLaunch()  ※まだ成功していない場合だけ
+                                             ├── OnLaunch()
+                                             ├── 最初のシーンへ遷移
+                                             └── Launcher シーンをアンロード
 ```
 
 - `Launch()` / `Reboot()` は、最初のシーンへの遷移と Launcher シーンのアンロードが**終わってから**完了します。
-- 各処理の例外はそのまま呼び出し元に伝わります。自動リトライはしません。
+- `IApplicationLaunchProcess` の各処理と最初の遷移の例外は、そのまま呼び出し元に伝わります。自動リトライはしません。
+- `Launch()` を呼べるのは 1 回だけです。ネットワークが切れているなどの理由で失敗すると、アプリは空の Launcher シーンに留まります。`Reboot()` でやり直してください。
 - `Reboot()` では Root / Product の LifetimeScope は作り直しません（`DontDestroyOnLoad` のまま残ります）。
 
-### IApplicationLaunchProcess を実装する
-
-```csharp
-public interface IApplicationLaunchProcess
-{
-    UniTask OnFirstLaunch(CancellationToken cancellationToken);  // アプリ起動中に一度だけ必要な処理
-    UniTask OnLaunch(CancellationToken cancellationToken);       // 起動・再起動のたびに行う処理
-    UniTask OnPreReboot(CancellationToken cancellationToken);    // 再起動前のプロダクト側の後片付け
-    TransitionDataBase GetEntryTransitionData();                 // 最初に遷移するシーン
-}
-```
-
-実装例:
-
-```csharp
-public sealed class LaunchProcess : IApplicationLaunchProcess
-{
-    UniTask IApplicationLaunchProcess.OnFirstLaunch(CancellationToken cancellationToken)
-    {
-        // 初回起動時のみ必要な処理（キャッシュ構築など）
-        return UniTask.CompletedTask;
-    }
-
-    UniTask IApplicationLaunchProcess.OnLaunch(CancellationToken cancellationToken)
-    {
-        // 毎回の起動処理（マスタデータ読み込みなど）
-        return UniTask.CompletedTask;
-    }
-
-    UniTask IApplicationLaunchProcess.OnPreReboot(CancellationToken cancellationToken)
-    {
-        // 再起動前の後片付け（通信の切断、ゲーム状態の破棄など）
-        return UniTask.CompletedTask;
-    }
-
-    TransitionDataBase IApplicationLaunchProcess.GetEntryTransitionData()
-    {
-        return new SplashTransitionData();
-    }
-}
-```
+`IApplicationLaunchProcess` は、プロダクトの最初のシーンを指定するため、[Step 8](./step8.md) で実装します。
 
 > `IApplicationLaunchProcess` の実装に `IApplicationLauncher` を注入しないでください。循環参照になります。
 
-### DI への登録と起動
-
-`ProductLifetimeScope` に `ApplicationLauncher` と、プロダクトの `IApplicationLaunchProcess` 実装を登録します（[Step 4](./step4.md) 参照）。
-
-```csharp
-builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
-builder.Register<LaunchProcess>(Lifetime.Singleton).AsImplementedInterfaces();
-```
-
-`ProductEntryPoint` から `Launch()` を呼びます。
-
-```csharp
-await applicationLauncher.Launch(cancellation);
-```
-
-### 再起動する
+### 5-3. 再起動する
 
 タイトルへ戻る、遷移中に例外が起きた、などの場面で `IApplicationLauncher.Reboot()` を呼びます。
 
 ```csharp
 try
 {
-    await sceneManager.TransitionScene(new HomeTransitionData());
+    await sceneManager.TransitionScene(new HomeScene.HomeTransitionData());
 }
-catch (Exception)
+catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))
 {
     // 遷移中の例外のあとはシーンとデータの整合性が保証されないため、再起動する
     await applicationLauncher.Reboot();
 }
 ```
 
+- 遷移の途中でアプリ（エディターでは Play Mode）が終わると、遷移は `OperationCanceledException` を投げます。これは失敗ではないので、上の例のように再起動の対象から除いてください。
+- 別の遷移や再起動の実行中に呼んだ場合など、始められない要求は `LHSceneTransitionRefusedException` で断られます（[一覧](../readme.md#断られた要求)）。何も変わっていないので、これも除いてください。
 - シーン遷移中に呼ばれた場合は、遷移が終わるのを待ってから再起動します。そのため、`OnEnter` などシーン遷移の処理の中から `Reboot()` を **await しないでください**（遷移が終わらず待ち続けます）。そこから呼ぶ場合は `Reboot().Forget()` とします。
-- 再起動中にもう一度 `Reboot()` を呼ぶと、実行中の再起動の完了を一緒に待ちます。再起動が二重に走ることはありません。
-- `Launch()` の実行中に `Reboot()` を呼ぶと `InvalidOperationException` になります。`Launch()` が例外で終わったあとなら `Reboot()` を呼べます。
-- `Launch()` を二度呼ぶと `InvalidOperationException` になります。
-- `ISceneManager.PreReboot()` を直接呼ぶ必要はありません。シーン遷移中に呼ぶと `InvalidOperationException` になります。
 
-### 起動フローの全体像
+すべての規則は [起動と再起動](../readme.md#起動と再起動) にあります。
+
+### 5-4. 起動フローの全体像
 
 ```
 Unity 起動
-  └── Launcher シーン（index 0）をロード
-        └── VContainerSettings が RootLifetimeScope Prefab を自動生成
+  └── Launcher シーンのロード（index 0）
+        └── VContainerSettings が RootLifetimeScope Prefab を自動でインスタンス化
               └── RootEntryPoint.Start()
-                    └── ProductLifetimeScope Prefab を子スコープとして生成
+                    └── ProductLifetimeScope Prefab を子スコープとしてインスタンス化
                           └── ProductEntryPoint.StartAsync()
-                                ├── シーンマネージャーへ親スコープを登録
-                                ├── 言語初期化
+                                ├── シーンマネージャーに親スコープを登録
+                                ├── 言語の初期化
                                 └── IApplicationLauncher.Launch()
                                       ├── OnFirstLaunch / OnLaunch
                                       └── 最初のシーンへ遷移 → Launcher シーンをアンロード
@@ -147,7 +91,7 @@ Unity 起動
 
 ### 1.0.x からの移行
 
-1.0.x のセットアップガイドでは、プロダクト側に `ILauncher` / `Launcher` を実装し、Unity の `SceneManager` を直接呼んでいました。1.1.0 では次のように置き換えます。
+1.0.x のセットアップガイドでは、プロダクト側に `ILauncher` / `Launcher` を実装し、Unity の `SceneManager` を直接呼んでいました。1.1.0 からは Lighthouse がこれを行います。次のように置き換えてください。
 
 1. プロダクトの `ILauncher` / `Launcher` を削除し、`IApplicationLaunchProcess` の実装に移します。
    - `FirstLaunchProcess()` → `OnFirstLaunch()`

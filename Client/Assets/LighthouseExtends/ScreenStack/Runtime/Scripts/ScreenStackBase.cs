@@ -53,7 +53,11 @@ namespace LighthouseExtends.ScreenStack
 
         public virtual void Dispose()
         {
-            Destroy(gameObject);
+            // The scene may have destroyed this object already.
+            if (this != null)
+            {
+                Destroy(gameObject);
+            }
         }
     }
 }

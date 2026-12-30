@@ -2,8 +2,10 @@
     "name": "LighthouseExtends.UIComponent.Tests.PlayMode",
     "rootNamespace": "",
     "references": [
+        "Lighthouse.Runtime",
         "LighthouseExtends.UIComponent.Runtime",
         "VContainer",
+        "UnityEngine.UI",
         "UnityEngine.TestRunner"
     ],
     "includePlatforms": [],

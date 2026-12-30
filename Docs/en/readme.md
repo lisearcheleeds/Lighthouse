@@ -1,8 +1,11 @@
 # Lighthouse — Feature Reference
 
+What is up to your project, with examples: [Tips for Your Project](./tips.md)
+
 ## Table of Contents
 
 - [Scene System](#scene-system)
+  - [Registration](#registration)
   - [SceneGroup](#scenegroup)
   - [TransitionDataBase](#transitiondatabase)
   - [Scene Base Classes](#scene-base-classes)
@@ -12,11 +15,14 @@
   - [Scene Interception](#scene-interception)
   - [Back Navigation](#back-navigation)
   - [Current Main Scene](#current-main-scene)
+  - [Refused Requests](#refused-requests)
+  - [Cancelled Transitions](#cancelled-transitions)
   - [Launch and Reboot](#launch-and-reboot)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode Start Scene (Editor only)](#play-mode-start-scene-editor-only)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
+  - [When a Call Fails](#when-a-call-fails)
   - [IScreenStackData](#iscreenstackdata)
   - [ScreenStackBase Lifecycle](#screenstackbase-lifecycle)
   - [Suspend / Resume](#suspend--resume)
@@ -40,6 +46,18 @@
 
 The scene system is the core of the framework. It manages scenes in a stack and executes transitions through an asynchronous phase pipeline.
 
+### Registration
+
+The scene system needs these in the scope that is the parent of your scenes. When one is missing, VContainer reports it as an exception at startup.
+
+- From Lighthouse: `SceneManager`, `SceneTransitionController`, `DefaultSceneTransitionContextFactory`, `DefaultSceneTransitionSequenceProvider`, `MainSceneManager`, `ModuleSceneManager`, `SceneCameraManager` and `ApplicationLauncher`
+- From your product: an `ISceneGroupProvider` and an `IApplicationLaunchProcess`
+- An `ICanvasSceneObject` (the UI camera) and an `IInputBlocker`. The UIComponent package has `LHCanvasSceneObject` and `LHInputBlocker` for them
+
+[Step 4 of the setup guide](./setup/step4.md#4-2-create-the-scripts) has the complete code.
+
+---
+
 ### SceneGroup
 
 A `SceneGroup` represents a collection of scenes that are loaded and unloaded together. It consists of one or more **main scenes** paired with their corresponding **module scenes**.
@@ -48,13 +66,17 @@ A `SceneGroup` represents a collection of scenes that are loaded and unloaded to
 // Example: defining a SceneGroup (implement ISceneGroupProvider and register with DI)
 new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 {
-    { SceneIds.Home,     new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Setting,  new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Detail,   new[] { SceneIds.Header } },
+    { YourProductMainSceneId.Home,    new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Setting, new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Detail,  new[] { YourProductModuleSceneId.Header } },
 });
 ```
 
-Scenes belonging to the same `SceneGroup` are cached. Scene loading and unloading only occurs when crossing group boundaries, so the granularity of groups lets you balance performance and memory usage.
+All main scenes of a `SceneGroup` are loaded when the group is entered, and stay loaded until it is left. So the granularity of groups lets you balance performance and memory usage.
+
+Module scenes follow the main scene on screen instead. A module that the next main scene does not use is unloaded, also inside a group, and loaded again when it is needed. In the example above, every transition from `Detail` to `Home` loads `Footer`. Give the main scenes of a group the same modules if nothing should be loaded between them.
+
+The main scenes that are not on screen are switched off, so their `Update` is not called. The entry points of VContainer, such as `ITickable`, do not belong to a GameObject: they run as long as the scene is loaded. Let them do nothing before `OnEnter` and after `OnLeave`.
 
 ---
 
@@ -65,7 +87,7 @@ The base class for data classes that specify the transition destination. Create 
 ```csharp
 public class HomeTransitionData : TransitionDataBase
 {
-    public override MainSceneId MainSceneId => SceneIds.Home;
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
 
     // Set CanTransition = false so that neither a transition nor Back goes to this data (it is skipped, not an error)
     // Set CanBackTransition = false to exclude from the back navigation stack
@@ -100,6 +122,9 @@ The base MonoBehaviour class for main scenes.
 ```csharp
 public class HomeScene : MainSceneBase<HomeTransitionData>
 {
+    // Has to be the id of the scene that this component is in
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
+
     protected override async UniTask OnEnter(
         HomeTransitionData data, ISceneTransitionContext context, CancellationToken ct)
     {
@@ -107,18 +132,40 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
     }
 
     // Override to save state before leaving
-    // Throw LHSceneInterceptException here to redirect to another scene
+    // The transition cannot be redirected here, only in TransitionDataBase.LoadSceneState
     public override UniTask SaveSceneState(CancellationToken ct) => UniTask.CompletedTask;
 }
 ```
+
+`OnEnter` switches the GameObject of this component on, and `OnLeave` switches it off. Put everything that the scene shows below it. Other root objects of the scene file stay on, also while another main scene of the group is on screen.
 
 #### CanvasMainSceneBase\<TTransitionData\>
 
 Base class for main scenes with a UI Canvas. Automatically controls `CanvasGroup` alpha (0 on load, 1 on enter, 0 on leave). Requires `CanvasGroup` and `SceneCanvasInitializer` components.
 
+`SceneCanvasInitializer` assigns the UI camera to the Canvases in its list.
+
 #### ModuleSceneBase
 
 Base class for module scenes (headers, footers, etc.) shared across multiple main scenes. Automatically toggles the GameObject's active state based on `SceneTransitionDiff`.
+
+The hooks are called in every transition, also when the module stays on screen:
+
+- `Cross`: `OnEnter`, then `InAnimation` and `OutAnimation`, then `OnLeave`. Inside a `SceneGroup`, a module that comes or goes gets all of them too
+- `Exclusive`: `OutAnimation`, `OnLeave`, `OnEnter`, `InAnimation`
+
+So what a module switches on in `OnEnter` and off in `OnLeave` is off after a `Cross` transition, although the module is still on screen. A subscription that starts in `OnEnter` starts a second time before `OnLeave` ends one of the two. Use `OnSetup` and `OnDestroy` for such pairs instead. `SceneTransitionDiff` tells whether the module really comes or goes, for example for its animation:
+
+```csharp
+// A header that stays on screen is not animated
+protected override UniTask InAnimation(ISceneTransitionContext context)
+{
+    var isNew = context.SceneTransitionDiff.ActivateSceneModuleIds.Contains(ModuleSceneId);
+    return isNew ? animator.InAnimation() : UniTask.CompletedTask;
+}
+```
+
+Do the same in `ResetInAnimation`, and in `OutAnimation` with `DeactivateSceneModuleIds`.
 
 #### CanvasModuleSceneBase
 
@@ -132,17 +179,49 @@ Lifecycle hooks available in all scene base classes.
 
 | Method | Timing | Notes |
 |---|---|---|
-| `OnSetup()` | First entry only | One-time initialization, independent of DI |
-| `OnLoad()` | When the scene group is loaded | Calls `gameObject.SetActive(false)` by default |
+| `OnSetup()` | First entry only | One-time initialization. Injected objects can be used here |
+| `OnLoad()` | When Unity has loaded the scene, before it is rendered | Calls `gameObject.SetActive(false)` by default |
 | `OnEnter(context, ct)` | On every entry | Called every time. Receive TransitionData here |
 | `InAnimation(context)` | When playing the in-animation | `OnBeginInAnimation` / `OnCompleteInAnimation` also available |
 | `OutAnimation(context)` | When playing the out-animation | `OnBeginOutAnimation` / `OnCompleteOutAnimation` also available |
-| `OnLeave(context, ct)` | On leave | |
-| `OnUnload()` | When the scene group is unloaded | |
-| `OnSceneTransitionFinished(diff)` | After the transition fully completes | |
-| `ResetInAnimation(context)` | Reset to the initial state of InAnimation | Used during Cross transitions |
+| `OnLeave(context, ct)` | On leave | Also called before a reboot. `context.SceneTransitionDiff.NextMainSceneId` is `null` then |
+| `OnUnload()` | When the scene group is unloaded | Also called before a reboot |
+| `OnSceneTransitionFinished(diff)` | At the end of the transition, after the animations | `IsTransition` is still `true`. To start another transition from here, wait until it is `false` |
+| `ResetInAnimation(context)` | After the load phase and after `OnEnter` | Sets the initial state of InAnimation. Called in every transition |
+
+All of these hooks are part of the transition. To go on from one of them, for example from a splash scene, start a method of your own with `Forget()` and wait there:
+
+```csharp
+// The next transition can start only after this one
+await UniTask.WaitWhile(() => sceneManager.IsTransition, cancellationToken: destroyCancellationToken);
+await sceneManager.TransitionScene(new TitleTransitionData());
+```
 
 From `context` (`ISceneTransitionContext`) you can access `TransitionData`, `SceneTransitionDiff`, `TransitionDirectionType`, `TransitionType`, `CurrentHistoryEntryId`, `NextHistoryEntryId`, and more.
+
+#### Where to Load Data
+
+| Place | Timing | The next scene |
+|---|---|---|
+| `LoadSceneState` of the transition data | In every transition, before the current scene is left | Not loaded yet, unless it is in the same group. Nothing is injected into transition data |
+| `OnSetup()` | Before the first `OnEnter` | Hidden |
+| An override of `OnEnter(context, ct)`, before it calls the base method | On every entry | Hidden |
+| `OnEnter(data, context, ct)` | After that | Visible already |
+
+The base method of `OnEnter(context, ct)` switches the scene on. Load what the scene needs before you call it:
+
+```csharp
+protected override async UniTask OnEnter(ISceneTransitionContext context, CancellationToken ct)
+{
+    var data = (ShopTransitionData)context.TransitionData;
+    items = await itemRepository.LoadItems(data.ShopId, ct);
+
+    // The scene becomes visible
+    await base.OnEnter(context, ct);
+}
+```
+
+If the previous or the next scene has a camera of its own, nothing is drawn in the meantime. [SceneCameraManager](#scenecameramanager) describes how to show a loading screen then.
 
 ---
 
@@ -156,7 +235,7 @@ Specified via the `transitionType` argument of `ISceneManager.TransitionScene`.
 | `Exclusive` | Sequentially: OutAnimation → old scene leave → load/unload → new scene enter → InAnimation |
 | `Cross` | Swaps old and new scenes in parallel. Use when you want a crossfade animation |
 
-A transition to the same `MainSceneId` as the current main scene throws `InvalidOperationException` and does not start. It would be treated as a transition within the same group, so the scene would not be loaded again and would be left deactivated. The same applies when an interception redirect target is the current scene. `BackScene` never picks the current scene as its target.
+A transition to the same `MainSceneId` as the current main scene is refused with an `LHSceneTransitionRefusedException` and does not start. It would be treated as a transition within the same group, so the scene would not be loaded again and would be left deactivated. When an interception redirects to the current scene, `InvalidOperationException` is thrown. `BackScene` never picks the current scene as its target.
 
 ---
 
@@ -173,10 +252,10 @@ OutAnimationPhase           → runs OutAnimation on the current scene in parall
 LeaveScenePhase             → calls OnLeave on the current scene
 LoadSceneGroupPhase         → additively loads the next scene group
 UnloadSceneGroupPhase       → unloads unnecessary scene groups
-EnterScenePhase             → calls OnEnter on the next scene
+EnterScenePhase             → calls OnEnter on the next scene and rebuilds the camera stack
 InAnimationPhase            → runs InAnimation on the next scene in parallel
 FinishTransitionPhase       → notifies OnSceneTransitionFinished
-CleanupPhase                → rebuilds the camera stack
+CleanupPhase                → unloads unused assets and collects garbage
 ```
 
 **Cross Sequence (default)**
@@ -211,6 +290,8 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 
 Interception is only valid during `LoadNextSceneStatePhase`. Throwing in any other phase results in an `InvalidOperationException`.
 
+The scene that it redirects to can redirect again. Do not let two scenes redirect to each other, because the transition would never end.
+
 ---
 
 ### Back Navigation
@@ -220,7 +301,7 @@ Calling `ISceneManager.BackScene()` walks back through the transition history st
 - Entries with `CanTransition = false` or `CanBackTransition = false` are skipped
 - Entries with the same `MainSceneId` as the current scene are not used as the destination either
 - If no destination is found, it does nothing and the stack is unchanged (for example, Back after A → B (`CanBackTransition = false`) → A)
-- Calling `TransitionScene` / `BackScene` during a transition (`IsTransition` is `true`) throws `InvalidOperationException` instead of dropping the request silently. Check `IsTransition` before calling
+- A call during a transition (`IsTransition` is `true`) throws (see [Refused Requests](#refused-requests)). Check `IsTransition` before calling
 
 ```csharp
 // Go back to the previous scene
@@ -230,7 +311,7 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the stack down to a specified scene after transitioning, so that `BackScene` from the new scene returns to that scene (useful for shortcut navigation to a specific scene). For example, with the stack A → B → C, transitioning to D with `backMainSceneId: A` leaves the stack as A → D. If the specified scene is not in the stack, `InvalidOperationException` is thrown before the transition starts (no transition happens and the stack is unchanged). If you specify the destination scene itself, its existing entry and everything above it are replaced by the new entry.
+You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the stack down to a specified scene after transitioning, so that `BackScene` from the new scene returns to that scene (useful for shortcut navigation to a specific scene). For example, with the stack A → B → C, transitioning to D with `backMainSceneId: A` leaves the stack as A → D. If the specified scene is not in the stack, `LHSceneTransitionRefusedException` is thrown before the transition starts (no transition happens and the stack is unchanged). If you specify the destination scene itself, its existing entry and everything above it are replaced by the new entry.
 
 #### History entries and ISceneHistory
 
@@ -241,7 +322,7 @@ You can also pass a `backMainSceneId` argument to `TransitionScene` to trim the 
 - Reported entries: the entry left by Back, entries skipped while looking for the Back target, the target of an intercepted Back, and entries trimmed by `backMainSceneId`. They are reported together when the transition completes
 - `PreReboot()` reports every remaining entry. Entries of a transition that ended with an exception are reported then
 
-If you implement `ISceneTransitionContextFactory` or `ISceneTransitionController` yourself, add the `currentHistoryEntryId` and `nextHistoryEntryId` parameters.
+For the `OnLeave` before a reboot there is no next scene: `nextHistoryEntryId`, `MainSceneId` of the transition data and `NextMainSceneId` of the diff are `null` then.
 
 ---
 
@@ -255,6 +336,32 @@ If you implement `ISceneTransitionContextFactory` or `ISceneTransitionController
 
 ---
 
+### Refused Requests
+
+`TransitionScene` / `BackScene` do not drop these requests silently. They refuse them with an `LHSceneTransitionRefusedException`. The transition does not start, and the scenes and the history stay as they are.
+
+- A call during another transition (`IsTransition` is `true`)
+- A call during a reboot, from `Reboot()` until the Launcher scene is loaded
+- `TransitionScene` to the current main scene
+- `TransitionScene` with a `backMainSceneId` that is not in the history
+
+`LHSceneTransitionRefusedException` derives from `InvalidOperationException`. A refused request breaks nothing, so there is no need to call `Reboot()`.
+
+---
+
+### Cancelled Transitions
+
+`TransitionScene` / `BackScene` throw `OperationCanceledException` when the transition is cancelled: when the app (or Play Mode in the Editor) ends, when the scope that owns `SceneManager` is disposed, or when processing inside the transition is cancelled.
+
+- The `CancellationToken` passed to `LoadSceneState`, `OnEnter`, `OnLeave` and so on is cancelled when the app ends, when the scope is disposed, and when another part of the same transition fails. Pass it to whatever you await there. Leaving the scene does not cancel it, so use `destroyCancellationToken` for work that goes on after the transition
+- A cancellation is not treated as a failure: no error is logged, `IsTransition` returns to `false`, and `CurrentMainSceneId` keeps the ID of the scene before the transition
+- A cancelled `BackScene` has already taken the entries it was leaving and its target out of the history. Observers are told about them when the next transition completes, or by `PreReboot()`
+- When you catch exceptions to call `Reboot()`, leave out the cancellation and the [refused requests](#refused-requests): `catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))`
+- If your own processing is cancelled while the app keeps running (for example a timeout reported as `TaskCanceledException`), the scenes may be left half switched. Throw another exception there so that the caller handles it as a failure
+- If you implement `ISceneTransitionController` yourself, let `OperationCanceledException` out. A normal return counts as a completed transition
+
+---
+
 ### Launch and Reboot
 
 `IApplicationLauncher` (implemented by `ApplicationLauncher`) owns the app's launch and reboot sequence. The product implements `IApplicationLaunchProcess` and only writes the work for each step. The Launcher scene is the scene at index 0 in Build Settings.
@@ -262,7 +369,7 @@ If you implement `ISceneTransitionContextFactory` or `ISceneTransitionController
 | Method | Order of execution |
 |---|---|
 | `Launch()` | `OnFirstLaunch` → `OnLaunch` → transition to the scene from `GetEntryTransitionData` → unload the Launcher scene |
-| `Reboot()` | Wait for the transition to complete → `OnPreReboot` → `ISceneManager.PreReboot` → load the Launcher scene with Single → `OnLaunch` → transition → unload the Launcher scene |
+| `Reboot()` | Wait for the transition to complete → `SaveSceneState` of the scene on screen → `OnPreReboot` → `OnLeave` and `OnUnload` of the loaded scenes → load the Launcher scene with Single → `OnLaunch` → transition → unload the Launcher scene |
 
 ```csharp
 builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
@@ -276,6 +383,10 @@ await applicationLauncher.Reboot();               // returning to the title, aft
 - `OnFirstLaunch` is re-run on every `Reboot` until it succeeds once.
 - `Reboot()` during a reboot joins the running reboot. `Reboot()` while `Launch()` is running, and a second `Launch()`, throw `InvalidOperationException`.
 - `Reboot()` waits for the scene transition to complete, so do not await it from inside scene transition processing such as `OnEnter` (call it with `Forget()`).
+- From the call of `Reboot()` until the Launcher scene is loaded, the input is blocked and new transitions are refused, also inside `OnPreReboot`. A dialog that waits for the user there needs `IsSystem` set to `true`.
+- A scene that has not been entered completely is not saved. A scene whose `OnEnter` was called gets its `OnLeave`, even when `OnEnter` failed.
+- When a scene throws while it is saved or left, the exception is logged and the reboot goes on. It waits for the end of `SaveSceneState`, `OnLeave` and `OnUnload` without a limit, so set your own time limit when you wait for a server there, for example.
+- When `OnPreReboot` throws, the reboot ends there and the scene on screen stays. The `CancellationToken` passed to `Reboot()` can also stop the reboot only until `OnPreReboot` has ended. After that it is ignored.
 - `ISceneManager.PreReboot()` throws `InvalidOperationException` when called during a scene transition.
 
 See [Setup Guide Step 5](./setup/step5.md) for details.
@@ -286,11 +397,34 @@ See [Setup Guide Step 5](./setup/step5.md) for details.
 
 Automatically rebuilds the URP camera stack on every transition.
 
-- Cameras collected from each scene's `GetSceneCameraList()` are sorted by `SceneCameraType` and `CameraDefaultDepth`
+- The cameras that the main scene returns from `GetSceneCameraList()` are sorted by `SceneCameraType` and `CameraDefaultDepth`
 - The first camera is set as **Base**, the rest as **Overlay**
-- The UI camera (used by Canvas) is always added as the last Overlay
+- The UI camera (used by Canvas) comes last. In a scene without a camera of its own, it is the Base camera
 
-To control camera order, implement `ISceneCamera` and return the appropriate `SceneCameraType` and `CameraDefaultDepth`.
+A scene with a 3D or 2D world needs a camera of its own. Add `SceneCamera` to the GameObject of the Camera, set **Scene Camera Type** and **Bind Camera**, and return it from the main scene. The UI is then drawn on top of it. Cameras of module scenes are not collected.
+
+```csharp
+public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
+{
+    [SerializeField] SceneCamera battleCamera;
+
+    public override ISceneCamera[] GetSceneCameraList()
+    {
+        return new ISceneCamera[] { battleCamera };
+    }
+}
+```
+
+`SceneCamera` takes the default depth from the Camera. For another order, implement `ISceneCamera` and return the appropriate `SceneCameraType` and `CameraDefaultDepth`.
+
+The camera of such a scene is on only while the scene is visible, and URP renders an Overlay camera only together with a Base camera. So nothing is drawn after such a scene was left until the next scene is visible, and also while such a scene loads something before it becomes visible. Not even a Canvas in **Screen Space - Overlay** is drawn: the screen keeps its last pictures. It is the same during a reboot and after a transition that has failed.
+
+To show a loading screen or an error dialog in this time, keep a Base camera of your own that is never unloaded:
+
+1. Add a Camera to an object that stays for the whole app, for example a Prefab of the product scope. Set **Render Type** to Base, **Culling Mask** to Nothing, **Background Type** to Solid Color, and the depth (**Priority**) to a value below all other cameras, for example `-100`.
+2. Put the loading screen on a Canvas with **Screen Space - Overlay**. The UI camera draws nothing in this time, so a Canvas in **Screen Space - Camera** stays invisible.
+
+Save the UI camera with **Render Type** Base, as in [step 1 of the setup guide](./setup/step1.md). When it is saved as Overlay, URP fills the screen with yellow in scenes without a camera of their own.
 
 On every rebuild the stack is built only from the current camera list: the new Base camera's stack is cleared right after it is set up as Base, then the Overlay cameras are added in order. A stack configured on a camera in the Inspector is discarded. The previous Base camera is cleared only while it is still alive and differs from the new Base camera (it may already be destroyed by an Exclusive transition); Overlay cameras are never cleared.
 
@@ -301,7 +435,7 @@ On every rebuild the stack is built only from the current camera list: the new B
 Entering Play Mode from an arbitrary open scene (for example a module scene) builds that scene's LifetimeScope before the product starts, which breaks the startup. `PlayModeStartSceneSettings` makes the Editor always enter Play Mode from a fixed start scene.
 
 - Settings asset: `Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset` (menu `Lighthouse/Settings/PlayModeStartSceneSettings`). Created automatically when the Editor loads scripts, whether the feature is enabled or not (except in batch mode and while building a player), or when the menu is opened, like `SceneEditSettings`. It is disabled by default, so Play Mode does not change.
-- `enablePlayModeStartScene`: disabled by default, so importing the package does not change how Play Mode starts.
+- `enablePlayModeStartScene`: disabled by default, so importing the package does not change how Play Mode starts. While it is disabled, a start scene that the project or another tool set with `EditorSceneManager.playModeStartScene` is left as it is.
 - `startScene`: the scene Play Mode starts from. Enabled with no start scene is reported as an error and Play Mode starts from the open scene.
 - `excludedScenes`: scenes meant to be played on their own (benchmarks, sandboxes). While one of them is the active scene, Play Mode starts from it.
 - During a Unity Test Framework run the start scene is never redirected. The Test Framework is an optional reference (`versionDefines`); without it only the PlayMode test scene (`Assets/InitTestScene*`) is detected.
@@ -311,7 +445,7 @@ Entering Play Mode from an arbitrary open scene (for example a module scene) bui
 ## ScreenStack
 
 **Package:** `com.lisearcheleeds.lighthouse-extends.screenstack`  
-**Dependencies:** `com.lisearcheleeds.lighthouse` (core)
+**Dependencies:** `com.lisearcheleeds.lighthouse` (core) · `com.lisearcheleeds.lighthouse-extends.uicomponent`
 
 A module for managing dialogs and overlays in a stack. Open / Close operations are queued and executed sequentially after the previous operation completes.
 
@@ -324,7 +458,7 @@ await screenStackModule.Enqueue(new SampleDialogData());
 // Open the front of the queue (requires a preceding Enqueue)
 await screenStackModule.Open();
 
-// Enqueue and Open in one call (typically use this)
+// Open this screen now, even if others are waiting in the queue (typically use this)
 await screenStackModule.Open(new SampleDialogData());
 
 // Close the frontmost screen
@@ -339,6 +473,20 @@ await screenStackModule.ClearCurrentAll();
 // Clear the entire stack across all scenes
 await screenStackModule.ClearAll();
 ```
+
+---
+
+### When a Call Fails
+
+Every call gets its own result, and the calls behind a failed one still run.
+
+- **Wrong call:** `Open()` while the queue is empty, or `Open(data)` for the screen that is on top already, throws an `InvalidOperationException`. Nothing changes.
+- **Failed creation:** when the factory throws, for example because an asset could not be loaded, the new screen is not opened. The open screens stay as they are, and the caller gets the exception.
+- **Exception in a screen:** when a method of a screen throws, all screens are removed, because their state is unknown. The saves of other scenes are discarded too. The caller gets the exception.
+- **Cancellation:** a screen that throws an `OperationCanceledException` before it is open is removed again, and the screen below stays open. The caller of `Open` gets the exception. While a screen closes, a cancellation stops nothing: the screen is closed.
+- **End of the scope:** when the app (or Play Mode in the Editor) ends, or the module scene is unloaded, the `CancellationToken` passed to `CreateScreenStackInstance` is cancelled. All calls that have not finished throw an `OperationCanceledException`. The same happens at a reboot.
+
+Do not `await` a call inside a method of a screen, such as `OnEnter` or `OnLeave`. The call waits for the current operation, and the current operation waits for the call, so neither ends. Use `Forget()` there. The same goes for `TransitionScene` and `BackScene`, because they close the screens on the way. The handler of a button is not part of an operation, so it can `await` all of them.
 
 ---
 
@@ -373,9 +521,11 @@ The base MonoBehaviour class attached to each dialog Prefab.
 | `OnInitialize()` | Immediately after Prefab instantiation, before display |
 | `OnEnter(isResume)` | When this screen becomes the top of the stack. `isResume=true` when returning after another screen closes |
 | `PlayInAnimation()` | In-animation. Initialize with `ResetInAnimation()` |
-| `OnLeave()` | Just before being removed from the stack |
+| `OnLeave()` | When another screen opens on top, or just before being removed from the stack. Once for every `OnEnter` |
 | `PlayOutAnimation()` | Out-animation. Initialize with `ResetOutAnimation()` |
 | `Dispose()` | Destroy the GameObject after closing |
+
+When another screen opens in front, the screen below plays its out-animation and stays active. Only this animation hides it: without one, it stays visible behind the new screen.
 
 ---
 
@@ -384,9 +534,12 @@ The base MonoBehaviour class attached to each dialog Prefab.
 Scenes inheriting from `ScreenStackModuleSceneBase` preserve the stack state across scene transitions.
 
 - **Forward transition**: `Suspend` (saves) the current stack before leaving
-- **Back transition**: `Resume` (restores) the saved stack on entry
+- **Back transition**: closes the current stack without saving it, then `Resume` (restores) the saved stack on entry
+- **Reboot**: calls `OnLeave` of the open screens and closes all of them without an animation. The saved stacks are discarded too
 
-This enables a workflow where a dialog remains open when navigating to another scene, and is restored upon returning.
+This enables a workflow where a dialog remains open when navigating to another scene, and is restored upon returning. Data that is still in the queue is saved too, and is open after the return.
+
+A screen that the next main scene opens in its `OnEnter` belongs to the next scene. On a back transition it opens on top of the restored screens.
 
 A stack is saved per scene history entry (`SceneHistoryEntryId`). Two visits to the same scene keep separate saves, and going back restores the save of the visit you return to. A save is discarded when `ISceneHistory` reports its entry as removed, so saves never outlive the history. The history rules (push, back, trim) live in `SceneManager` only.
 
@@ -398,8 +551,9 @@ A save can disappear earlier than its entry. For example, a scene without the Sc
 
 A proxy class for accessing the stack API across DI scopes.
 
-- `ScreenStackModuleProxy` (scene scope) holds a reference to `ScreenStackModule` (module scope)
-- The caller injected with `IScreenStackModule` from the scene scope can use the API without worrying about scope differences
+- `ScreenStackModuleProxy` (product scope) holds a reference to `ScreenStackModule` (scope of the module scene)
+- Every scene and dialog can be injected with `IScreenStackModule`, whichever scope it is in
+- While the module scene is not loaded, calls do nothing. `Enqueue` and `Open` log a warning
 
 ---
 
@@ -429,7 +583,7 @@ If the content regenerated after a reset is the same as the content that failed 
 **Package:** `com.lisearcheleeds.lighthouse-extends.addressable`  
 **Dependencies:** UniTask · Unity Addressables
 
-A ref-counted Addressables wrapper with scoped asset lifetime management and parallel loading support. Assets are tracked per address; multiple scopes sharing the same address reuse the underlying `AsyncOperationHandle`, and `Addressables.Release` is called only when the last handle is disposed.
+A ref-counted Addressables wrapper with scoped asset lifetime management and parallel loading support. Assets are tracked per address and type; multiple scopes sharing the same asset reuse the underlying `AsyncOperationHandle`, and `Addressables.Release` is called only when the last handle is disposed.
 
 ### IAssetManager
 
@@ -523,21 +677,26 @@ if (!result.IsSuccess(audioReq))
 
 Passing a `CancellationToken` cancels the **await** but does not cancel the underlying Addressables operation — because that handle may be shared with other callers. If the token fires, an `OperationCanceledException` is thrown and the reference count for that address is decremented. The handle is not added to the scope.
 
+`TryLoadAsync` throws as well, because a cancellation is not a failed request. The assets that were loaded before it are released.
+
 ---
 
 ## Animation
 
 **Package:** `com.lisearcheleeds.lighthouse-extends.animation`  
-**Dependencies:** None (can be used standalone without the core package)
+**Dependencies:** UniTask (can be used standalone without the core package)
 
 Components for playing `AnimationClip` In/Out animations via `PlayableGraph`.
 
 ### LHTransitionAnimator
 
-A component that connects to the `InAnimation` / `OutAnimation` hooks of scenes and dialogs.
+A component that connects to the `ResetInAnimation` / `InAnimation` / `OutAnimation` hooks of scenes and dialogs.
 
 ```csharp
-// Example: override SceneBase.InAnimation to call it
+// Example: call it from the hooks of a scene. ResetInAnimation shows the first frame until the in-animation starts
+public override void ResetInAnimation(ISceneTransitionContext context)
+    => transitionAnimator.ResetInAnimation();
+
 protected override UniTask InAnimation(ISceneTransitionContext context)
     => transitionAnimator.InAnimation();
 
@@ -547,23 +706,37 @@ protected override UniTask OutAnimation(ISceneTransitionContext context)
 
 | Inspector Setting | Description |
 |---|---|
-| `inAnimationClips` | Array of AnimationClips played in sequence on entry |
+| `animator` | The `Animator` that plays the clips. Adding the component fills in the one on the same GameObject |
+| `inAnimationClips` | AnimationClips played on entry. All of them are played at the same time, and the animation ends with the longest one |
 | `inDelayMilliSec` | Wait time before the in-animation starts (milliseconds) |
-| `outAnimationClips` | Array of AnimationClips played in sequence on leave |
-| `outDelayMilliSec` | Wait time before the out-animation starts |
+| `outAnimationClips` | AnimationClips played on leave, also all at the same time |
+| `outDelayMilliSec` | Wait time before the out-animation starts (milliseconds) |
 
-In and Out are mutually exclusive — calling one while the other is playing automatically stops it.
+- The wait time and the clips run in real time, also while `Time.timeScale` is `0`.
+- The last call counts. It stops the animation that is playing, and also one that is still waiting to start.
+- `InAnimation()` and `OutAnimation()` end normally when another call stops them. No exception is thrown.
+- Clips created in the Animation window have **Loop Time** on. Turn it off, or a key at the very end, for example one that hides an object, has no effect. In clips created with **Assets > Create > Animation > Animation Clip** it is off.
 
 ### LHSceneTransitionAnimator / LHSceneTransitionAnimatorManager
 
-Components for managing more complex transition effects spanning multiple scenes. `LHSceneTransitionAnimatorManager` bundles and controls multiple `LHSceneTransitionAnimator` instances.
+`LHSceneTransitionAnimatorManager` plays several `LHSceneTransitionAnimator` components of a scene together. Call it from `ResetInAnimation`, `InAnimation` and `OutAnimation` of the scene, as above. With **Is Auto Collect** on, the Editor collects the components of the active child objects. **Collect Animators** does it at once.
+
+`LHSceneTransitionAnimator` is an `LHTransitionAnimator` with these settings. All of them are on by default.
+
+| Inspector Setting | When it is off |
+|---|---|
+| `invokeResetInAnimation` | `ResetInAnimation` of the manager leaves this component out |
+| `invokeInAnimation` | `InAnimation` of the manager leaves this component out |
+| `invokeOutAnimation` | `OutAnimation` of the manager leaves this component out |
+
+With only `invokeInAnimation` off, the object stays at the first frame of its in-animation until you call `InAnimation()` of the component yourself.
 
 ---
 
 ## Language
 
 **Package:** `com.lisearcheleeds.lighthouse-extends.language`  
-**Dependencies:** R3
+**Dependencies:** R3 · UniTask · VContainer
 
 A service for switching the application language.
 
@@ -607,7 +780,7 @@ A service interface that wraps `SupportedLanguageSettings` for DI injection.
 ## Font
 
 **Package:** `com.lisearcheleeds.lighthouse-extends.font`  
-**Dependencies:** `com.lisearcheleeds.lighthouse-extends.language` · TextMeshPro
+**Dependencies:** `com.lisearcheleeds.lighthouse-extends.language` · R3 · TextMesh Pro (part of Unity UI)
 
 A service that automatically switches `TMP_FontAsset` based on the current language.
 
@@ -666,27 +839,41 @@ public class MyTextTableLoader : ITextTableLoader
     public async UniTask<IReadOnlyDictionary<string, string>> LoadAsync(
         string languageCode, CancellationToken ct)
     {
-        // Load and parse the TSV from Resources or Addressables and return it
+        // Load the text of this language and return it as pairs of key and text
     }
 }
 ```
+
+[Step 3 of the setup guide](./setup/step3.md#3-3-implement-itexttableloader) has a complete implementation.
 
 ### TextData.CreateTextData (Editor only)
 
 A helper method for adding new keys while implementing in the editor.
 
 ```csharp
-// Editor only: after writing this code and running the Lighthouse extension,
-// an entry is appended to the TSV and this code is rewritten to new TextData("HomeTitle")
-var data = TextData.CreateTextData("Home", "HomeTitle", "Welcome");
+// Editor only: the key is the category followed by the textKey, here "HomeTitle"
+var data = TextData.CreateTextData("Home", "Title", "Welcome");
 ```
+
+**Lighthouse > TextTable > Generate TextTable raw from scripts** adds the text to the table of the category (`Home.en.tsv` and the files of the other languages) and rewrites the code to `new TextData("HomeTitle")`.
+
+- The category, the textKey and the text must be one string literal each. A call with any other expression, such as `"Price: " + price`, stays as it is, and the Console shows where it is. For a value that is known at runtime, write `{price}` in the text and pass the value as the fourth argument.
+- A key that already has this text, in any table and in at least one language, keeps its table and its translations. The text is only added in languages where the key has none. If the key only has other texts, the call stays as it is.
+- The scripts are changed after the TSV files are saved. This needs at least one language: add it with **Add Language** in the editor window first.
 
 ### Editor Window
 
-Open the window from `Window > Lighthouse > TextTable Editor` to:
+Open the window from **Lighthouse > TextTable > Open Editor** to:
 
 - View and edit all keys and translation texts across scenes and Prefabs
-- Detect duplicate keys and missing translations with dedicated sub-windows
+- Find keys that are in more than one table with **Check Duplicates**
+- Find keys whose text is missing in one or more languages with **Check Missing** (the open scene stays as it is)
+
+A table has one TSV file for each language, for example `Global.en.tsv` and `Global.ja.tsv`. It is either `Global`, or belongs to one scene, Prefab or category. The game only knows the tables that your `ITextTableLoader` reads, so add every new table there. **Add Language** creates a file of the new language for every table.
+
+Your edits are not written before you press **Save**. The window asks before it leaves unsaved changes, and keeps them when Unity reloads the scripts. It also asks before it replaces a text that somebody else has changed in the file in the meantime. While a TSV file cannot be read, for example because another application uses it or because it is not encoded as UTF-8, the window does not save anything.
+
+> **Note:** A text that you leave empty is not written to the TSV file. The game shows the key instead, so you notice the missing translation.
 
 ---
 
@@ -720,17 +907,34 @@ If `TextTableService` is not registered, the key string is displayed as-is. If `
 ## InputLayer
 
 **Package:** `com.lisearcheleeds.lighthouse-extends.inputlayer`  
-**Dependencies:** Input System
+**Dependencies:** Input System · VContainer
 
 Provides stack-based input dispatching over an `InputActionAsset`. Events are passed from the top layer downward and stop when consumed or blocked.
+
+### Registration
+
+```csharp
+builder.Register<IInputLayerController>(container =>
+{
+    var inputBlocker = container.Resolve<IInputBlocker>();
+    return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
+}, Lifetime.Singleton);
+```
+
+While `IInputBlocker` blocks the input, for example during a scene transition or while a dialog opens or closes, the layers receive nothing except the `canceled` of a press that they received before. This includes the layer of a system dialog in front of the input blocker. When a press goes on after the block, the layers receive the rest of it, for example only its `canceled`.
+
+Without the second argument, the layers also receive input while it is blocked. `builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces()` does the same and takes the `InputActionAsset` from the container.
 
 ### Usage
 
 ```csharp
-// Push a layer (ActionMap is automatically enabled)
+// Push a layer and enable the ActionMap. The layer receives every enabled action, also those of other maps
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// Pop the top layer
+// With a priority (default: 0). The higher one is on top: a dialog that opens during a transition stays above the next scene, which pushes its layer later
+inputLayerController.PushLayer(myLayer, myActionMap, 1);
+
+// Pop the layer that was pushed last
 inputLayerController.PopLayer();
 
 // Pop a specific layer by reference
@@ -771,16 +975,25 @@ public class HomeInputLayer : IInputLayer
 | `return false` | Passes the event through to lower layers |
 | `BlocksAllInput = true` | Blocks all propagation to lower layers regardless of return value |
 
-When popping a layer, the `ActionMap` is not disabled if other remaining layers still reference it.
+`canceled` is the exception: a layer that received the `started` or `performed` of an action always receives its `canceled` while it stays in the stack, even if an upper layer consumed the event or blocks all input. A layer that starts something on release has to expect this call while an upper layer blocks all input.
+
+The Input System sends no `canceled` after the `performed` of a **Tap**, **Slow Tap** or **Multi Tap**, and none for a **Pass Through** action.
+
+Popping a layer disables its ActionMap, unless another layer in the stack still uses it.
+
+Keep in mind:
+
+- Layers only stop events. Code that reads a value itself, for example with `action.ReadValue` or `Keyboard.current`, gets it even behind a dialog or while the input is blocked.
+- A key that is bound in two enabled maps triggers two actions. When a layer consumes one of them, the other one still goes to the layers below.
 
 ---
 
 ## UIComponent
 
 **Package:** `com.lisearcheleeds.lighthouse-extends.uicomponent`  
-**Dependencies:** None (can be used standalone without the core package)
+**Dependencies:** `com.lisearcheleeds.lighthouse` (core)
 
-A collection of general-purpose UI components.
+A collection of general-purpose UI components. `LHCanvasSceneObject` and `LHInputBlocker` are the parts that the [scene system needs](#registration).
 
 ### LHButton
 
@@ -788,7 +1001,21 @@ A button component inheriting from `UnityEngine.UI.Button`. Works with `Exclusiv
 
 - If multiple `LHButton` instances are tapped simultaneously, only the first tap is accepted
 - Automatically resets the pressed state when the app goes to the background
-- Behaves identically to a standard `Button` if `ExclusiveInputService` is not registered
+- If `ExclusiveInputService` is not registered, several buttons can be tapped at the same time, as with a standard `Button`
+- A key or a gamepad presses the selected button, whatever is in front of it. `LHButton` ignores this only while an `LHInputBlocker` covers it, as during a scene transition. A dialog does not stop it, so select an object of the dialog when it opens
+
+### LHButtonHitChecker
+
+Presses an `LHButton` from code, like a tap on its center. Nothing happens when the button is not interactable or something covers its center. With this, a key can do the same as a button on the screen:
+
+```csharp
+void OnBack()
+{
+    LHButtonHitChecker.TryClick(closeButton);
+}
+```
+
+`TryClick` returns whether the button was pressed. `IsHittable` only checks whether it can be pressed now.
 
 ### ExclusiveInputService
 
@@ -808,8 +1035,21 @@ Requires a `CanvasRenderer` component (attached automatically).
 
 ### LHCanvasSceneObject
 
-A component that manages the binding between a Canvas and a scene camera. Used in combination with `CanvasMainSceneBase`.
+Implements `ICanvasSceneObject`: holds the UI camera and the EventSystem that all scenes share. The scene system shows the Canvases of the scenes with this camera and adds it to the camera stack.
+
+### LHInputBlocker
+
+Implements `IInputBlocker`: covers the screen while at least one block is held. The scene system blocks the input during transitions with it. You can hold blocks of your own too:
+
+```csharp
+using (inputBlocker.Block<HomePresenter>())
+{
+    await LoadAsync();
+}
+```
+
+`IsBlocked` is `true` while a block is held. The [input layers](#inputlayer) use it to ignore keys as well. If you implement `IInputBlocker` yourself, implement `IsBlocked` too: its default is `false`, and then nothing stops the keys.
 
 ### DefaultCanvasSceneEditorOnlyObject
 
-A component that manages objects visible only in the editor. Used with components implementing `IEditorOnlyObjectCanvasScene` for debug UI that should be excluded from production builds.
+Implements `IEditorOnlyObjectCanvasScene`: shows the Canvases of the open scenes with the UI camera while you edit. The editor places the Prefab that is assigned in `SceneEditSettings` in the open scene. The object is not saved with the scene and does not exist in Play Mode. The preview has the same camera and Canvas settings as the running app. [Step 1 of the setup guide](./setup/step1.md#1-4-create-the-canvassceneobject-and-canvassceneeditoronlyobject-prefabs) creates this Prefab.

@@ -1,4 +1,5 @@
 using Lighthouse.Scene.SceneCamera;
+using VContainer;
 
 namespace Lighthouse.Scene
 {
@@ -8,6 +9,11 @@ namespace Lighthouse.Scene
     /// </summary>
     public class DefaultSceneTransitionContextFactory : ISceneTransitionContextFactory
     {
+        [Inject]
+        public DefaultSceneTransitionContextFactory()
+        {
+        }
+
         public ISceneTransitionContext Create(
             TransitionDataBase transitionData,
             TransitionDirectionType transitionDirectionType,

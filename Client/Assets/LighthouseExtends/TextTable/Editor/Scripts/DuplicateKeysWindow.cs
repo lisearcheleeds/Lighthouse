@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
@@ -11,7 +12,7 @@ namespace LighthouseExtends.TextTable.Editor
     /// </summary>
     public class DuplicateKeysWindow : EditorWindow
     {
-        List<(string key, HashSet<string> scopes)> duplicates;
+        [SerializeField] List<DuplicateKey> duplicates = new();
         Vector2 scroll;
 
         void OnGUI()
@@ -23,14 +24,12 @@ namespace LighthouseExtends.TextTable.Editor
 
             scroll = EditorGUILayout.BeginScrollView(scroll);
 
-            foreach (var (key, scopes) in duplicates)
+            foreach (var duplicate in duplicates)
             {
                 using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                 {
-                    EditorGUILayout.LabelField(key, EditorStyles.boldLabel);
-                    EditorGUILayout.LabelField(
-                        $"Scopes: {string.Join(", ", scopes.OrderBy(s => s))}",
-                        EditorStyles.miniLabel);
+                    EditorGUILayout.LabelField(duplicate.key, EditorStyles.boldLabel);
+                    EditorGUILayout.LabelField($"Scopes: {duplicate.scopes}", EditorStyles.miniLabel);
                 }
 
                 EditorGUILayout.Space(2);
@@ -42,8 +41,17 @@ namespace LighthouseExtends.TextTable.Editor
         public static void Show(List<(string, HashSet<string>)> duplicates)
         {
             var window = GetWindow<DuplicateKeysWindow>(true, "Duplicate TextKeys", true);
-            window.duplicates = duplicates;
+            window.duplicates = duplicates
+                .Select(d => new DuplicateKey { key = d.Item1, scopes = string.Join(", ", d.Item2.OrderBy(s => s)) })
+                .ToList();
             window.minSize = new Vector2(440, 300);
+        }
+
+        [Serializable]
+        class DuplicateKey
+        {
+            public string key;
+            public string scopes;
         }
     }
 }

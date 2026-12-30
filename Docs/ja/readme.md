@@ -1,8 +1,11 @@
 # Lighthouse — 機能リファレンス
 
+プロジェクト側で決めることと、その例は[プロジェクト側でできること](./tips.md)にあります。
+
 ## 目次
 
 - [シーンシステム](#シーンシステム)
+  - [登録](#登録)
   - [SceneGroup](#scenegroup)
   - [TransitionDataBase](#transitiondatabase)
   - [シーン基底クラス](#シーン基底クラス)
@@ -12,11 +15,14 @@
   - [シーンのインターセプト](#シーンのインターセプト)
   - [戻るナビゲーション](#戻るナビゲーション)
   - [現在のメインシーン](#現在のメインシーン)
+  - [断られた要求](#断られた要求)
+  - [取り消された遷移](#取り消された遷移)
   - [起動と再起動](#起動と再起動)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode の開始シーン（エディター専用）](#play-mode-の開始シーンエディター専用)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
+  - [呼び出しが失敗したとき](#呼び出しが失敗したとき)
   - [IScreenStackData](#iscreenstackdata)
   - [ScreenStackBase ライフサイクル](#screenstackbase-ライフサイクル)
   - [Suspend / Resume](#suspend--resume)
@@ -40,6 +46,18 @@
 
 シーンシステムはフレームワークのコアです。シーンをスタックで管理し、遷移を非同期フェーズパイプラインで実行します。
 
+### 登録
+
+シーンシステムには、シーンの親になるスコープに次のものが必要です。足りないものがあると、起動時に VContainer が例外で知らせます。
+
+- Lighthouse のクラス: `SceneManager`・`SceneTransitionController`・`DefaultSceneTransitionContextFactory`・`DefaultSceneTransitionSequenceProvider`・`MainSceneManager`・`ModuleSceneManager`・`SceneCameraManager`・`ApplicationLauncher`
+- プロダクトのクラス: `ISceneGroupProvider` と `IApplicationLaunchProcess` の実装
+- `ICanvasSceneObject`（UI カメラ）と `IInputBlocker`。UIComponent パッケージの `LHCanvasSceneObject` と `LHInputBlocker` を使えます
+
+完全なコードは [セットアップガイドの Step 4](./setup/step4.md#4-2-スクリプトの作成) にあります。
+
+---
+
 ### SceneGroup
 
 `SceneGroup` は、同時にロード・アンロードされるシーンのまとまりを表すクラスです。1 つ以上の **メインシーン** と、それぞれに対応する **モジュールシーン** の組み合わせで構成されます。
@@ -48,13 +66,17 @@
 // 例: SceneGroup の定義 (ISceneGroupProvider を実装してDIに登録)
 new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 {
-    { SceneIds.Home,     new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Setting,  new[] { SceneIds.Header, SceneIds.Footer } },
-    { SceneIds.Detail,   new[] { SceneIds.Header } },
+    { YourProductMainSceneId.Home,    new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Setting, new[] { YourProductModuleSceneId.Header, YourProductModuleSceneId.Footer } },
+    { YourProductMainSceneId.Detail,  new[] { YourProductModuleSceneId.Header } },
 });
 ```
 
-同じ `SceneGroup` に属するシーンはキャッシュされます。グループをまたぐ遷移でのみシーンのロード・アンロードが発生するため、グループの粒度によってパフォーマンスとメモリのバランスを調整できます。
+`SceneGroup` のメインシーンは、グループに入るときにすべてロードされ、グループを出るまで残ります。そのため、グループの粒度によってパフォーマンスとメモリのバランスを調整できます。
+
+モジュールシーンは、表示中のメインシーンに合わせてロードされます。次のメインシーンが使わないモジュールは、同じグループの中でもアンロードされ、必要になるともう一度ロードされます。上の例では、`Detail` から `Home` への遷移のたびに `Footer` をロードします。グループ内の遷移で何もロードしたくないときは、メインシーンのモジュールの組み合わせをそろえてください。
+
+表示していないメインシーンは無効になっているので、`Update` は呼ばれません。一方、VContainer のエントリポイント（`ITickable` など）はゲームオブジェクトに属さないので、シーンがロードされている間は動き続けます。`OnEnter` の前と `OnLeave` の後は、何もしないようにしてください。
 
 ---
 
@@ -65,7 +87,7 @@ new SceneGroup(new Dictionary<MainSceneId, ModuleSceneId[]>
 ```csharp
 public class HomeTransitionData : TransitionDataBase
 {
-    public override MainSceneId MainSceneId => SceneIds.Home;
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
 
     // CanTransition = false にすると、このデータへの遷移も戻る遷移も行わない（例外にはならずスキップ）
     // CanBackTransition = false にすると戻る遷移のスタック対象から除外される
@@ -100,6 +122,9 @@ public class HomeTransitionData : TransitionDataBase
 ```csharp
 public class HomeScene : MainSceneBase<HomeTransitionData>
 {
+    // このコンポーネントを置いたシーンの ID にする
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
+
     protected override async UniTask OnEnter(
         HomeTransitionData data, ISceneTransitionContext context, CancellationToken ct)
     {
@@ -107,18 +132,40 @@ public class HomeScene : MainSceneBase<HomeTransitionData>
     }
 
     // 離脱前に状態を保存したい場合はオーバーライド
-    // LHSceneInterceptException をスローして別シーンへリダイレクトも可能
+    // ここでは別シーンへリダイレクトできない（できるのは TransitionDataBase.LoadSceneState だけ）
     public override UniTask SaveSceneState(CancellationToken ct) => UniTask.CompletedTask;
 }
 ```
+
+`OnEnter` は、このコンポーネントを置いたゲームオブジェクトを有効にし、`OnLeave` は無効にします。シーンに表示するものは、すべてその子にしてください。シーンファイルにある他のルートオブジェクトは、同じグループの別のシーンを表示している間も有効なままです。
 
 #### CanvasMainSceneBase\<TTransitionData\>
 
 UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGroup` のアルファ値を自動制御します（ロード時=0、入場時=1、離脱時=0）。`CanvasGroup` と `SceneCanvasInitializer` コンポーネントが必要です。
 
+`SceneCanvasInitializer` は、一覧にある Canvas に UI 用カメラを割り当てます。
+
 #### ModuleSceneBase
 
 複数のメインシーンで共有されるモジュールシーン（ヘッダー・フッター等）の基底クラスです。`SceneTransitionDiff` に基づいてゲームオブジェクトの Active を自動で切り替えます。
+
+フックは、どの遷移でも呼ばれます。表示されたままのモジュールでも同じです。
+
+- `Cross`: `OnEnter`、`InAnimation` と `OutAnimation`、`OnLeave` の順。同じ `SceneGroup` の中では、出入りするモジュールでもすべて呼ばれる
+- `Exclusive`: `OutAnimation`、`OnLeave`、`OnEnter`、`InAnimation` の順
+
+そのため、`OnEnter` で有効にして `OnLeave` で無効にするものは、`Cross` の遷移の後、モジュールが表示されていても無効になります。`OnEnter` で始める購読は、`OnLeave` で解除する前にもう一度始まります。このように対になる処理は、`OnSetup` と `OnDestroy` で行ってください。モジュールが本当に出入りするかどうかは、`SceneTransitionDiff` で分かります。アニメーションの例です。
+
+```csharp
+// 表示されたままのヘッダーは、アニメーションしない
+protected override UniTask InAnimation(ISceneTransitionContext context)
+{
+    var isNew = context.SceneTransitionDiff.ActivateSceneModuleIds.Contains(ModuleSceneId);
+    return isNew ? animator.InAnimation() : UniTask.CompletedTask;
+}
+```
+
+`ResetInAnimation` でも同じように判定し、`OutAnimation` では `DeactivateSceneModuleIds` で判定します。
 
 #### CanvasModuleSceneBase
 
@@ -132,17 +179,49 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 
 | メソッド | タイミング | 備考 |
 |---|---|---|
-| `OnSetup()` | 初回入場時のみ | DI 非依存の一度きりの初期化 |
-| `OnLoad()` | シーングループのロード時 | デフォルトで `gameObject.SetActive(false)` |
+| `OnSetup()` | 初回入場時のみ | 一度きりの初期化。注入されたオブジェクトを使える |
+| `OnLoad()` | Unity がシーンをロードした直後。描画される前 | デフォルトで `gameObject.SetActive(false)` |
 | `OnEnter(context, ct)` | 入場時 | 毎回呼ばれる。TransitionData はここで受け取る |
 | `InAnimation(context)` | 入場アニメーション再生時 | `OnBeginInAnimation` / `OnCompleteInAnimation` もあり |
 | `OutAnimation(context)` | 離脱アニメーション再生時 | `OnBeginOutAnimation` / `OnCompleteOutAnimation` もあり |
-| `OnLeave(context, ct)` | 離脱時 | |
-| `OnUnload()` | シーングループのアンロード時 | |
-| `OnSceneTransitionFinished(diff)` | 遷移が完全に完了した後 | |
-| `ResetInAnimation(context)` | InAnimation の初期状態にリセット | Cross 遷移時に使用 |
+| `OnLeave(context, ct)` | 離脱時 | 再起動の前にも呼ばれる。その時の `context.SceneTransitionDiff.NextMainSceneId` は `null` |
+| `OnUnload()` | シーングループのアンロード時 | 再起動の前にも呼ばれる |
+| `OnSceneTransitionFinished(diff)` | 遷移の最後。アニメーションの後 | `IsTransition` はまだ `true`。ここから次の遷移を始めるときは、`false` になるまで待つ |
+| `ResetInAnimation(context)` | ロードのフェーズの後と `OnEnter` の後 | InAnimation の初期状態にする。どの遷移でも呼ばれる |
+
+どのフックも遷移の一部です。スプラッシュ画面などで、ここから次のシーンへ進むときは、自分のメソッドを `Forget()` で開始し、その中で待ってください。
+
+```csharp
+// 次の遷移は、今の遷移が終わってからでないと始められない
+await UniTask.WaitWhile(() => sceneManager.IsTransition, cancellationToken: destroyCancellationToken);
+await sceneManager.TransitionScene(new TitleTransitionData());
+```
 
 `context` (`ISceneTransitionContext`) からは `TransitionData`・`SceneTransitionDiff`・`TransitionDirectionType`・`TransitionType`・`CurrentHistoryEntryId`・`NextHistoryEntryId` などが参照できます。
+
+#### データをロードする場所
+
+| 場所 | タイミング | 次のシーンの状態 |
+|---|---|---|
+| 遷移データの `LoadSceneState` | 遷移のたび。今のシーンを離れる前 | 同じグループでなければ、まだロードされていない。遷移データには何も注入されない |
+| `OnSetup()` | 最初の `OnEnter` の前 | 見えていない |
+| `OnEnter(context, ct)` のオーバーライドで、基底メソッドを呼ぶ前 | 入場のたび | 見えていない |
+| `OnEnter(data, context, ct)` | その後 | もう見えている |
+
+シーンを有効にするのは、`OnEnter(context, ct)` の基底メソッドです。シーンに必要なものは、それを呼ぶ前にロードしてください。
+
+```csharp
+protected override async UniTask OnEnter(ISceneTransitionContext context, CancellationToken ct)
+{
+    var data = (ShopTransitionData)context.TransitionData;
+    items = await itemRepository.LoadItems(data.ShopId, ct);
+
+    // ここでシーンが見えるようになる
+    await base.OnEnter(context, ct);
+}
+```
+
+前のシーンか次のシーンが専用のカメラを持つ場合、その間は何も描画されません。ローディング画面を出す方法は [SceneCameraManager](#scenecameramanager) にあります。
 
 ---
 
@@ -156,7 +235,7 @@ UI Canvas を持つメインシーン向けの基底クラスです。`CanvasGro
 | `Exclusive` | OutAnimation → 旧シーン離脱 → シーンのロード/アンロード → 新シーン入場 → InAnimation の順番で実行 |
 | `Cross` | 旧シーンと新シーンを並行して入れ替え。アニメーションをクロスフェードさせる場合に使う |
 
-現在のメインシーンと同じ `MainSceneId` への遷移は `InvalidOperationException` になり、遷移は始まりません。同じグループ内の遷移として扱われてシーンが作り直されず、シーンが無効になったまま終わるためです。インターセプトのリダイレクト先が現在のシーンの場合も同じです。`BackScene` は現在のシーンを戻り先に選びません。
+現在のメインシーンと同じ `MainSceneId` への遷移は `LHSceneTransitionRefusedException` で断られ、始まりません。同じグループ内の遷移として扱われてシーンが作り直されず、シーンが無効になったまま終わるためです。インターセプトのリダイレクト先が現在のシーンの場合は、`InvalidOperationException` になります。`BackScene` は現在のシーンを戻り先に選びません。
 
 ---
 
@@ -173,10 +252,10 @@ OutAnimationPhase           → 現シーンの OutAnimation を並列実行
 LeaveScenePhase             → 現シーンの OnLeave を呼ぶ
 LoadSceneGroupPhase         → 次シーングループをアディティブロード
 UnloadSceneGroupPhase       → 不要なシーングループをアンロード
-EnterScenePhase             → 次シーンの OnEnter を呼ぶ
+EnterScenePhase             → 次シーンの OnEnter を呼び、カメラスタックを再構築
 InAnimationPhase            → 次シーンの InAnimation を並列実行
 FinishTransitionPhase       → OnSceneTransitionFinished を通知
-CleanupPhase                → カメラスタックの再構築
+CleanupPhase                → 使われていないアセットの解放と GC
 ```
 
 **Cross シーケンス（デフォルト）**
@@ -211,6 +290,8 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 
 インターセプトは `LoadNextSceneStatePhase` の実行中のみ有効です。他のフェーズでスローした場合は `InvalidOperationException` になります。
 
+リダイレクト先のシーンも、さらにリダイレクトできます。2 つのシーンが互いにリダイレクトし合うと、遷移がいつまでも終わらないので避けてください。
+
 ---
 
 ### 戻るナビゲーション
@@ -220,7 +301,7 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 - `CanTransition = false` または `CanBackTransition = false` のエントリはスキップされます
 - 現在のシーンと同じ `MainSceneId` のエントリも戻り先にしません
 - 戻り先が見つからない場合は何もしません。スタックも変わりません（例: A → B（`CanBackTransition = false`）→ A と進んだ後の Back）
-- 遷移中（`IsTransition` が `true`）に `TransitionScene` / `BackScene` を呼ぶと、要求を黙って捨てずに `InvalidOperationException` を投げます。呼ぶ前に `IsTransition` を確認してください
+- 遷移中（`IsTransition` が `true`）に呼ぶと例外になります（[断られた要求](#断られた要求)）。呼ぶ前に `IsTransition` を確認してください
 
 ```csharp
 // 前のシーンに戻る
@@ -230,7 +311,7 @@ await sceneManager.BackScene();
 await sceneManager.BackScene(TransitionType.Cross);
 ```
 
-また `TransitionScene` の `backMainSceneId` 引数を指定すると、遷移後にスタックを指定シーンまで切り詰め、遷移先からの `BackScene` で指定シーンに戻るようにできます（特定シーンへのショートカット遷移に便利）。たとえばスタックが A → B → C のときに `backMainSceneId: A` で D へ遷移すると、スタックは A → D になります。指定シーンがスタックにない場合は、遷移を始める前に `InvalidOperationException` を投げます（遷移もスタックの変更も起きません）。遷移先自身のシーンを指定すると、スタック内のそのシーンのエントリとそれより上の履歴を新しいエントリで置き換えます。
+また `TransitionScene` の `backMainSceneId` 引数を指定すると、遷移後にスタックを指定シーンまで切り詰め、遷移先からの `BackScene` で指定シーンに戻るようにできます（特定シーンへのショートカット遷移に便利）。たとえばスタックが A → B → C のときに `backMainSceneId: A` で D へ遷移すると、スタックは A → D になります。指定シーンがスタックにない場合は、遷移を始める前に `LHSceneTransitionRefusedException` を投げます（遷移もスタックの変更も起きません）。遷移先自身のシーンを指定すると、スタック内のそのシーンのエントリとそれより上の履歴を新しいエントリで置き換えます。
 
 #### 履歴エントリと ISceneHistory
 
@@ -241,7 +322,7 @@ await sceneManager.BackScene(TransitionType.Cross);
 - 通知されるのは、Back で離れたエントリ・戻り先を探す途中で飛ばしたエントリ・インターセプトされた Back の戻り先・`backMainSceneId` で切り詰めたエントリです。遷移が完了した時にまとめて通知します
 - `PreReboot()` は、残っている全エントリを通知します。例外で終わった遷移の分は、この時に通知されます
 
-`ISceneTransitionContextFactory` と `ISceneTransitionController` を独自に実装している場合は、`currentHistoryEntryId` と `nextHistoryEntryId` の引数を追加してください。
+再起動の前に呼ばれる `OnLeave` には、次のシーンがありません。このときは、`nextHistoryEntryId`、遷移データの `MainSceneId`、diff の `NextMainSceneId` が `null` になります。
 
 ---
 
@@ -255,6 +336,32 @@ await sceneManager.BackScene(TransitionType.Cross);
 
 ---
 
+### 断られた要求
+
+`TransitionScene` / `BackScene` は、次の要求を黙って捨てずに、`LHSceneTransitionRefusedException` で断ります。遷移は始まらず、シーンも履歴も変わりません。
+
+- 別の遷移の実行中（`IsTransition` が `true`）の呼び出し
+- 再起動中の呼び出し（`Reboot()` を呼んでから Launcher シーンを読み込むまで）
+- 現在のメインシーンへの `TransitionScene`
+- 履歴にないシーンを `backMainSceneId` に指定した `TransitionScene`
+
+`LHSceneTransitionRefusedException` は `InvalidOperationException` の派生クラスです。断られた要求は何も壊していないので、`Reboot()` は要りません。
+
+---
+
+### 取り消された遷移
+
+`TransitionScene` / `BackScene` は、遷移が取り消されると `OperationCanceledException` を投げます。取り消されるのは、アプリ（エディターでは Play Mode）が終わったとき、`SceneManager` を持つスコープが破棄されたとき、遷移の中の処理が取り消されたときです。
+
+- `LoadSceneState`・`OnEnter`・`OnLeave` などに渡される `CancellationToken` は、アプリの終了、スコープの破棄、同じ遷移の別の処理の失敗で取り消されます。その中で await する処理に渡してください。シーンを離れても取り消されないので、遷移の後も続く処理には `destroyCancellationToken` を使ってください
+- 取り消しは失敗として扱いません。エラーログは出ず、`IsTransition` は `false` に戻り、`CurrentMainSceneId` は遷移前のシーンの ID のままです
+- 取り消された `BackScene` では、離れようとしたエントリと戻り先は、すでに履歴から外れています。observer には、次の遷移が完了した時か `PreReboot()` の時に通知されます
+- 例外を捕まえて `Reboot()` を呼ぶときは、取り消しと[断られた要求](#断られた要求)を除いてください: `catch (Exception e) when (e is not (OperationCanceledException or LHSceneTransitionRefusedException))`
+- アプリが動いている間に自分の処理が取り消された場合（`TaskCanceledException` で知らされるタイムアウトなど）は、シーンの切り替えが途中で止まっていることがあります。呼び出し側が失敗として扱えるように、そこで別の例外を投げてください
+- `ISceneTransitionController` を独自に実装している場合は、`OperationCanceledException` を握りつぶさないでください。正常に戻ると、遷移が完了したものとして扱われます
+
+---
+
 ### 起動と再起動
 
 `IApplicationLauncher`（実装は `ApplicationLauncher`）がアプリの起動と再起動の手順を持ちます。プロダクトは `IApplicationLaunchProcess` を実装し、各タイミングの処理だけを書きます。Launcher シーンは Build Settings の index 0 のシーンです。
@@ -262,7 +369,7 @@ await sceneManager.BackScene(TransitionType.Cross);
 | メソッド | 処理の順番 |
 |---|---|
 | `Launch()` | `OnFirstLaunch` → `OnLaunch` → `GetEntryTransitionData` のシーンへ遷移 → Launcher シーンをアンロード |
-| `Reboot()` | 遷移の完了を待つ → `OnPreReboot` → `ISceneManager.PreReboot` → Launcher シーンを Single でロード → `OnLaunch` → 遷移 → Launcher シーンをアンロード |
+| `Reboot()` | 遷移の完了を待つ → 表示中のシーンの `SaveSceneState` → `OnPreReboot` → 読み込まれているシーンの `OnLeave` と `OnUnload` → Launcher シーンを Single でロード → `OnLaunch` → 遷移 → Launcher シーンをアンロード |
 
 ```csharp
 builder.Register<ApplicationLauncher>(Lifetime.Singleton).AsImplementedInterfaces();
@@ -276,6 +383,10 @@ await applicationLauncher.Reboot();               // タイトルへ戻る、遷
 - `OnFirstLaunch` は一度成功するまで、`Reboot` のたびに再実行されます。
 - 再起動中の `Reboot()` は実行中の再起動に合流します。`Launch()` 実行中の `Reboot()` と、二度目の `Launch()` は `InvalidOperationException` です。
 - `Reboot()` はシーン遷移の完了を待つため、`OnEnter` などシーン遷移の処理の中から await しないでください（`Forget()` で呼びます）。
+- `Reboot()` を呼んでから Launcher シーンを読み込むまでの間は、入力が止まり、新しい遷移は断られます。`OnPreReboot` の中でも遷移はできません。そこで操作を待つダイアログは、`IsSystem` を `true` にしてください。
+- 入場が終わっていないシーンは保存しません。`OnEnter` が呼ばれたシーンには、`OnEnter` が失敗していても `OnLeave` を呼びます。
+- 保存や離脱の途中でシーンが例外を投げても、ログに出して再起動を続けます。`SaveSceneState`、`OnLeave`、`OnUnload` は、終わるまで待ちます。サーバーとの通信などを待つときは、自分で時間の上限を付けてください。
+- `OnPreReboot` が例外を投げると、再起動はそこで終わり、表示中のシーンはそのまま残ります。`Reboot()` に渡した `CancellationToken` で止められるのも、`OnPreReboot` が終わるまでです。その後は無視します。
 - `ISceneManager.PreReboot()` はシーン遷移中に呼ぶと `InvalidOperationException` になります。
 
 詳しくは [セットアップガイド Step 5](./setup/step5.md) を参照してください。
@@ -286,11 +397,34 @@ await applicationLauncher.Reboot();               // タイトルへ戻る、遷
 
 URP のカメラスタックを遷移のたびに自動で再構築します。
 
-- 各シーンの `GetSceneCameraList()` から収集したカメラを `SceneCameraType` と `CameraDefaultDepth` でソート
+- メインシーンが `GetSceneCameraList()` で返したカメラを `SceneCameraType` と `CameraDefaultDepth` でソート
 - 先頭のカメラを **Base**、残りを **Overlay** として設定
-- UI 用カメラ（Canvas が使う）は常に末尾の Overlay として追加
+- UI 用カメラ（Canvas が使う）は常に末尾。自分のカメラを持たないシーンでは、UI 用カメラが Base になる
 
-カメラの順序を制御したい場合は `ISceneCamera` を実装し、`SceneCameraType` と `CameraDefaultDepth` を返すようにします。
+3D や 2D の世界を映すシーンには、専用のカメラが必要です。Camera のある GameObject に `SceneCamera` を追加し、**Scene Camera Type** と **Bind Camera** を設定して、メインシーンから返します。UI はその上に描画されます。モジュールシーンのカメラは収集されません。
+
+```csharp
+public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
+{
+    [SerializeField] SceneCamera battleCamera;
+
+    public override ISceneCamera[] GetSceneCameraList()
+    {
+        return new ISceneCamera[] { battleCamera };
+    }
+}
+```
+
+`SceneCamera` は、デフォルトの深度を Camera から取ります。順序を変えたい場合は `ISceneCamera` を実装し、`SceneCameraType` と `CameraDefaultDepth` を返すようにします。
+
+こうしたシーンのカメラが有効なのは、シーンが見えている間だけです。一方、URP は Overlay カメラを、Base カメラと一緒のときしか描画しません。そのため、こうしたシーンを離れてから次のシーンが見えるまでは、何も描画されません。こうしたシーンが、見える前に何かをロードしている間も同じです。**Screen Space - Overlay** の Canvas も描画されず、画面には直前の絵が残ります。再起動の間と、遷移が失敗した後も同じです。
+
+その間にローディング画面やエラーダイアログを出すには、アンロードされない Base カメラを、プロダクトで 1 つ用意します。
+
+1. アプリの実行中ずっと残るオブジェクト（プロダクトスコープの Prefab など）に Camera を付けます。**Render Type** を Base、**Culling Mask** を Nothing、**Background Type** を Solid Color にし、深度（**Priority**）を他のどのカメラよりも小さい値（`-100` など）にします。
+2. ローディング画面は **Screen Space - Overlay** の Canvas に置きます。この間は UI 用カメラが何も描画しないので、**Screen Space - Camera** の Canvas は見えません。
+
+UI 用カメラは、[セットアップガイドの Step 1](./setup/step1.md) のとおり、**Render Type** を Base にして保存してください。Overlay で保存すると、専用のカメラがないシーンで、URP が画面を黄色で塗りつぶします。
 
 再構築のたびに、スタックは現在のカメラ一覧だけから組み直します。新しい Base カメラは Base として設定した直後にスタックを空にし、その後 Overlay カメラを順に積みます。Inspector でカメラに組んだスタックは使われません。前回の Base カメラは、まだ生きていて新しい Base カメラと別のときだけ空にします（`Exclusive` の遷移で既に破棄されていることがあります）。Overlay カメラは空にしません。
 
@@ -301,7 +435,7 @@ URP のカメラスタックを遷移のたびに自動で再構築します。
 任意の開いているシーン（たとえばモジュールシーン）から Play Mode に入ると、プロダクトが起動する前にそのシーンの LifetimeScope が構築され、起動が壊れます。`PlayModeStartSceneSettings` を使うと、エディターは常に決まった開始シーンから Play Mode に入ります。
 
 - 設定アセット: `Assets/Settings/Lighthouse/PlayModeStartSceneSettings.asset`（メニュー `Lighthouse/Settings/PlayModeStartSceneSettings`）。`SceneEditSettings` と同じく、エディターがスクリプトを読み込んだときに機能の有効・無効に関係なく自動で作られます（batch mode とプレイヤーのビルド中を除く）。メニューを開いたときにも作られます。既定で無効なので、Play Mode は変わりません。
-- `enablePlayModeStartScene`: 既定で無効。パッケージを取り込んでも Play Mode の開始のしかたは変わりません。
+- `enablePlayModeStartScene`: 既定で無効。パッケージを取り込んでも Play Mode の開始のしかたは変わりません。無効の間は、プロジェクトやほかのツールが `EditorSceneManager.playModeStartScene` で設定した開始シーンに触りません。
 - `startScene`: Play Mode を開始するシーン。有効なのに開始シーンが未設定の場合はエラーとしてログに出し、開いているシーンから Play Mode を開始します。
 - `excludedScenes`: 単体で再生するためのシーン（ベンチマーク、サンドボックスなど）。いずれかがアクティブシーンのときは、そのシーンから Play Mode を開始します。
 - Unity Test Framework のテスト実行中は開始シーンを切り替えません。Test Framework は任意の参照（`versionDefines`）で、無い場合は PlayMode テスト用のシーン（`Assets/InitTestScene*`）だけで検出します。
@@ -311,7 +445,7 @@ URP のカメラスタックを遷移のたびに自動で再構築します。
 ## ScreenStack
 
 **パッケージ:** `com.lisearcheleeds.lighthouse-extends.screenstack`  
-**依存パッケージ:** `com.lisearcheleeds.lighthouse` (コア)
+**依存パッケージ:** `com.lisearcheleeds.lighthouse`（コア） · `com.lisearcheleeds.lighthouse-extends.uicomponent`
 
 ダイアログやオーバーレイをスタックで管理するモジュールです。Open / Close 操作はキューに積まれ、前の操作が完了してから次が実行されます。
 
@@ -324,7 +458,7 @@ await screenStackModule.Enqueue(new SampleDialogData());
 // キューの先頭を開く（直前に Enqueue が必要）
 await screenStackModule.Open();
 
-// Enqueue と Open を一度に行う（通常はこちらを使う）
+// このスクリーンをすぐに開く。キューで待っているものがあっても先に開く（通常はこちらを使う）
 await screenStackModule.Open(new SampleDialogData());
 
 // 最前面のスクリーンを閉じる
@@ -339,6 +473,20 @@ await screenStackModule.ClearCurrentAll();
 // シーンをまたいだスタック全体をクリア
 await screenStackModule.ClearAll();
 ```
+
+---
+
+### 呼び出しが失敗したとき
+
+どの呼び出しにも、それぞれの結果が返ります。失敗した呼び出しの後ろに並んだ呼び出しも、続けて実行されます。
+
+- **使い方の誤り:** キューが空のときの `Open()` と、すでに最前面にあるスクリーンの `Open(data)` は、`InvalidOperationException` を投げます。スタックは変わりません。
+- **生成の失敗:** アセットを読み込めなかった場合など、ファクトリーが例外を投げると、新しいスクリーンは開きません。開いているスクリーンはそのまま残り、例外は呼び出し元に届きます。
+- **スクリーンの中の例外:** スクリーンのメソッドが例外を投げると、状態が分からなくなるため、すべてのスクリーンを取り除きます。他のシーンの保存も捨てられます。例外は呼び出し元に届きます。
+- **取り消し:** 開き終わる前のスクリーンが `OperationCanceledException` を投げると、そのスクリーンだけを取り除き、下のスクリーンは開いたまま残ります。この例外は `Open` の呼び出し元に届きます。閉じる途中の取り消しでは何も止まらず、スクリーンは閉じます。
+- **スコープの終わり:** アプリ（エディターでは Play Mode）が終わるか、モジュールのシーンがアンロードされると、`CreateScreenStackInstance` に渡された `CancellationToken` が取り消されます。終わっていない呼び出しは、すべて `OperationCanceledException` を投げます。再起動のときも同じです。
+
+`OnEnter` や `OnLeave` など、スクリーンのメソッドの中で呼び出しを `await` しないでください。呼び出しは今の操作が終わるのを待ち、今の操作は呼び出しが終わるのを待つため、どちらも終わりません。そこでは `Forget()` を使います。`TransitionScene` と `BackScene` も途中でスクリーンを閉じるため、同じように `await` しないでください。ボタンが押されたときの処理は操作の途中ではないので、どれも `await` できます。
 
 ---
 
@@ -373,9 +521,11 @@ public class SampleDialogData : IScreenStackData
 | `OnInitialize()` | Prefab のインスタンス化直後、表示前 |
 | `OnEnter(isResume)` | スタックの先頭になった時。`isResume=true` は別スクリーンが閉じて戻ってきた時 |
 | `PlayInAnimation()` | 入場アニメーション。`ResetInAnimation()` で初期化 |
-| `OnLeave()` | スタックから外れる直前 |
+| `OnLeave()` | 上に別のスクリーンが開いた時、またはスタックから外れる直前。`OnEnter` 1回につき1回 |
 | `PlayOutAnimation()` | 離脱アニメーション。`ResetOutAnimation()` で初期化 |
 | `Dispose()` | クローズ後の GameObject 破棄 |
+
+別の画面が手前に開くと、下の画面は離脱アニメーションを再生し、有効なまま残ります。下の画面を隠すのはこのアニメーションだけです。アニメーションがなければ、新しい画面の後ろに見えたままになります。
 
 ---
 
@@ -384,9 +534,12 @@ public class SampleDialogData : IScreenStackData
 `ScreenStackModuleSceneBase` を継承したシーンを使うと、シーン遷移をまたいでスタックの状態が保持されます。
 
 - **Forward 遷移（前進）**: 現在のスタックを `Suspend`（保存）してから離脱
-- **Back 遷移（戻る）**: 入場時に保存されたスタックを `Resume`（復元）
+- **Back 遷移（戻る）**: 現在のスタックを保存せずに閉じ、入場時に保存されたスタックを `Resume`（復元）
+- **再起動**: 開いているスクリーンの `OnLeave` を呼び、アニメーションなしですべて閉じる。保存されたスタックも捨てる
 
-これにより「ダイアログを開いたまま別シーンへ遷移し、戻ってきたらダイアログが復元されている」という動作を実現できます。
+これにより「ダイアログを開いたまま別シーンへ遷移し、戻ってきたらダイアログが復元されている」という動作を実現できます。キューに残っているデータも一緒に保存され、戻った時には開いた状態になります。
+
+次のメインシーンが `OnEnter` で開いたスクリーンは、次のシーンのものになります。Back 遷移では、復元されたスクリーンの上に開きます。
 
 保存は、シーンの履歴エントリ（`SceneHistoryEntryId`）ごとに1つです。同じシーンを2回訪れても、それぞれの訪問の保存は別に残り、戻った訪問の保存が復元されます。保存は、そのエントリが履歴から消えたと `ISceneHistory` が通知した時に捨てられます。そのため、保存が履歴より長く残ることはありません。履歴のルール（積む・戻る・切り詰める）は `SceneManager` だけが持ちます。
 
@@ -398,8 +551,9 @@ public class SampleDialogData : IScreenStackData
 
 DI スコープをまたいでスタック API にアクセスするためのプロキシクラスです。
 
-- `ScreenStackModuleProxy`（シーンスコープ）が `ScreenStackModule`（モジュールスコープ）への参照を保持
-- シーンスコープから `IScreenStackModule` として注入を受けた側は、スコープの違いを意識せず利用できます
+- `ScreenStackModuleProxy`（プロダクトスコープ）が `ScreenStackModule`（モジュールシーンのスコープ）への参照を保持
+- どのスコープのシーンやダイアログにも、`IScreenStackModule` を注入できます
+- モジュールシーンが読み込まれていない間は、呼び出しても何も起きません。`Enqueue` と `Open` は Warning を出します
 
 ---
 
@@ -429,7 +583,7 @@ DI スコープをまたいでスタック API にアクセスするためのプ
 **パッケージ:** `com.lisearcheleeds.lighthouse-extends.addressable`  
 **依存パッケージ:** UniTask · Unity Addressables
 
-参照カウント方式の Addressables ラッパーです。スコープ単位のアセットライフタイム管理と並列ロードをサポートします。アドレスごとに参照カウントを管理し、同一アドレスを複数のスコープが共有する場合は同じ `AsyncOperationHandle` を再利用します。最後のハンドルが解放されたときに初めて `Addressables.Release` が呼ばれます。
+参照カウント方式の Addressables ラッパーです。スコープ単位のアセットライフタイム管理と並列ロードをサポートします。アドレスと型ごとに参照カウントを管理し、同じアセットを複数のスコープが共有する場合は同じ `AsyncOperationHandle` を再利用します。最後のハンドルが解放されたときに初めて `Addressables.Release` が呼ばれます。
 
 ### IAssetManager
 
@@ -523,21 +677,26 @@ if (!result.IsSuccess(audioReq))
 
 `CancellationToken` を渡すと **await** がキャンセルされますが、同一ハンドルを他の呼び出し元が共有している可能性があるため、Addressables の内部ロードはキャンセルされません。トークンが発火すると `OperationCanceledException` がスローされ、そのアドレスの参照カウントがデクリメントされます。ハンドルはスコープに追加されません。
 
+`TryLoadAsync` も例外をスローします。キャンセルは、リクエストの失敗としては扱いません。それまでにロードしたアセットは解放されます。
+
 ---
 
 ## Animation
 
 **パッケージ:** `com.lisearcheleeds.lighthouse-extends.animation`  
-**依存パッケージ:** なし（コアパッケージ不要で単体利用可）
+**依存パッケージ:** UniTask（コアパッケージ不要で単体利用可）
 
 `PlayableGraph` 経由で `AnimationClip` を再生する In/Out アニメーションコンポーネント群です。
 
 ### LHTransitionAnimator
 
-シーンやダイアログの InAnimation / OutAnimation フックに接続して使うコンポーネントです。
+シーンやダイアログの `ResetInAnimation` / `InAnimation` / `OutAnimation` フックに接続して使うコンポーネントです。
 
 ```csharp
-// SceneBase.InAnimation をオーバーライドして呼び出す例
+// シーンのフックから呼び出す例。ResetInAnimation は、入場アニメーションが始まるまで最初のフレームを表示する
+public override void ResetInAnimation(ISceneTransitionContext context)
+    => transitionAnimator.ResetInAnimation();
+
 protected override UniTask InAnimation(ISceneTransitionContext context)
     => transitionAnimator.InAnimation();
 
@@ -547,23 +706,37 @@ protected override UniTask OutAnimation(ISceneTransitionContext context)
 
 | インスペクター設定 | 説明 |
 |---|---|
-| `inAnimationClips` | 入場時に順番に再生する AnimationClip 配列 |
+| `animator` | クリップを再生する `Animator`。コンポーネントを追加したときに、同じ GameObject のものが入る |
+| `inAnimationClips` | 入場時に再生する AnimationClip 配列。すべて同時に再生し、いちばん長いクリップで終わる |
 | `inDelayMilliSec` | 入場アニメーション開始前の待機時間（ミリ秒） |
-| `outAnimationClips` | 離脱時に順番に再生する AnimationClip 配列 |
-| `outDelayMilliSec` | 離脱アニメーション開始前の待機時間 |
+| `outAnimationClips` | 離脱時に再生する AnimationClip 配列。こちらもすべて同時に再生する |
+| `outDelayMilliSec` | 離脱アニメーション開始前の待機時間（ミリ秒） |
 
-In と Out は排他制御されており、一方が再生中に他方を呼ぶと自動で停止します。
+- 待機時間もクリップも、実時間で進みます。`Time.timeScale` が `0` の間も止まりません。
+- 最後の呼び出しが優先されます。再生中のアニメーションも、開始を待っているアニメーションも、次の呼び出しで止まります。
+- 別の呼び出しで止められた `InAnimation()` と `OutAnimation()` は、例外を投げずに終わります。
+- Animation ウィンドウで作ったクリップは、**Loop Time** がオンになっています。オフにしてください。オンのままだと、最後のフレームに置いたキー（オブジェクトを隠すキーなど）が効きません。**Assets > Create > Animation > Animation Clip** で作ったクリップは、最初からオフです。
 
 ### LHSceneTransitionAnimator / LHSceneTransitionAnimatorManager
 
-複数のシーンにまたがるより複雑なトランジション演出を管理するコンポーネントです。`LHSceneTransitionAnimatorManager` が複数の `LHSceneTransitionAnimator` を束ねて制御します。
+`LHSceneTransitionAnimatorManager` は、1 つのシーンにある複数の `LHSceneTransitionAnimator` をまとめて再生します。シーンの `ResetInAnimation`・`InAnimation`・`OutAnimation` から、上の例と同じように呼び出してください。**Is Auto Collect** がオンなら、有効な子オブジェクトのコンポーネントをエディターが集めます。**Collect Animators** を押すと、その場で集めます。
+
+`LHSceneTransitionAnimator` は、次の設定を持つ `LHTransitionAnimator` です。最初はすべてオンです。
+
+| インスペクター設定 | オフにすると |
+|---|---|
+| `invokeResetInAnimation` | マネージャーの `ResetInAnimation` の対象から外れる |
+| `invokeInAnimation` | マネージャーの `InAnimation` の対象から外れる |
+| `invokeOutAnimation` | マネージャーの `OutAnimation` の対象から外れる |
+
+`invokeInAnimation` だけをオフにすると、コンポーネントの `InAnimation()` を自分で呼ぶまで、入場アニメーションの最初のフレームのままになります。
 
 ---
 
 ## Language
 
 **パッケージ:** `com.lisearcheleeds.lighthouse-extends.language`  
-**依存パッケージ:** R3
+**依存パッケージ:** R3 · UniTask · VContainer
 
 アプリの言語を切り替えるサービスです。
 
@@ -607,7 +780,7 @@ Create > Lighthouse > Language > Supported Language Settings
 ## Font
 
 **パッケージ:** `com.lisearcheleeds.lighthouse-extends.font`  
-**依存パッケージ:** `com.lisearcheleeds.lighthouse-extends.language` · TextMeshPro
+**依存パッケージ:** `com.lisearcheleeds.lighthouse-extends.language` · R3 · TextMesh Pro（Unity UI に含まれる）
 
 言語に応じた `TMP_FontAsset` を自動で切り替えるサービスです。
 
@@ -666,27 +839,41 @@ public class MyTextTableLoader : ITextTableLoader
     public async UniTask<IReadOnlyDictionary<string, string>> LoadAsync(
         string languageCode, CancellationToken ct)
     {
-        // Resources や Addressables から TSV をロードしてパースして返す
+        // この言語のテキストをロードし、キーとテキストの組にして返す
     }
 }
 ```
+
+完全な実装は [セットアップガイドの Step 3](./setup/step3.md#3-3-itexttableloader-の実装) にあります。
 
 ### TextData.CreateTextData（エディター専用）
 
 エディター上でキーを新規追加しながら実装する際の補助メソッドです。
 
 ```csharp
-// エディター専用: このコードを書いて Lighthouse の拡張機能を実行すると、
-// TSV にエントリが追記され、このコード自体が new TextData("HomeTitle") に書き換えられる
-var data = TextData.CreateTextData("Home", "HomeTitle", "ようこそ");
+// エディター専用: キーは category と textKey をつないだもの。ここでは "HomeTitle"
+var data = TextData.CreateTextData("Home", "Title", "ようこそ");
 ```
+
+**Lighthouse > TextTable > Generate TextTable raw from scripts** を実行すると、category のテーブル（`Home.en.tsv` と、他の言語のファイル）にテキストが追記され、コードは `new TextData("HomeTitle")` に書き換えられます。
+
+- category、textKey、text は、それぞれ1つの文字列リテラルで書いてください。`"価格: " + price` のような式を渡した呼び出しは書き換えられず、その場所が Console に表示されます。実行時に決まる値は、テキストに `{price}` と書き、4番目の引数で渡します。
+- キーに同じテキストがすでにある場合（どのテーブルでも、1つの言語だけでも）は、テーブルと翻訳はそのままで、まだテキストのない言語にだけ追記されます。別のテキストしかない場合は、呼び出しは書き換えられません。
+- スクリプトが書き換えられるのは、TSV ファイルを保存した後です。言語が1つもないと実行できないので、先にエディターウィンドウの **Add Language** で追加してください。
 
 ### エディターウィンドウ
 
-`Window > Lighthouse > TextTable Editor` からウィンドウを開くと：
+**Lighthouse > TextTable > Open Editor** からウィンドウを開くと：
 
 - シーンや Prefab をまたいで全キーと翻訳テキストを一覧・編集できる
-- 重複キーや未翻訳キーの検出ウィンドウも提供される
+- **Check Duplicates** で、複数のテーブルにあるキーを見つけられる
+- **Check Missing** で、テキストのないキーを言語ごとに見つけられる（開いているシーンはそのまま）
+
+テーブルは、`Global.en.tsv` と `Global.ja.tsv` のように、言語ごとに1つの TSV ファイルを持ちます。`Global` のほかに、シーン、Prefab、category ごとのテーブルがあります。ゲームが使うのは、`ITextTableLoader` が読み込むテーブルだけです。新しいテーブルは、そこにも追加してください。**Add Language** は、すべてのテーブルに新しい言語のファイルを作ります。
+
+編集した内容は、**Save** を押すまで書き込まれません。未保存の変更から離れる前には確認が表示され、Unity がスクリプトを再読み込みしても変更は残ります。他の人がその間にファイルで変えたテキストを置き換える前にも、確認が表示されます。読めない TSV ファイル（他のアプリが使っている、UTF-8 ではない、など）がある間は、何も保存されません。
+
+> **補足:** 空のままのテキストは、TSV ファイルに書き込まれません。ゲームには代わりにキーが表示されるので、翻訳が足りないことに気づけます。
 
 ---
 
@@ -720,17 +907,34 @@ lhText.SetTextData(new TextData("RetryCount", new Dictionary<string, object> { [
 ## InputLayer
 
 **パッケージ:** `com.lisearcheleeds.lighthouse-extends.inputlayer`  
-**依存パッケージ:** Input System
+**依存パッケージ:** Input System · VContainer
 
 `InputActionAsset` 上でスタック型の入力ディスパッチを提供します。最前面のレイヤーから順にイベントを渡し、消費またはブロックされたら下のレイヤーには届きません。
+
+### 登録
+
+```csharp
+builder.Register<IInputLayerController>(container =>
+{
+    var inputBlocker = container.Resolve<IInputBlocker>();
+    return new InputLayerController(inputActions.asset, () => inputBlocker.IsBlocked);
+}, Lifetime.Singleton);
+```
+
+シーン遷移中や、ダイアログを開閉している間など、`IInputBlocker` が入力を止めている間は、レイヤーに入力が届きません。入力ブロッカーより手前に出るシステムダイアログのレイヤーにも届きません。例外は `canceled` です。入力が止まる前に操作を受け取ったレイヤーには、その操作の `canceled` が届きます。入力を止めている間に始まった操作が、解除後も続いている場合は、その残り（`canceled` だけなど）が届きます。
+
+2 番目の引数を渡さなければ、入力を止めている間もレイヤーに届きます。`builder.Register<InputLayerController>(Lifetime.Singleton).AsImplementedInterfaces()` も同じ動作で、`InputActionAsset` をコンテナから受け取ります。
 
 ### 使い方
 
 ```csharp
-// レイヤーをプッシュ（ActionMap が自動で有効化される）
+// レイヤーをプッシュし、ActionMap を有効にする。他のマップのものも含め、有効なアクションがすべて届く
 inputLayerController.PushLayer(myLayer, myActionMap);
 
-// 最前面のレイヤーをポップ
+// 優先度を指定する（既定は 0）。高いほうが上になる。遷移中に開いたダイアログも、後からプッシュされる次のシーンのレイヤーより上に残せる
+inputLayerController.PushLayer(myLayer, myActionMap, 1);
+
+// 最後にプッシュしたレイヤーをポップ
 inputLayerController.PopLayer();
 
 // 特定のレイヤーを指定してポップ
@@ -771,16 +975,25 @@ public class HomeInputLayer : IInputLayer
 | `return false` | イベントを通過させる。下位レイヤーに渡る |
 | `BlocksAllInput = true` | 消費/非消費に関わらず、下位レイヤーへの伝播をすべて遮断 |
 
-同じ `ActionMap` を参照するレイヤーが残っている場合、ポップ時に `ActionMap` は無効化されません。
+`canceled` だけは例外です。アクションの `started` か `performed` を受け取ったレイヤーには、スタックに残っている間、上位レイヤーが消費・遮断していても、そのアクションの `canceled` が必ず届きます。放した時に何かを始めるレイヤーは、上位レイヤーが遮断している間にも呼ばれることを前提に書いてください。
+
+なお、**Tap**・**Slow Tap**・**Multi Tap** の `performed` の後と、**Pass Through** のアクションでは、Input System が `canceled` を送りません。
+
+ポップしたレイヤーの ActionMap は無効になります。ただし、スタックに残っている他のレイヤーが使っていれば、有効なままです。
+
+次の 2 つに注意してください。
+
+- 止まるのはイベントだけです。`action.ReadValue` や `Keyboard.current` で値を直接読むコードには、ダイアログの後ろでも、入力を止めている間でも、値が届きます。
+- 有効な 2 つのマップに同じキーを割り当てると、アクションが 2 つ発生します。片方を消費しても、もう片方は下位レイヤーに届きます。
 
 ---
 
 ## UIComponent
 
 **パッケージ:** `com.lisearcheleeds.lighthouse-extends.uicomponent`  
-**依存パッケージ:** なし（コアパッケージ不要で単体利用可）
+**依存パッケージ:** `com.lisearcheleeds.lighthouse`（コア）
 
-UI に関する汎用コンポーネント群です。
+UI に関する汎用コンポーネント群です。`LHCanvasSceneObject` と `LHInputBlocker` は、[シーンシステムに必要な](#登録)部品です。
 
 ### LHButton
 
@@ -788,12 +1001,25 @@ UI に関する汎用コンポーネント群です。
 
 - 同時に複数の `LHButton` が押された場合、最初のタップのみ有効になります
 - アプリがバックグラウンドになった場合、押下状態を自動でリセットします
-- `ExclusiveInputService` が未登録の場合は通常の `Button` と同じ動作をします
+- `ExclusiveInputService` が未登録の場合は、通常の `Button` と同じように、複数のボタンを同時に押せます
+- キーやゲームパッドの決定操作は、手前に何があっても、選択中のボタンを押します。`LHButton` がこの操作を無視するのは、シーン遷移中のように、`LHInputBlocker` に覆われている間だけです。ダイアログの後ろのボタンは押されるので、ダイアログを開いたら、その中のオブジェクトを選択してください
+
+### LHButtonHitChecker
+
+`LHButton` を、その中心をタップしたときと同じように、コードから押します。ボタンが操作できないときや、中心が何かに覆われているときは、何も起きません。これを使うと、画面のボタンと同じことをキーでもできます。
+
+```csharp
+void OnBack()
+{
+    LHButtonHitChecker.TryClick(closeButton);
+}
+```
+
+`TryClick` は、ボタンを押したかどうかを返します。`IsHittable` は、今押せるかどうかを調べるだけです。
 
 ### ExclusiveInputService
 
 ポインター ID を排他管理するサービスです。`LHButton` が自動で利用するため、通常は直接操作不要です。
-ボタン以外にも入力の排他制御を行いたい場合はこちらを利用します。
 
 `RegisterExclusiveInput()` で登録します。登録の方法はこれだけです（`ExclusiveInputService` 型は internal です）。スコープの構築時に生成されるので、どこからも Resolve しなくても `LHButton` の排他が有効になります。ボタン以外で使う場合は `IExclusiveInputService` を Resolve します。
 
@@ -809,11 +1035,21 @@ builder.RegisterExclusiveInput();
 
 ### LHCanvasSceneObject
 
-Canvas とシーンカメラの紐付けを管理するコンポーネントです。`CanvasMainSceneBase` と組み合わせて使います。
-下記のUnityEditor編集中にEditorOnly属性で生成される `CanvasSceneEditorOnlyObject`にPrefabとして内包することで、
-Canvas/Cameraそのものはシーンに保存せずにランタイムと同じCanvas/Cameraの設定でプレビューすることが出来ます。
+`ICanvasSceneObject` の実装です。すべてのシーンで共有する UI カメラと EventSystem を持ちます。シーンシステムは、このカメラでシーンの Canvas を表示し、このカメラをカメラスタックに加えます。
+
+### LHInputBlocker
+
+`IInputBlocker` の実装です。ブロックが 1 つでも残っている間、画面を覆って入力を止めます。シーンシステムは、これで遷移中の入力を止めます。自分の処理でも使えます。
+
+```csharp
+using (inputBlocker.Block<HomePresenter>())
+{
+    await LoadAsync();
+}
+```
+
+`IsBlocked` は、ブロックが残っている間 `true` です。[InputLayer](#inputlayer) は、これを使ってキー操作も止めます。`IInputBlocker` を自分で実装する場合は、`IsBlocked` も実装してください。デフォルトは `false` なので、そのままではキー操作が止まりません。
 
 ### DefaultCanvasSceneEditorOnlyObject
 
-エディター上でのみ表示されるオブジェクトを管理するコンポーネントです。
-`IEditorOnlyObjectCanvasScene` を実装したコンポーネントで、Canvas/Cameraそのものはシーンに保存せずにランタイムと同じCanvas/Cameraの設定でプレビューすることが出来ます。
+`IEditorOnlyObjectCanvasScene` の実装です。編集中に、開いているシーンの Canvas を UI カメラで表示します。エディターは、`SceneEditSettings` に設定した Prefab を、開いているシーンに置きます。このオブジェクトはシーンに保存されず、Play Mode には存在しません。実行時と同じカメラと Canvas の設定でプレビューできます。この Prefab は [セットアップガイドの Step 1](./setup/step1.md#1-4-canvassceneobject-と-canvassceneeditoronlyobject-の-prefab-の作成) で作成します。

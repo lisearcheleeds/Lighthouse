@@ -3,6 +3,8 @@
   "rootNamespace": "",
   "references": [
     "LighthouseExtends.TextMeshPro.Runtime",
+    "LighthouseExtends.TextTable.Editor",
+    "Unity.TextMeshPro",
     "Unity.TextMeshPro.Editor"
   ],
   "includePlatforms": [

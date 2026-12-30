@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using Lighthouse.Scene.SceneBase;
+using Lighthouse.Scene.SceneCamera;
 using UnityEngine;
 using VContainer;
 
@@ -13,7 +15,7 @@ namespace Lighthouse.Scene
     /// Guards against concurrent transitions and resolves the Back target by walking the stack for a valid returnable scene.
     /// Owns the history: each entry has a SceneHistoryEntryId, and ISceneHistory observers are told which entries left it.
     /// </summary>
-    public sealed class SceneManager : ISceneManager, ISceneHistory
+    public sealed class SceneManager : ISceneManager, ISceneHistory, IDisposable
     {
         sealed class HistoryEntry
         {
@@ -31,6 +33,17 @@ namespace Lighthouse.Scene
         readonly IMainSceneManager mainSceneManager;
         readonly IModuleSceneManager moduleSceneManager;
         readonly ISceneGroupProvider sceneGroupProvider;
+        readonly ISceneTransitionContextFactory sceneTransitionContextFactory;
+        readonly ISceneCameraManager sceneCameraManager;
+
+        // Transitions stop when the container disposes this scope, and at the end of the application (and of Play mode in the Editor):
+        // Unity runs the pending continuations once more after the scenes are destroyed and before the container is disposed.
+        readonly CancellationTokenSource transitionCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(Application.exitCancellationToken);
+
+        // Keep the token available after the source has been disposed.
+        readonly CancellationToken transitionCancellationToken;
+
+        bool isRebooting;
 
         public bool IsTransition { get; private set; }
 
@@ -55,12 +68,26 @@ namespace Lighthouse.Scene
             ISceneTransitionController sceneTransitionController,
             IMainSceneManager mainSceneManager,
             IModuleSceneManager moduleSceneManager,
-            ISceneGroupProvider sceneGroupProvider)
+            ISceneGroupProvider sceneGroupProvider,
+            ISceneTransitionContextFactory sceneTransitionContextFactory,
+            ISceneCameraManager sceneCameraManager)
         {
             this.sceneTransitionController = sceneTransitionController;
             this.mainSceneManager = mainSceneManager;
             this.moduleSceneManager = moduleSceneManager;
             this.sceneGroupProvider = sceneGroupProvider;
+            this.sceneTransitionContextFactory = sceneTransitionContextFactory;
+            this.sceneCameraManager = sceneCameraManager;
+            transitionCancellationToken = transitionCancellationTokenSource.Token;
+        }
+
+        /// <summary>
+        /// Cancels transitions when the owning scope ends, without notifying history observers during teardown.
+        /// </summary>
+        public void Dispose()
+        {
+            transitionCancellationTokenSource.Cancel();
+            transitionCancellationTokenSource.Dispose();
         }
 
         void ISceneHistory.AddObserver(ISceneHistoryObserver observer)
@@ -86,18 +113,22 @@ namespace Lighthouse.Scene
             TransitionType transitionType,
             MainSceneId backMainSceneId)
         {
-            if (IsTransition)
+            RefuseWhenBusy($"TransitionScene to '{nextTransitionData.MainSceneId}'");
+            transitionCancellationToken.ThrowIfCancellationRequested();
+
+            // A transition to the current main scene would leave the scene deactivated without loading it again.
+            // BackScene never picks the current scene as a target.
+            if (nextTransitionData.CanTransition && IsCurrentScene(nextTransitionData))
             {
-                throw new InvalidOperationException(
-                    $"[SceneManager] TransitionScene to '{nextTransitionData.MainSceneId}' was called during a scene transition. " +
-                    "Check IsTransition before calling.");
+                throw new LHSceneTransitionRefusedException(
+                    $"[SceneManager] Cannot transition to the current main scene '{nextTransitionData.MainSceneId}'.");
             }
 
             // Checked before the transition starts: once the scene has changed, a missing target could only be logged
             // and the history would no longer match what the caller asked for.
             if (backMainSceneId != null && historyStack.All(e => e.TransitionData.MainSceneId != backMainSceneId))
             {
-                throw new InvalidOperationException(
+                throw new LHSceneTransitionRefusedException(
                     $"[SceneManager] backMainSceneId '{backMainSceneId}' is not in the scene history. " +
                     "Pass a scene that is in the history, or null to keep the history as it is.");
             }
@@ -107,16 +138,15 @@ namespace Lighthouse.Scene
                 TransitionDirectionType.Forward,
                 transitionType,
                 backMainSceneId,
-                CancellationToken.None);
+                transitionCancellationToken);
         }
 
         async UniTask ISceneManager.BackScene(TransitionType transitionType)
         {
-            if (IsTransition)
-            {
-                throw new InvalidOperationException(
-                    "[SceneManager] BackScene was called during a scene transition. Check IsTransition before calling.");
-            }
+            RefuseWhenBusy("BackScene");
+
+            // A request that cannot start must not pop the history.
+            transitionCancellationToken.ThrowIfCancellationRequested();
 
             if (historyStack.Count < 2)
             {
@@ -146,7 +176,26 @@ namespace Lighthouse.Scene
                 TransitionDirectionType.Back,
                 transitionType,
                 null,
-                CancellationToken.None);
+                transitionCancellationToken);
+        }
+
+        void RefuseWhenBusy(string request)
+        {
+            if (IsTransition)
+            {
+                throw new LHSceneTransitionRefusedException(
+                    $"[SceneManager] {request} was called during a scene transition. Check IsTransition before calling.");
+            }
+
+            if (isRebooting)
+            {
+                throw new LHSceneTransitionRefusedException($"[SceneManager] {request} was called while the application reboots.");
+            }
+        }
+
+        bool IsCurrentScene(TransitionDataBase transitionData)
+        {
+            return currentEntry != null && currentEntry.TransitionData.MainSceneId == transitionData.MainSceneId;
         }
 
         static bool CanBeBackTarget(HistoryEntry entry, HistoryEntry leavingEntry)
@@ -172,16 +221,15 @@ namespace Lighthouse.Scene
             }
 
             var currentTransitionData = currentEntry?.TransitionData;
-            var currentSceneGroup = currentTransitionData != null ? sceneGroupProvider.GetSceneGroup(currentTransitionData.MainSceneId) : null;
-            var nextSceneGroup = sceneGroupProvider.GetSceneGroup(nextTransitionData.MainSceneId);
+            var currentSceneGroup = currentTransitionData != null ? GetSceneGroup(currentTransitionData.MainSceneId) : null;
+            var nextSceneGroup = GetSceneGroup(nextTransitionData.MainSceneId);
             var sceneTransitionDiff = new SceneTransitionDiff(currentSceneGroup, currentTransitionData?.MainSceneId, nextSceneGroup, nextTransitionData.MainSceneId);
 
-            // A transition to the current main scene would leave the scene deactivated without loading it again.
-            // Covers forward transitions and interception redirects. BackScene never picks the current scene as a target.
-            if (currentTransitionData != null && currentTransitionData.MainSceneId == nextTransitionData.MainSceneId)
+            // Only a redirect can get here. The transition has started already, so this is a mistake of LoadSceneState and not a refused request.
+            if (IsCurrentScene(nextTransitionData))
             {
                 throw new InvalidOperationException(
-                    $"[SceneManager] Cannot transition to the current main scene '{nextTransitionData.MainSceneId}'.");
+                    $"[SceneManager] LHSceneInterceptException cannot redirect to the current main scene '{nextTransitionData.MainSceneId}'.");
             }
 
             TransitionDataBase interceptRedirect = null;
@@ -202,6 +250,18 @@ namespace Lighthouse.Scene
             catch (LHSceneInterceptException intercept)
             {
                 interceptRedirect = intercept.RedirectTo;
+            }
+            catch (OperationCanceledException)
+            {
+                // A cancellation is not a failure: no error log, and the caller decides what it means.
+                // The history is left as for a failure: the scene on screen stays the current entry.
+                if (transitionDirectionType == TransitionDirectionType.Back)
+                {
+                    // BackScene already popped the target and it is not entered. Reported with the next completion or by PreReboot.
+                    removedEntryIds.Add(nextEntry.Id);
+                }
+
+                throw;
             }
             catch (Exception e)
             {
@@ -230,7 +290,13 @@ namespace Lighthouse.Scene
                     removedEntryIds.Add(nextEntry.Id);
                 }
 
-                await ((ISceneManager)this).TransitionScene(interceptRedirect);
+                // Belongs to this transition. So it goes on also when a reboot has been requested in the meantime, which waits for its end.
+                await TransitionSceneCore(
+                    new HistoryEntry(IssueEntryId(), interceptRedirect),
+                    TransitionDirectionType.Forward,
+                    TransitionType.Auto,
+                    null,
+                    cancelToken);
                 return;
             }
 
@@ -244,6 +310,19 @@ namespace Lighthouse.Scene
             historyStack.Push(nextEntry);
 
             NotifyRemovedEntries();
+        }
+
+        SceneGroup GetSceneGroup(MainSceneId mainSceneId)
+        {
+            var sceneGroup = sceneGroupProvider.GetSceneGroup(mainSceneId);
+            if (sceneGroup == null || !sceneGroup.SceneModuleMap.ContainsKey(mainSceneId))
+            {
+                throw new InvalidOperationException(
+                    $"[SceneManager] The scene '{mainSceneId}' is not in a SceneGroup. " +
+                    "ISceneGroupProvider.GetSceneGroup must return the group that contains the scene.");
+            }
+
+            return sceneGroup;
         }
 
         // Trims the history below the entry about to be pushed, so that Back from it returns to backMainSceneId.
@@ -271,6 +350,41 @@ namespace Lighthouse.Scene
                     "Use IApplicationLauncher.Reboot, which waits for the transition to end.");
             }
 
+            await EndScenes(() => UniTask.CompletedTask);
+        }
+
+        async UniTask ISceneManager.Reboot(Func<UniTask> beforeLeave, Func<UniTask> replaceScenes, CancellationToken cancelToken)
+        {
+            isRebooting = true;
+            try
+            {
+                await UniTask.WaitWhile(() => IsTransition, cancellationToken: cancelToken);
+                await EndScenes(() =>
+                {
+                    cancelToken.ThrowIfCancellationRequested();
+                    return beforeLeave();
+                });
+                await replaceScenes();
+            }
+            finally
+            {
+                isRebooting = false;
+            }
+        }
+
+        async UniTask EndScenes(Func<UniTask> beforeLeave)
+        {
+            transitionCancellationToken.ThrowIfCancellationRequested();
+
+            var mainScenes = mainSceneManager.GetLoadedScenes();
+            var moduleScenes = moduleSceneManager.GetLoadedScenes();
+            var context = CreateRebootContext(mainScenes, moduleScenes);
+
+            await RebootSequence.Save(mainScenes, transitionCancellationToken);
+            await beforeLeave();
+
+            // There is no way back from here, so nothing below throws because of a scene.
+            await RebootSequence.Leave(mainScenes, moduleScenes, context, transitionCancellationToken);
             await mainSceneManager.PreReboot();
             await moduleSceneManager.PreReboot();
 
@@ -279,6 +393,28 @@ namespace Lighthouse.Scene
             currentEntry = null;
 
             NotifyRemovedEntries();
+        }
+
+        // For the OnLeave calls. There is no next scene, so the ids of the next scene and of its history entry are null.
+        ISceneTransitionContext CreateRebootContext(IReadOnlyList<MainSceneBase> mainScenes, IReadOnlyList<ModuleSceneBase> moduleScenes)
+        {
+            var currentMainSceneId = currentEntry?.TransitionData.MainSceneId;
+            var sceneTransitionDiff = new SceneTransitionDiff(
+                currentMainSceneId != null ? GetSceneGroup(currentMainSceneId) : null,
+                currentMainSceneId,
+                mainScenes.Select(x => x.MainSceneId).ToArray(),
+                moduleScenes.Select(x => x.ModuleSceneId).ToArray());
+
+            return sceneTransitionContextFactory.Create(
+                new RebootTransitionData(),
+                TransitionDirectionType.Back,
+                TransitionType.Exclusive,
+                sceneTransitionDiff,
+                currentEntry?.Id,
+                null,
+                mainSceneManager,
+                moduleSceneManager,
+                sceneCameraManager);
         }
 
         SceneHistoryEntryId IssueEntryId()

@@ -1,8 +1,8 @@
 # Lighthouse Extends — Addressable
 
-Ref-counted Addressables wrapper with scoped asset lifetime management and parallel loading support. Multiple scopes sharing the same address reuse the same underlying handle; `Addressables.Release` is called only when the last holder disposes.
+Ref-counted Addressables wrapper with scoped asset lifetime management and parallel loading support. Multiple scopes sharing the same asset (address and type) reuse the same underlying handle; `Addressables.Release` is called only when the last holder disposes.
 
-**Version:** 1.1.0 · **Unity:** 6000.0+
+**Version:** 1.2.0 · **Unity:** 6000.0+
 
 ---
 
@@ -57,7 +57,7 @@ if (result.IsSuccess(iconReq))
     icon.sprite = result.Get(iconReq).Asset;
 ```
 
-Partial failures are tolerated — one failed request does not cancel the others.
+Partial failures are tolerated — one failed request does not cancel the others. A cancellation throws an `OperationCanceledException`, as in the other methods.
 
 ---
 

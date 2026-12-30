@@ -5,6 +5,9 @@ namespace LighthouseExtends.ScreenStack
         public IScreenStack ScreenStack { get; }
         public IScreenStackData ScreenStackData { get; }
 
+        // OnLeave belongs to OnEnter: not called before it, and not twice.
+        internal bool HasLeft { get; set; }
+
         public ScreenStackEntity(IScreenStack screenStack, IScreenStackData screenStackData)
         {
             ScreenStack = screenStack;

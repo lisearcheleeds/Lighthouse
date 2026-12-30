@@ -4,7 +4,7 @@ namespace LighthouseExtends.Addressable
 {
     internal sealed class AssetHandle<T> : IAssetHandle<T> where T : UnityEngine.Object
     {
-        readonly Action onDispose;
+        internal event Action Disposed;
 
         bool disposed;
 
@@ -17,7 +17,7 @@ namespace LighthouseExtends.Addressable
         internal AssetHandle(T asset, Action onDispose)
         {
             Asset = asset;
-            this.onDispose = onDispose;
+            Disposed += onDispose;
         }
 
         public void Dispose()
@@ -28,7 +28,7 @@ namespace LighthouseExtends.Addressable
             }
 
             disposed = true;
-            onDispose();
+            Disposed?.Invoke();
         }
     }
 }

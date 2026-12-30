@@ -30,7 +30,7 @@ namespace LighthouseExtends.TextTable
         /// <returns></returns>
         public static TextData CreateTextData(string category, string textKey, string text, IReadOnlyDictionary<string, object> textParams = null)
         {
-            return new TextData(textKey, textParams);
+            return new TextData(category + textKey, textParams);
         }
 #endif
     }

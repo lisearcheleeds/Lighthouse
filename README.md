@@ -1,5 +1,5 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-![Version](https://img.shields.io/badge/version-1.1.0-brightgreen)
+![Version](https://img.shields.io/badge/version-1.2.0-brightgreen)
 
 **[日本語](README.ja.md) | [한국어](README.ko.md) | [中文](README.zh.md)**
 
@@ -7,7 +7,7 @@
 
 A Unity application framework providing a structured scene management system, dialog stack, and a set of extensible runtime modules — built on [VContainer](https://github.com/hadashiA/VContainer) and [UniTask](https://github.com/Cysharp/UniTask).
 
-The current version is **1.1.0**.
+The current version is **1.2.0**.
 
 <img width="1677" height="938" alt="lighthouse" src="https://github.com/user-attachments/assets/f0e9c5de-f858-4e0d-be63-7e57a4d6558c" />
 
@@ -15,14 +15,15 @@ The current version is **1.1.0**.
 
 ## Requirements
 
-| Dependency | Version |
-|---|---|
-| Unity | 6000.0 or later (URP) |
-| VContainer | >= 1.17.0 |
-| UniTask | >= 2.5.10 |
-| R3 | >= 1.3.0 |
-| TextMeshPro | 3.x |
-| Input System | >= 1.17.0 |
+| Dependency | Version | Used by |
+|---|---|---|
+| Unity | 6000.0 or later (URP) | All packages |
+| VContainer | >= 1.17.0 | All packages except Addressable and Animation |
+| UniTask | >= 2.5.10 | All packages except InputLayer |
+| Unity UI (includes TextMesh Pro) | >= 2.0.0 | Lighthouse, UIComponent, Font, TextMeshPro |
+| R3 | >= 1.3.0 | Language, Font, TextTable, TextMeshPro |
+| Input System | >= 1.17.0 | InputLayer |
+| Addressables | >= 2.9.1 | Addressable |
 
 ---
 
@@ -43,31 +44,22 @@ https://lisearcheleeds.github.io/LighthouseSample/
 
 ## Installation
 
+Install Lighthouse and the extensions you need. Some extensions need other packages of Lighthouse:
+
+| Package | Needs |
+|---|---|
+| UIComponent | Lighthouse |
+| ScreenStack | Lighthouse, UIComponent |
+| Font | Language |
+| TextTable | Language |
+| TextMeshPro | Font, Language, TextTable |
+| Addressable, Animation, InputLayer, Language | — |
+
+After the installation, follow the [setup guide](Docs/en/setup.md). It takes a new project to a running app.
+
 ### Option 1: Unity Package Manager — Git URL
 
 Open `Packages/manifest.json` and add the packages you need:
-
-```json
-{
-  "dependencies": {
-    "com.lisearcheleeds.lighthouse": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/Lighthouse#v1.1.0",
-
-    "com.lisearcheleeds.lighthouse-extends.animation":   "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Animation#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.inputlayer":  "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/InputLayer#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.language":    "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Language#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.font":        "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Font#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.texttable":   "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextTable#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.1.0",
-    "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.1.0"
-  }
-}
-```
-
-> **Note:** Dependencies (UniTask, VContainer, R3, etc.) are not resolved automatically with Git URL. Add them to your project manually or via [OpenUPM](https://openupm.com).
-
-### Option 2: OpenUPM
 
 ```json
 {
@@ -75,18 +67,87 @@ Open `Packages/manifest.json` and add the packages you need:
     {
       "name": "OpenUPM",
       "url": "https://package.openupm.com",
-      "scopes": ["com.lisearcheleeds", "com.cysharp", "jp.hadashikick"]
+      "scopes": ["com.cysharp", "jp.hadashikick", "org.nuget"]
     }
   ],
   "dependencies": {
-    "com.lisearcheleeds.lighthouse": "1.1.0"
+    "com.lisearcheleeds.lighthouse": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/Lighthouse#v1.2.0",
+
+    "com.lisearcheleeds.lighthouse-extends.animation":   "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Animation#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.inputlayer":  "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/InputLayer#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.language":    "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Language#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.font":        "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Font#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.texttable":   "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextTable#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/TextMeshPro#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.uicomponent": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/UIComponent#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.screenstack": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/ScreenStack#v1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.addressable": "https://github.com/lisearcheleeds/Lighthouse.git?path=Client/Assets/LighthouseExtends/Addressable#v1.2.0",
+
+    "org.nuget.r3": "1.3.0"
   }
 }
 ```
 
+- `scopedRegistries` is required. It tells Unity where to find UniTask, VContainer and R3, which it then installs on its own.
+- `org.nuget.r3` is the library of R3 itself. The Unity package of R3 does not install it. Leave it out when you use none of Language, Font, TextTable and TextMeshPro.
+- With Git URLs, Unity does not add other packages of Lighthouse on its own. Add everything from the table above.
+
+### Option 2: OpenUPM
+
+Add this to `Packages/manifest.json`:
+
+```json
+{
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": ["com.lisearcheleeds", "com.cysharp", "jp.hadashikick", "org.nuget"]
+    }
+  ],
+  "dependencies": {
+    "com.lisearcheleeds.lighthouse": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.addressable": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.animation": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.inputlayer": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.screenstack": "1.2.0",
+    "com.lisearcheleeds.lighthouse-extends.textmeshpro": "1.2.0",
+
+    "org.nuget.r3": "1.3.0"
+  }
+}
+```
+
+This installs all packages. Unity adds the ones that are not in the list on its own, because the others need them. For `org.nuget.r3`, see option 1.
+
 ### Option 3: UnityPackage
 
-Download the latest `.unitypackage` from [Releases](https://github.com/lisearcheleeds/Lighthouse/releases) and import it via `Assets > Import Package > Custom Package`.
+A `.unitypackage` contains no dependencies. Add them to `Packages/manifest.json` first, in a project with URP:
+
+```json
+{
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": ["com.cysharp", "jp.hadashikick", "org.nuget"]
+    }
+  ],
+  "dependencies": {
+    "com.cysharp.unitask": "2.5.10",
+    "jp.hadashikick.vcontainer": "1.17.0",
+
+    "com.cysharp.r3": "1.3.0",
+    "org.nuget.r3": "1.3.0",
+    "com.unity.addressables": "2.9.1",
+    "com.unity.inputsystem": "1.17.0"
+  }
+}
+```
+
+The last four are only for the packages that use them (see [Requirements](#requirements)).
+
+Then download the latest `.unitypackage` from [Releases](https://github.com/lisearcheleeds/Lighthouse/releases) and import it via `Assets > Import Package > Custom Package`. Leave the folders `Assets/Lighthouse` and `Assets/LighthouseExtends` where they are: the script generators look for their default templates there.
 
 ---
 
@@ -96,14 +157,14 @@ Download the latest `.unitypackage` from [Releases](https://github.com/lisearche
 
 - **Scene stack management** — Scenes are stacked with each transition, providing the ability to navigate back to the previous screen.
 - **Main + Module scene model** — A game screen is expressed by combining one or more main scenes with multiple module scenes. This allows you to swap only the central content while keeping shared UI such as headers and backgrounds in place.
-- **Scene caching** — Scenes are loaded and unloaded in units called `SceneGroup`. When transitioning to a scene, other main and module scenes belonging to the same `SceneGroup` are loaded and cached simultaneously. Since `SceneGroup` is defined on the product side, you can balance user experience and performance by configuring a single SceneGroup.
+- **Scene caching** — The main scenes of a `SceneGroup` are loaded together and stay loaded while one of them is on screen, so a transition inside the group loads no main scene. Module scenes follow the main scene on screen. The product defines the groups, and with them the balance between loading time and memory.
 - **Phase / Step pipeline** — Scene transitions are composed of ordered phases (e.g. `OutAnimationPhase`, `LoadSceneGroupPhase`, `EnterScenePhase`), each containing parallel steps. The sequence can be replaced by defining `ISceneTransitionSequenceProvider` on the product side.
 - **Transition types** — `Exclusive` (swap with out/in animation) and `Cross` (crossfade) are built in. `Auto` selects the appropriate type based on the scene group.
-- **Scene base classes** — `MainSceneBase<TTransitionData>` and `ModuleSceneBase` handle activation, animation hooks, and canvas injection. Canvas variants (`CanvasMainSceneBase`, `CanvasModuleSceneBase`) add CanvasGroup alpha control.
+- **Scene base classes** — `MainSceneBase<TTransitionData>` and `ModuleSceneBase` handle activation and animation hooks. Canvas variants (`CanvasMainSceneBase`, `CanvasModuleSceneBase`) add the UI camera of the Canvas and CanvasGroup alpha control.
 - **Camera stack management** — `SceneCameraManager` rebuilds the URP camera stack on each transition, assigning Base/Overlay roles and depth order automatically.
 - **Back navigation** — `SceneManager` maintains a transition history stack and resolves the correct Back target, skipping entries with `CanTransition = false` or `CanBackTransition = false`. Back with no valid target does nothing, and `backMainSceneId` trims the history so that Back returns to a given scene. Requests made during a transition throw instead of being dropped silently.
 - **Scene history** — Each history entry has a `SceneHistoryEntryId`. `ISceneHistory` lets other modules observe which entries leave the history (`ISceneHistoryObserver`), so state kept per entry can be released at the right time.
-- **Launch and reboot** — `ApplicationLauncher` owns the launch and reboot sequence (Launcher scene reload, `PreReboot`, entry transition, Launcher unload). The product fills in `IApplicationLaunchProcess` hooks.
+- **Launch and reboot** — `ApplicationLauncher` owns the launch and reboot sequence (saving and leaving the scenes, reloading the Launcher scene, the first transition). The product fills in `IApplicationLaunchProcess` hooks.
 
 ### Screen Stack (`LighthouseExtends.ScreenStack`)
 
@@ -111,7 +172,7 @@ Download the latest `.unitypackage` from [Releases](https://github.com/lisearche
 - **System / Default layers** — Each screen or overlay is placed on either the system canvas layer or the default layer, controlled via `IScreenStackData.IsSystem`.
 - **Input blocking** — `ScreenStackBackgroundInputBlocker` places a full-screen raycast target behind the top screen to prevent touch-through.
 - **Scene suspension & resume** — `ScreenStackModuleSceneBase` hooks into scene transition events to suspend the stack on Forward leave and resume it on Back enter, preserving state across scene transitions. Suspended stacks are keyed by scene history entry and discarded when that entry leaves the history.
-- **Proxy pattern** — `ScreenStackModuleProxy` (scene scope) bridges to `ScreenStackModule` (module scope), so the stack API remains accessible from any DI scope.
+- **Proxy pattern** — `ScreenStackModuleProxy` (product scope) bridges to `ScreenStackModule` (scope of the module scene), so the stack API remains accessible from any DI scope.
 - **Code generation** — `ScreenStackDialogScriptGeneratorWindow` and `ScreenStackEntityFactoryGenerator` produce boilerplate dialog scripts and the `ScreenStackEntityFactory` switch table from templates. The factory uses fully qualified type names and recovers on its own after dialog types are deleted, renamed or moved.
 
 ### Extensions (`LighthouseExtends`)
@@ -132,7 +193,7 @@ Download the latest `.unitypackage` from [Releases](https://github.com/lisearche
 ## Architecture
 
 ```
-LighthouseArchitecture/
+Client/Assets/
 ├── Lighthouse/                     # Core framework
 │   └── Scene/
 │       ├── SceneBase/              # MonoBehaviour base classes for scenes
@@ -156,10 +217,14 @@ LighthouseArchitecture/
 **Dependency direction**
 
 ```
-Game Code
-    └── Lighthouse (ISceneManager, IScreenStackModule, ILanguageService, ...)
-            └── LighthouseExtends (Animation, Font, TextTable, ScreenStack, ...)
+Your product ──> LighthouseExtends, Lighthouse
+
+ScreenStack ──> UIComponent ──> Lighthouse
+TextMeshPro ──> Font, TextTable ──> Language
+Addressable, Animation, InputLayer          (no other package of Lighthouse)
 ```
+
+Lighthouse does not know the extensions, and the extensions do not know your product.
 
 ---
 
@@ -168,15 +233,17 @@ Game Code
 ### Defining a Scene
 
 ```csharp
-// 1. Define a transition data class
+// 1. Define a transition data class (YourProductMainSceneId is generated from the scene list)
 public class HomeTransitionData : TransitionDataBase
 {
-    public override MainSceneId MainSceneId => SceneIds.Home;
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
 }
 
 // 2. Implement a scene
 public class HomeScene : MainSceneBase<HomeTransitionData>
 {
+    public override MainSceneId MainSceneId => YourProductMainSceneId.Home;
+
     protected override UniTask OnEnter(HomeTransitionData data,
         ISceneTransitionContext context, CancellationToken ct)
     {
@@ -215,8 +282,8 @@ The text and font update automatically when the language changes at runtime.
 To register a new key from code:
 
 ```csharp
-// Editor-only: generates a TSV entry and rewrites to new TextData("key")
-var data = TextData.CreateTextData("Home", "HomeTitle", "Welcome");
+// Editor-only: generates a TSV entry and rewrites to new TextData("HomeTitle")
+var data = TextData.CreateTextData("Home", "Title", "Welcome");
 lhText.SetTextData(data);
 ```
 

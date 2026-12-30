@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using LighthouseExtends.ScreenStack.Editor.ScriptableObject;
 using UnityEditor;
@@ -19,7 +18,6 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
     /// </summary>
     public static class ScreenStackEntityFactoryGenerator
     {
-        const string SettingsDefaultAssetPath = "Assets/Settings/ScreenStackGenerateSettings.asset";
         const string FailedContentHashKey = "LighthouseExtends.ScreenStack.ScreenStackEntityFactoryGenerator.FailedContentHash";
         const string RemovedPlaceholder = "{{EXTRA_USINGS}}";
 
@@ -56,7 +54,7 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
 
         static void OnAssemblyCompilationFinished(string assemblyPath, CompilerMessage[] messages)
         {
-            var settings = LoadSettings();
+            var settings = ScreenStackGenerateSettings.Load();
             if (settings == null || string.IsNullOrEmpty(settings.ScreenStackEntityFactoryFilePath) || settings.ScreenStackEntityFactoryTemplate == null)
             {
                 return;
@@ -110,7 +108,7 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
         // Writes the factory with no cases. It references only ScreenStack types, so it compiles regardless of product types.
         static bool ResetToEmpty()
         {
-            var settings = LoadSettings();
+            var settings = ScreenStackGenerateSettings.Load();
             if (settings == null || string.IsNullOrEmpty(settings.ScreenStackEntityFactoryFilePath) || settings.ScreenStackEntityFactoryTemplate == null)
             {
                 return false;
@@ -140,16 +138,12 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
         [MenuItem("Lighthouse/Settings/ScreenStackGenerateSettings")]
         static void ShowSettings()
         {
-            var settings = LoadOrCreateSettings();
-            if (settings != null)
-            {
-                Selection.activeObject = settings;
-            }
+            Selection.activeObject = ScreenStackGenerateSettings.LoadOrCreate();
         }
 
         static void Generate()
         {
-            var settings = LoadSettings();
+            var settings = ScreenStackGenerateSettings.Load();
             if (settings == null || string.IsNullOrEmpty(settings.ScreenStackEntityFactoryFilePath))
             {
                 return;
@@ -171,15 +165,10 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                 return;
             }
 
-            var screenStackDataInterface = typeof(IScreenStackData);
-            var screenStackSetupOpenType = typeof(IScreenStackSetup<>);
-
-            var allTypes = AppDomain.CurrentDomain.GetAssemblies()
-                .SelectMany(SafeGetTypes)
-                .ToArray();
-
-            var dataTypes = allTypes
-                .Where(t => t.IsClass && !t.IsAbstract && (t.IsPublic || t.IsNestedPublic) && screenStackDataInterface.IsAssignableFrom(t))
+            var dataTypes = InSourceOrder(TypeCache.GetTypesDerivedFrom<IScreenStackData>())
+                .Where(t => t.IsClass && !t.IsAbstract && (t.IsPublic || t.IsNestedPublic));
+            var screenStackTypes = InSourceOrder(TypeCache.GetTypesDerivedFrom<IScreenStack>())
+                .Where(t => t.IsClass && !t.IsAbstract)
                 .ToArray();
 
             var mappings = new List<(Type Data, Type ScreenStack)>();
@@ -194,13 +183,7 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                     continue;
                 }
 
-                var screenStackType = allTypes.FirstOrDefault(t =>
-                    t.IsClass && !t.IsAbstract &&
-                    t.GetInterfaces().Any(i =>
-                        i.IsGenericType &&
-                        i.GetGenericTypeDefinition() == screenStackSetupOpenType &&
-                        i.GetGenericArguments()[0] == dataType));
-
+                var screenStackType = FindScreenStackType(screenStackTypes, dataType);
                 if (screenStackType == null)
                 {
                     Debug.LogWarning(
@@ -216,7 +199,7 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
                     continue;
                 }
 
-                mappings.Add((dataType, screenStackType));
+                AddMapping(mappings, dataType, screenStackType);
             }
 
             // With no mappings, still rewrite an existing file so cases for deleted types are removed.
@@ -240,6 +223,33 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
 
             SessionState.EraseString(FailedContentHashKey);
             WriteContent(content, settings.ScreenStackEntityFactoryFilePath);
+        }
+
+        // TypeCache has no order. The generated file must not change when the types are the same.
+        static IEnumerable<Type> InSourceOrder(IEnumerable<Type> types)
+        {
+            return types.OrderBy(t => t.Assembly.GetName().Name, StringComparer.Ordinal).ThenBy(t => t.MetadataToken);
+        }
+
+        // A class that inherits from another screen stack also implements the IScreenStackSetup of that class, but is not the one for its data.
+        internal static Type FindScreenStackType(IEnumerable<Type> screenStackTypes, Type dataType)
+        {
+            var candidates = screenStackTypes
+                .Where(t => t.GetInterfaces().Any(i =>
+                    i.IsGenericType &&
+                    i.GetGenericTypeDefinition() == typeof(IScreenStackSetup<>) &&
+                    i.GetGenericArguments()[0] == dataType))
+                .OrderByDescending(CanBeReferenced)
+                .ToArray();
+
+            return candidates.FirstOrDefault(t => !candidates.Any(t.IsSubclassOf));
+        }
+
+        // The case of a data class comes before the case of its base class, which would match it too. The compiler refuses the other order.
+        internal static void AddMapping(List<(Type Data, Type ScreenStack)> mappings, Type dataType, Type screenStackType)
+        {
+            var baseClassIndex = mappings.FindIndex(m => m.Data.IsAssignableFrom(dataType));
+            mappings.Insert(0 <= baseClassIndex ? baseClassIndex : mappings.Count, (dataType, screenStackType));
         }
 
         // A type can be named from the generated file when it and every declaring type are public, and it is not generic.
@@ -304,59 +314,6 @@ namespace LighthouseExtends.ScreenStack.Editor.ScriptGenerator
 
             File.WriteAllText(filePath, content, new UTF8Encoding(false));
             return true;
-        }
-
-        static IEnumerable<Type> SafeGetTypes(System.Reflection.Assembly assembly)
-        {
-            try
-            {
-                return assembly.GetTypes();
-            }
-            catch
-            {
-                return Array.Empty<Type>();
-            }
-        }
-
-        static ScreenStackGenerateSettings LoadOrCreateSettings()
-        {
-            var settings = LoadSettings();
-            if (settings != null)
-            {
-                return settings;
-            }
-
-            var fsDirPath = Path.Combine(Application.dataPath, "Settings");
-            if (!Directory.Exists(fsDirPath))
-            {
-                Directory.CreateDirectory(fsDirPath);
-                AssetDatabase.Refresh();
-            }
-
-            settings = UnityEngine.ScriptableObject.CreateInstance<ScreenStackGenerateSettings>();
-            AssetDatabase.CreateAsset(settings, SettingsDefaultAssetPath);
-            AssetDatabase.SaveAssets();
-            AssetDatabase.Refresh();
-            return settings;
-        }
-
-        static ScreenStackGenerateSettings LoadSettings()
-        {
-            var guids = AssetDatabase.FindAssets($"t:{nameof(ScreenStackGenerateSettings)}");
-            if (guids.Length == 0)
-            {
-                return null;
-            }
-
-            if (guids.Length > 1)
-            {
-                Debug.LogWarning(
-                    $"[ScreenStackEntityFactoryGenerator] Multiple {nameof(ScreenStackGenerateSettings)} found. Using the first one.");
-            }
-
-            var path = AssetDatabase.GUIDToAssetPath(guids[0]);
-            return (ScreenStackGenerateSettings)AssetDatabase.LoadAssetAtPath(path,
-                typeof(ScreenStackGenerateSettings));
         }
     }
 }

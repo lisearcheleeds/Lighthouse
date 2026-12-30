@@ -13,6 +13,9 @@ namespace Lighthouse.Scene.SceneTransitionStep
             CancellationToken cancelToken)
         {
             await context.MainSceneManager.Unload(context);
+
+            // Cancelled when another step has failed or the app ends. The module scenes may be gone then.
+            cancelToken.ThrowIfCancellationRequested();
             await context.ModuleSceneManager.Unload(context);
         }
     }

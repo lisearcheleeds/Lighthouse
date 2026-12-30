@@ -5,21 +5,24 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
-using R3;
 using UnityEngine;
-using UnityEngine.SceneManagement;
+using VContainer;
 
 namespace Lighthouse.Scene
 {
     /// <summary>
     /// Implements IMainSceneManager, loading main scenes additively and tracking them in a dictionary keyed by MainSceneId.
-    /// Scene activation is deferred until progress reaches 0.9f to allow pre-activation initialization via OnLoad.
     /// </summary>
     public class MainSceneManager : IMainSceneManager
     {
         readonly Dictionary<MainSceneId, MainSceneBase> loadedScenes = new();
 
         Func<IDisposable> enqueueParentLifetimeScope;
+
+        [Inject]
+        public MainSceneManager()
+        {
+        }
 
         void IMainSceneManager.SetEnqueueParentLifetimeScope(Func<IDisposable> enqueueParentLifetimeScope)
         {
@@ -119,42 +122,16 @@ namespace Lighthouse.Scene
                 return;
             }
 
-            using (enqueueParentLifetimeScope.Invoke())
+            using (SceneLoader.EnqueueParentLifetimeScope(enqueueParentLifetimeScope, nameof(MainSceneManager)))
             {
-                // The scene loading progress is not linear, and the loading itself is completed in 0.9f.
-                // Call OnLoad before the scene's Active state to initialize the display.
-                var loadOperations = context.SceneTransitionDiff.LoadMainSceneIds
-                    .Select(sceneId => (sceneId: sceneId, ops: UnityEngine.SceneManagement.SceneManager.LoadSceneAsync(sceneId.Name, LoadSceneMode.Additive)))
-                    .ToArray();
+                var sceneIds = context.SceneTransitionDiff.LoadMainSceneIds;
+                var scenes = await SceneLoader.LoadScenes<MainSceneBase>(sceneIds.Select(x => x.Name), nameof(MainSceneManager));
 
-                await UniTask.WhenAll(loadOperations.Select(x => UniTask.WaitUntil(() => x.ops.progress >= 0.9f)));
-
-                foreach (var loadOperation in loadOperations)
+                foreach (var (sceneId, scene) in sceneIds.Zip(scenes, (sceneId, scene) => (sceneId, scene)))
                 {
-                    loadOperation.ops.allowSceneActivation = true;
+                    SceneLoader.ThrowIfDifferentId(sceneId, scene.MainSceneId, scene, nameof(MainSceneManager));
+                    loadedScenes.Add(sceneId, scene);
                 }
-
-                await UniTask.WhenAll(
-                        loadOperations.Select(async x =>
-                        {
-                            await UniTask.WaitUntil(() =>
-                            {
-                                var s = UnityEngine.SceneManagement.SceneManager.GetSceneByName(x.sceneId.Name);
-                                return s.IsValid() && s.isLoaded;
-                            });
-
-                            var scene = FindSceneBase(x.sceneId);
-                            await scene.OnLoad();
-                            await x.ops;
-                            return scene;
-                        }))
-                    .ContinueWith(scenes =>
-                    {
-                        foreach (var scene in scenes)
-                        {
-                            loadedScenes.Add(scene.MainSceneId, scene);
-                        }
-                    });
             }
         }
 
@@ -169,14 +146,15 @@ namespace Lighthouse.Scene
                 .Where(loadedScene => context.SceneTransitionDiff.UnloadMainSceneIds.Contains(loadedScene.Key))
                 .ToArray();
 
-            await UniTask.WhenAll(unloadTargetMainScenes.Select(s => s.Value.OnUnload()));
-
-            await UniTask.WhenAll(unloadTargetMainScenes.Select(s => UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(s.Key.Name).ToUniTask()));
-
+            // Before OnUnload, so that a reboot does not call it again when the unload fails.
             foreach (var unloadTargetMainScene in unloadTargetMainScenes)
             {
                 loadedScenes.Remove(unloadTargetMainScene.Key);
             }
+
+            await UniTask.WhenAll(unloadTargetMainScenes.Select(s => s.Value.OnUnload()));
+
+            await UniTask.WhenAll(unloadTargetMainScenes.Select(s => UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync(s.Key.Name).ToUniTask()));
         }
 
         void IMainSceneManager.OnSceneTransitionFinished(ISceneTransitionContext context)
@@ -189,35 +167,17 @@ namespace Lighthouse.Scene
             scene.OnSceneTransitionFinished(context.SceneTransitionDiff);
         }
 
-        async UniTask IMainSceneManager.PreReboot()
+        IReadOnlyList<MainSceneBase> IMainSceneManager.GetLoadedScenes()
         {
-            foreach (var loadedScene in loadedScenes)
-            {
-                if (loadedScene.Value.isActiveAndEnabled)
-                {
-                    await loadedScene.Value.SaveSceneState(CancellationToken.None);
-                }
-            }
-
-            loadedScenes.Clear();
+            return loadedScenes.Values.ToArray();
         }
 
-        MainSceneBase FindSceneBase(MainSceneId mainSceneId)
+        async UniTask IMainSceneManager.PreReboot()
         {
-            try
-            {
-                return UnityEngine.SceneManagement.SceneManager
-                    .GetSceneByName(mainSceneId.Name)
-                    .GetRootGameObjects()
-                    .Select(x => x.GetComponent<MainSceneBase>())
-                    .First(x => x != null);
-            }
-            catch (InvalidOperationException)
-            {
-                LHLogger.LogError($"[SceneGroup] MainSceneBase NotFound\n" +
-                               $"To add a scene, you need to add the scene to UnityEditor and place a GameObject that inherits MainSceneBase at the root of the added scene.");
-                throw;
-            }
+            // SceneManager has saved and left them already, so this does nothing then.
+            // Behind a wrapper of the product, SceneManager cannot reach the scenes, and this is what saves them.
+            await RebootSequence.Save(loadedScenes.Values.ToArray(), CancellationToken.None);
+            loadedScenes.Clear();
         }
     }
 }

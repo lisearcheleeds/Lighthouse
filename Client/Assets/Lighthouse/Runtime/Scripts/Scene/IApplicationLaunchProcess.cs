@@ -18,7 +18,10 @@ namespace Lighthouse.Scene
         /// <summary>Work run on every launch and reboot (master data loading, etc.).</summary>
         UniTask OnLaunch(CancellationToken cancellationToken);
 
-        /// <summary>Product cleanup before reboot. Called before ISceneManager.PreReboot, while the current scenes are still loaded.</summary>
+        /// <summary>
+        /// Product cleanup before reboot. Called after SaveSceneState and before OnLeave of the scene on screen, which is still there.
+        /// Input and new transitions are blocked. An exception ends the reboot here, and the scene goes on.
+        /// </summary>
         UniTask OnPreReboot(CancellationToken cancellationToken);
 
         /// <summary>Transition data for the first scene after launch and reboot. Must not be null.</summary>

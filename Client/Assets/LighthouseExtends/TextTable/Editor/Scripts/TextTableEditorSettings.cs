@@ -1,3 +1,4 @@
+using System.IO;
 using UnityEngine;
 
 namespace LighthouseExtends.TextTable.Editor
@@ -10,5 +11,8 @@ namespace LighthouseExtends.TextTable.Editor
         [SerializeField] string textTableFolderPath = "Assets/StreamingAssets/TextTables";
 
         public string TextTableFolderPath => textTableFolderPath;
+
+        internal string AbsoluteTextTableFolderPath =>
+            Path.GetFullPath(Path.Combine(Application.dataPath, "..", textTableFolderPath)).Replace('\\', '/');
     }
 }

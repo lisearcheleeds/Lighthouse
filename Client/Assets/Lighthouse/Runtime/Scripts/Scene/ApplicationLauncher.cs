@@ -1,6 +1,8 @@
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using Lighthouse.Input;
+using UnityEngine;
 using VContainer;
 
 namespace Lighthouse.Scene
@@ -13,6 +15,7 @@ namespace Lighthouse.Scene
     {
         readonly ISceneManager sceneManager;
         readonly IApplicationLaunchProcess launchProcess;
+        readonly IInputBlocker inputBlocker;
         readonly ILauncherSceneLoader launcherSceneLoader;
 
         bool launchCalled;
@@ -23,18 +26,20 @@ namespace Lighthouse.Scene
         public bool IsLaunching => isLaunchRunning || runningReboot != null;
 
         [Inject]
-        public ApplicationLauncher(ISceneManager sceneManager, IApplicationLaunchProcess launchProcess)
-            : this(sceneManager, launchProcess, new BuildIndexLauncherSceneLoader())
+        public ApplicationLauncher(ISceneManager sceneManager, IApplicationLaunchProcess launchProcess, IInputBlocker inputBlocker)
+            : this(sceneManager, launchProcess, inputBlocker, new BuildIndexLauncherSceneLoader())
         {
         }
 
         internal ApplicationLauncher(
             ISceneManager sceneManager,
             IApplicationLaunchProcess launchProcess,
+            IInputBlocker inputBlocker,
             ILauncherSceneLoader launcherSceneLoader)
         {
             this.sceneManager = sceneManager ?? throw new ArgumentNullException(nameof(sceneManager));
             this.launchProcess = launchProcess ?? throw new ArgumentNullException(nameof(launchProcess));
+            this.inputBlocker = inputBlocker ?? throw new ArgumentNullException(nameof(inputBlocker));
             this.launcherSceneLoader = launcherSceneLoader ?? throw new ArgumentNullException(nameof(launcherSceneLoader));
         }
 
@@ -104,16 +109,27 @@ namespace Lighthouse.Scene
 
         async UniTask RebootCore(CancellationToken cancellationToken)
         {
-            await UniTask.WaitWhile(() => sceneManager.IsTransition, cancellationToken: cancellationToken);
+            await ReplaceScenesWithLauncher(cancellationToken);
 
-            await launchProcess.OnPreReboot(cancellationToken);
-            await sceneManager.PreReboot();
+            // The token of the caller often belongs to one of the scenes that are gone now. It must not stop the reboot halfway.
+            await RunFirstLaunchIfNeeded(Application.exitCancellationToken);
+            await RunLaunchAndEnter(Application.exitCancellationToken);
+        }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            await launcherSceneLoader.LoadLauncherSceneSingle();
-
-            await RunFirstLaunchIfNeeded(cancellationToken);
-            await RunLaunchAndEnter(cancellationToken);
+        async UniTask ReplaceScenesWithLauncher(CancellationToken cancellationToken)
+        {
+            inputBlocker.Block<ApplicationLauncher>();
+            try
+            {
+                await sceneManager.Reboot(
+                    () => launchProcess.OnPreReboot(cancellationToken),
+                    launcherSceneLoader.LoadLauncherSceneSingle,
+                    cancellationToken);
+            }
+            finally
+            {
+                inputBlocker.UnBlock<ApplicationLauncher>();
+            }
         }
 
         async UniTask RunFirstLaunchIfNeeded(CancellationToken cancellationToken)

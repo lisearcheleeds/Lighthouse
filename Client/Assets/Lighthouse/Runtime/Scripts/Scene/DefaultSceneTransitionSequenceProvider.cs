@@ -1,4 +1,5 @@
 using Lighthouse.Scene.SceneTransitionPhase;
+using VContainer;
 
 namespace Lighthouse.Scene
 {
@@ -33,5 +34,10 @@ namespace Lighthouse.Scene
             new FinishTransitionPhase(),
             new CleanupPhase(),
         };
+
+        [Inject]
+        public DefaultSceneTransitionSequenceProvider()
+        {
+        }
     }
 }

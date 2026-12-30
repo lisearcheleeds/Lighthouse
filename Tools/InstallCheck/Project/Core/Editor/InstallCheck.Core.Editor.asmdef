@@ -1,0 +1,20 @@
+{
+    "name": "InstallCheck.Core.Editor",
+    "rootNamespace": "",
+    "references": [
+        "InstallCheck.Compile.Editor",
+        "Lighthouse.Runtime",
+        "Lighthouse.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

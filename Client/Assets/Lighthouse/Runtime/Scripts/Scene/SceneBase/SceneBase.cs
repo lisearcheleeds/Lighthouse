@@ -15,6 +15,12 @@ namespace Lighthouse.Scene.SceneBase
     {
         bool initialized;
 
+        /// <summary>The last OnEnter has completed, and the scene has not been left since.</summary>
+        internal bool IsEntered { get; private set; }
+
+        /// <summary>OnEnter has been called, also when it has failed, and the scene has not been left since.</summary>
+        internal bool NeedsLeave { get; private set; }
+
         public virtual ISceneCamera[] GetSceneCameraList()
         {
             return Array.Empty<ISceneCamera>();
@@ -39,13 +45,25 @@ namespace Lighthouse.Scene.SceneBase
             {
                 initialized = true;
                 await OnSetup();
+
+                // Another scene of the same transition may have failed in the meantime.
+                cancelToken.ThrowIfCancellationRequested();
             }
 
+            IsEntered = false;
+            NeedsLeave = true;
             await OnEnter(context, cancelToken);
+            IsEntered = true;
         }
 
         public async UniTask Leave(ISceneTransitionContext context, CancellationToken cancelToken)
         {
+            if (IsLeftBy(context))
+            {
+                IsEntered = false;
+                NeedsLeave = false;
+            }
+
             await OnLeave(context, cancelToken);
         }
 
@@ -73,6 +91,12 @@ namespace Lighthouse.Scene.SceneBase
         {
         }
 
+        // OnLeave is also called for a module scene that stays for the next main scene.
+        private protected virtual bool IsLeftBy(ISceneTransitionContext context)
+        {
+            return true;
+        }
+
         protected virtual UniTask OnSetup()
         {
             // NOTE: If your setup requires TransitionData then that's not the right idea.
@@ -81,6 +105,8 @@ namespace Lighthouse.Scene.SceneBase
 
         protected virtual UniTask OnEnter(ISceneTransitionContext context, CancellationToken cancelToken)
         {
+            // A module scene can already be in use in OnEnter of the main scene, before its own Enter.
+            NeedsLeave = true;
             return UniTask.CompletedTask;
         }
 

@@ -1,0 +1,19 @@
+{
+    "name": "Product",
+    "rootNamespace": "",
+    "references": [
+        "Lighthouse.Runtime",
+        "LighthouseExtends.ScreenStack.Runtime",
+        "UniTask",
+        "VContainer"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using Lighthouse.Scene.SceneBase;
 using Lighthouse.Scene.SceneCamera;
 
 namespace Lighthouse.Scene
@@ -28,6 +30,18 @@ namespace Lighthouse.Scene
 
         public void OnSceneTransitionFinished(ISceneTransitionContext context);
 
+        /// <summary>
+        /// The module scenes that are loaded now. A reboot leaves them.
+        /// The default is for a class of the product that implements this interface itself. It ends its scenes in PreReboot.
+        /// </summary>
+        internal IReadOnlyList<ModuleSceneBase> GetLoadedScenes()
+        {
+            return Array.Empty<ModuleSceneBase>();
+        }
+
+        /// <summary>
+        /// Forgets the loaded scenes. The Launcher scene replaces them after that.
+        /// </summary>
         UniTask PreReboot();
     }
 }

@@ -67,7 +67,7 @@ namespace LighthouseExtends.Animation
 
                 if (isEndEvaluate && !token.IsCancellationRequested && ReferenceEquals(playCts, cts) && playableGraph.IsValid())
                 {
-                    SetTime(ref playableGraph, float.MaxValue);
+                    SetToEnd(ref playableGraph);
                     playableGraph.Evaluate();
                 }
                 animator.enabled = false;
@@ -95,6 +95,7 @@ namespace LighthouseExtends.Animation
         public void ResetAnimation()
         {
             SetupContent();
+            Stop();
             ResetAnimationInternal();
         }
 
@@ -117,7 +118,7 @@ namespace LighthouseExtends.Animation
             {
                 animator.enabled = true;
 
-                SetTime(ref playableGraph, float.MaxValue);
+                SetToEnd(ref playableGraph);
                 playableGraph.Evaluate();
                 playableGraph.Stop();
 
@@ -177,7 +178,7 @@ namespace LighthouseExtends.Animation
             animator.enabled = false;
         }
 
-        static void CreatePlayableGraph(ref PlayableGraph playableGraph ,Animator animator, AnimationClip[] clips)
+        static void CreatePlayableGraph(ref PlayableGraph playableGraph, Animator animator, AnimationClip[] clips)
         {
             if (clips == null || clips.Length == 0)
             {
@@ -203,6 +204,23 @@ namespace LighthouseExtends.Animation
             mixer.SetDuration(duration);
             AnimationPlayableOutput.Create(playableGraph, "output", animator).SetSourcePlayable(mixer);
             playableGraph.SetTimeUpdateMode(DirectorUpdateMode.UnscaledGameTime);
+        }
+
+        static void SetToEnd(ref PlayableGraph graph)
+        {
+            SetTime(ref graph, float.MaxValue);
+
+            // A clip with Loop Time is at its first frame again when its end is reached. It has to stop just before.
+            var root = graph.GetRootPlayable(0);
+            for (var i = 0; i < root.GetInputCount(); i++)
+            {
+                var playable = root.GetInput(i);
+                var clip = ((AnimationClipPlayable)playable).GetAnimationClip();
+                if (clip.isLooping)
+                {
+                    playable.SetTime(clip.length * 0.999999f);
+                }
+            }
         }
 
         static void SetTime(ref PlayableGraph graph, float time)
