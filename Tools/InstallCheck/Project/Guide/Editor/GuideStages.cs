@@ -158,7 +158,8 @@ namespace InstallCheck
         static void CreateTextTableEditorSettings()
         {
             var guide = new GuideSection("3-1");
-            ExecuteMenu(guide["Lighthouse > TextTable > Open Editor"]);
+            CheckMenu(guide["Lighthouse > TextTable > Open Editor"]);
+            EnableWindowWithoutShowing("TextTableEditorWindow");
             var settings = Load<ScriptableObject>(guide[$"{Settings}/TextTableEditorSettings.asset"]);
             var folder = Get(settings, guide["Text Table Folder Path"]);
             CoreCheck.Check(folder == guide["Assets/StreamingAssets/TextTables"], $"The default folder is {folder}.");

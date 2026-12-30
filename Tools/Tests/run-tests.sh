@@ -30,7 +30,7 @@ run_platform() {
   if [ -n "${FILTER:-}" ]; then filter=(-testFilter "$FILTER"); fi
   rm -f "$result"
 
-  # Not with -nographics: some tests look at what a camera has rendered, or open an editor window.
+  # Not with -nographics: some tests look at what a camera has rendered.
   "$UNITY" -batchmode -projectPath "$CLIENT_DIR" -runTests -testPlatform "$platform" ${filter[@]+"${filter[@]}"} -testResults "$result" -logFile "$log"
   local code=$?
 

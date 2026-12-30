@@ -205,6 +205,49 @@ namespace LighthouseExtends.ScreenStack.Tests.EditMode
             Assert.AreEqual(1, Count("B.OnInitialize"));
         });
 
+        // A back transition waits for Resume, so it must not end because one of them is not wanted any more.
+        [UnityTest]
+        public IEnumerator Resume_LeavesOutTheOneThatCancels(
+            [Values("Create", "OnInitialize", "OnEnter", "PlayInAnimation")] string step, [Values("A", "B", "C")] string cancelled) => UniTask.ToCoroutine(async () =>
+        {
+            // Only the one on top is animated.
+            if (step == "PlayInAnimation" && cancelled != "C")
+            {
+                return;
+            }
+
+            await OpenAll(new[] { a, b, c });
+            await manager.Suspend(Visit);
+            Calls.Clear();
+            Steps[$"{cancelled}.{step}"] = Cancel;
+
+            Assert.IsNull(await GetException(manager.Resume(Visit, true)));
+
+            var others = new[] { "A", "B", "C" }.Where(name => name != cancelled).ToArray();
+            AssertOpen(others);
+            CollectionAssert.AreEqual(new[] { others[1] }, NamesOnScreen);
+            Assert.AreEqual(Count($"{others[0]}.OnEnter"), Count($"{others[0]}.OnLeave"));
+            Assert.AreEqual(Count($"{others[1]}.OnEnter") - 1, Count($"{others[1]}.OnLeave"));
+            Assert.AreEqual("Background.Block", LastBackgroundCall);
+            if (step != "Create")
+            {
+                AssertLeftAndDisposed(cancelled);
+            }
+        });
+
+        [UnityTest]
+        public IEnumerator Resume_WhenTheOnlyOneCancels_LeavesNothingOpen() => UniTask.ToCoroutine(async () =>
+        {
+            await manager.Open(a);
+            await manager.Suspend(Visit);
+            Steps["A.OnEnter"] = Cancel;
+
+            Assert.IsNull(await GetException(manager.Resume(Visit, false)));
+
+            AssertOpen();
+            Assert.AreEqual("Background.UnBlock", LastBackgroundCall);
+        });
+
         [UnityTest]
         public IEnumerator RunBeforeNextCommand_PutsTheCommandsOfTheActionInFront() => UniTask.ToCoroutine(async () =>
         {

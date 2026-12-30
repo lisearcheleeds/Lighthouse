@@ -43,6 +43,14 @@ namespace InstallCheck
             CoreCheck.Check(exists, $"There is no menu '{menu}'.");
         }
 
+        // Runs what the window does when it opens. Nothing appears on the screen, as nobody shows it.
+        public static void EnableWindowWithoutShowing(string typeName)
+        {
+            var type = TypeCache.GetTypesDerivedFrom<EditorWindow>().SingleOrDefault(x => x.Name == typeName);
+            CoreCheck.Check(type != null, $"There is no window {typeName}.");
+            Object.DestroyImmediate(ScriptableObject.CreateInstance(type));
+        }
+
         // A menu below Assets > Create that belongs to a ScriptableObject.
         public static T CreateAsset<T>(string menu, string path) where T : ScriptableObject
         {

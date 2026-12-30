@@ -483,7 +483,7 @@ await screenStackModule.ClearAll();
 - **错误的调用：** 队列为空时的 `Open()`，以及对已经在最前端的屏幕调用 `Open(data)`，会抛出 `InvalidOperationException`。栈不会改变。
 - **创建失败：** 工厂抛出异常时（例如资源加载失败），新的屏幕不会打开。已打开的屏幕保持原样，异常会传给调用方。
 - **屏幕中的异常：** 屏幕的方法抛出异常时，由于状态未知，所有屏幕都会被移除，其他场景的保存也会被丢弃。异常会传给调用方。
-- **取消：** 尚未完全打开的屏幕抛出 `OperationCanceledException` 时，只移除该屏幕，下方的屏幕保持打开。该异常会传给 `Open` 的调用方。关闭过程中的取消不会中断任何处理，屏幕照常关闭。
+- **取消：** 尚未完全打开的屏幕抛出 `OperationCanceledException` 时，只移除该屏幕，下方的屏幕保持打开。该异常会传给 `Open` 的调用方。关闭过程中的取消不会中断任何处理，屏幕照常关闭。在 `BackScene` 恢复堆栈期间自行取消的屏幕会被排除，其余屏幕照常恢复。
 - **作用域结束：** 应用（在编辑器中为 Play Mode）结束或模块场景被卸载时，传给 `CreateScreenStackInstance` 的 `CancellationToken` 会被取消。所有未完成的调用都会抛出 `OperationCanceledException`。重启时也是如此。
 
 请勿在 `OnEnter`、`OnLeave` 等屏幕的方法中 `await` 调用。调用要等当前操作结束，而当前操作又在等调用结束，两者都不会结束。请在那里使用 `Forget()`。`TransitionScene` 和 `BackScene` 会在途中关闭屏幕，因此同样请勿在那里 `await`。点击按钮时的处理不属于操作过程，因此可以 `await` 它们。

@@ -41,6 +41,7 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
         static Action onSetupOfNextScene;
         static Exception exceptionOfNextScene;
         static string dialogThatNeverEnds;
+        static string dialogThatCancels;
 
         SceneGroup[] groups;
         InputBlocker inputBlocker;
@@ -55,6 +56,7 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
             onSetupOfNextScene = null;
             exceptionOfNextScene = null;
             dialogThatNeverEnds = null;
+            dialogThatCancels = null;
             groups = CreateGroups(true);
             screenStackModule = productScope.Container.Resolve<IScreenStackModule>();
             launcher = productScope.Container.Resolve<IApplicationLauncher>();
@@ -189,6 +191,25 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
 
             await sceneManager.BackScene(transitionType);
             await AssertDialogs("| A");
+        });
+
+        // For example because its content is out of date.
+        [UnityTest]
+        public IEnumerator RestoredDialogThatCancels_DoesNotEndTheTransition([Values(TransitionType.Exclusive, TransitionType.Cross)] TransitionType transitionType) => UniTask.ToCoroutine(async () =>
+        {
+            await OpenAndTransition(transitionType);
+            Calls.Clear();
+            dialogThatCancels = "A";
+
+            await sceneManager.BackScene(transitionType);
+
+            Assert.AreEqual(Home, sceneManager.CurrentMainSceneId);
+            CollectionAssert.Contains(Calls, "Home.InAnimation");
+            AssertAllDialogsAreClosed();
+            await AssertDialogs("");
+
+            await sceneManager.TransitionScene(new TransitionData(Shop), transitionType);
+            Assert.AreEqual(Shop, sceneManager.CurrentMainSceneId);
         });
 
         [UnityTest]
@@ -442,9 +463,13 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
                 return Record(nameof(OnInitialize));
             }
 
-            public override UniTask OnEnter(bool isResume)
+            public override async UniTask OnEnter(bool isResume)
             {
-                return Record(nameof(OnEnter));
+                await Record(nameof(OnEnter));
+                if (name == dialogThatCancels)
+                {
+                    throw new OperationCanceledException();
+                }
             }
 
             public override UniTask OnLeave()
