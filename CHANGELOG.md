@@ -23,6 +23,7 @@ Projects with 1.1.0 can update without changes to their registration code. No pu
 - The order is `SaveSceneState`, `OnPreReboot`, `OnLeave` and `OnUnload`, Launcher scene, `OnLaunch`. Until 1.1.0, `SaveSceneState` came after `OnPreReboot`, and `OnLeave` and `OnUnload` were not called. In a reboot, `context.SceneTransitionDiff.NextMainSceneId` is `null` in these two.
 - What a scene throws is logged, and the reboot goes on. It waits until `OnLeave` and `OnUnload` have ended, like a transition.
 - A scene whose `OnEnter` has not completed is not saved.
+- An `ISceneTransitionContextFactory` of your own is also called in a reboot. There is no next scene then: `transitionData.MainSceneId`, `nextHistoryEntryId` and `sceneTransitionDiff.NextMainSceneId` are `null`. When the factory throws, the reboot fails.
 - The `CancellationToken` of `Reboot()` counts until `OnPreReboot` has ended. After that it is ignored.
 - Transitions and buttons are blocked from the call of `Reboot()` on. A dialog that waits for the user in `OnPreReboot` needs `IsSystem`.
 
@@ -30,7 +31,8 @@ Projects with 1.1.0 can update without changes to their registration code. No pu
 
 - A back transition closes the dialogs of the scene that is left. (#38)
 - `Open()` opens the data that was enqueued first. It was the last one. `Close()` leaves the queue alone. (#37)
-- A wrong call, a dialog that cannot be created (for example a missing asset) and a cancellation throw, and the open dialogs stay. All dialogs were removed before. Any other exception in a method of a dialog still removes all of them. The calls that wait behind the failed one run in every case. (#37)
+- A wrong call, a dialog that cannot be created (for example a missing asset) and a cancellation throw, and the open dialogs stay. After the first two, all dialogs were removed before. Any other exception in a method of a dialog still removes all of them. The calls that wait behind the failed one run in every case. (#37)
+- A dialog that cancels itself while a back transition restores it is left out, and the transition goes on. Its last phases were skipped before.
 - `OnLeave` is called once for every `OnEnter`. (#37)
 - In subclasses of `ScreenStackManager`, `ScreenStackDataList` holds only the open dialogs, and not the ones that wait in the queue. (#37)
 - The input is free again one frame after the last command, when the blocker behind the dialog works. (#42)
@@ -46,6 +48,7 @@ Projects with 1.1.0 can update without changes to their registration code. No pu
 
 - `TryLoadAsync` throws an `OperationCanceledException` when its token is canceled. (#41)
 - The start delay of `LHTransitionAnimator` runs in real time, like the clips, also while the game is paused. (#40)
+- `ResetAnimation` of `LHAnimationClipPlayer` ends a running `PlayAnimationAsync`. The clip went on before. (#40)
 - The three **Invoke** check boxes of `LHSceneTransitionAnimator` have an effect now. (#40)
 
 **Texts**
@@ -60,13 +63,14 @@ Projects with 1.1.0 can update without changes to their registration code. No pu
 - `LHRaycastTargetObject` never draws anything. (#34)
 - The generated factory of the dialogs changes once: its constructor has `[Inject]`, and the order of the dialogs can be another one. (#43, #45)
 - `LighthouseEditor.GetOrCreateSettings` returns `null` for a settings file that cannot be read. (#43)
+- Scene ids are generated only when **Generated File Directory Asset** of `GenerateSettings` is set, and a warning says so. Without it they were written to `Assets`. (#33)
 - Public members of the editor code that nothing used any more were removed: `InitializeDefaults` with parameters and `DefaultDialogTemplateDir` of the settings, `MissingKeysWindow.Show` with a list, `TextTableTsvRepository.LoadAllTsvData`. (#47)
 
 ### New
 
 - `IInputBlocker.IsBlocked`, and a constructor of `InputLayerController` that stops the layers while the input is blocked. If you have your own `IInputBlocker`, implement `IsBlocked` before you use it. (#42)
 - `IInputLayerController.PushLayer` with a priority. A dialog that opens during a transition can stay above the layer of the next scene, which is pushed later. (#42)
-- The TextTable window keeps unsaved edits when scripts are reloaded, in Play Mode and when it is closed, and asks before it overwrites the change of somebody else. (#35)
+- The TextTable window keeps unsaved edits when scripts are reloaded and in Play Mode, asks to save them when it is closed, and asks before it overwrites the change of somebody else. (#35)
 - **Check Missing** looks at every language. (#35)
 - The script generators ask before they overwrite files. (#43)
 

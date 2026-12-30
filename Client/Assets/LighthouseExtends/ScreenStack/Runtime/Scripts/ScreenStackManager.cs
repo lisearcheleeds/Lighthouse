@@ -171,7 +171,7 @@ namespace LighthouseExtends.ScreenStack
             lifetimeCancellationTokenSource.Cancel();
             await UniTask.WhenAll(ScreenStackEntityList.Where(x => !x.HasLeft).Select(LeaveForShutdown).ToArray());
 
-            // A reboot does not wait forever for an OnLeave. When it ends late, the scene is gone.
+            // The app can end while this waits. The screen stacks are gone then.
             if (!isDisposed)
             {
                 ForceDisposeAll();
@@ -315,61 +315,82 @@ namespace LighthouseExtends.ScreenStack
         }
 
         /// <summary>
-        /// Opens what is in ScreenStackDataList and not open yet.
+        /// Opens what is in ScreenStackDataList and not open yet. One that cancels itself is left out, and the others still open:
+        /// the transition that brings the scene back must not end because of it.
         /// </summary>
         protected virtual async UniTask ResumeOpenScreenStacksCore(bool isPlayInAnimation)
         {
             try
             {
-                for (var i = ScreenStackEntityList.Count; i < ScreenStackDataList.Count; i++)
+                while (ScreenStackEntityList.Count < ScreenStackDataList.Count)
                 {
-                    var screenStackData = ScreenStackDataList[i];
-                    var shouldPlayAnimation = isPlayInAnimation && i == ScreenStackDataList.Count - 1;
-
-                    var prevScreenStackEntity = ScreenStackEntityList.LastOrDefault();
-                    if (prevScreenStackEntity?.ScreenStackData == screenStackData)
-                    {
-                        throw new InvalidOperationException($"Duplicate open");
-                    }
-
-                    var screenStackEntity = await CreateEntity(screenStackData).AttachExternalCancellation(lifetimeCancellationToken);
-                    ScreenStackEntityList.Add(screenStackEntity);
-                    if (shouldPlayAnimation)
-                    {
-                        screenStackEntity.ScreenStack.ResetInAnimation();
-                    }
-                    else
-                    {
-                        screenStackEntity.ScreenStack.EndInAnimation();
-                    }
-
-                    ScreenStackCanvasController.AddChild(screenStackEntity.ScreenStack, screenStackData.IsSystem);
-
-                    await Run(screenStackEntity.ScreenStack.OnInitialize());
-
-                    if (prevScreenStackEntity != null)
-                    {
-                        if (!screenStackData.IsOverlayOpen)
-                        {
-                            prevScreenStackEntity.ScreenStack.EndOutAnimation();
-                        }
-
-                        await RunToEnd(() => Leave(prevScreenStackEntity));
-                    }
-
-                    await Enter(screenStackEntity, false);
-
-                    if (shouldPlayAnimation)
-                    {
-                        await Run(screenStackEntity.ScreenStack.PlayInAnimation());
-                    }
-
-                    ScreenStackBackgroundInputBlocker.BlockScreenStackBackground(screenStackData.IsSystem);
+                    await RunToEnd(() => ResumeNextScreenStack(isPlayInAnimation));
                 }
             }
             catch (Exception) when (!lifetimeCancellationToken.IsCancellationRequested)
             {
                 await ClearCurrentAllScreenStackCore();
+                throw;
+            }
+        }
+
+        async UniTask ResumeNextScreenStack(bool isPlayInAnimation)
+        {
+            var index = ScreenStackEntityList.Count;
+            var screenStackData = ScreenStackDataList[index];
+            var shouldPlayAnimation = isPlayInAnimation && index == ScreenStackDataList.Count - 1;
+
+            var prevScreenStackEntity = ScreenStackEntityList.LastOrDefault();
+            if (prevScreenStackEntity?.ScreenStackData == screenStackData)
+            {
+                throw new InvalidOperationException($"Duplicate open");
+            }
+
+            ScreenStackEntity screenStackEntity = null;
+            try
+            {
+                screenStackEntity = await CreateEntity(screenStackData).AttachExternalCancellation(lifetimeCancellationToken);
+                ScreenStackEntityList.Add(screenStackEntity);
+                if (shouldPlayAnimation)
+                {
+                    screenStackEntity.ScreenStack.ResetInAnimation();
+                }
+                else
+                {
+                    screenStackEntity.ScreenStack.EndInAnimation();
+                }
+
+                ScreenStackCanvasController.AddChild(screenStackEntity.ScreenStack, screenStackData.IsSystem);
+
+                await Run(screenStackEntity.ScreenStack.OnInitialize());
+
+                if (prevScreenStackEntity != null)
+                {
+                    if (!screenStackData.IsOverlayOpen)
+                    {
+                        prevScreenStackEntity.ScreenStack.EndOutAnimation();
+                    }
+
+                    await RunToEnd(() => Leave(prevScreenStackEntity));
+                }
+
+                await Enter(screenStackEntity, false);
+
+                if (shouldPlayAnimation)
+                {
+                    await Run(screenStackEntity.ScreenStack.PlayInAnimation());
+                }
+
+                ScreenStackBackgroundInputBlocker.BlockScreenStackBackground(screenStackData.IsSystem);
+            }
+            catch (OperationCanceledException) when (!lifetimeCancellationToken.IsCancellationRequested)
+            {
+                ScreenStackDataList.RemoveAt(index);
+                if (screenStackEntity != null)
+                {
+                    await RemoveCancelled(screenStackEntity, prevScreenStackEntity);
+                }
+
                 throw;
             }
         }
@@ -431,24 +452,30 @@ namespace LighthouseExtends.ScreenStack
             }
             catch (OperationCanceledException) when (!lifetimeCancellationToken.IsCancellationRequested)
             {
-                // The one below is on top again, as before.
                 ScreenStackDataList.RemoveAt(ScreenStackDataList.Count - 1);
-                await Remove(screenStackEntity);
-
-                if (prevScreenStackEntity != null)
-                {
-                    if (!screenStackData.IsOverlayOpen)
-                    {
-                        prevScreenStackEntity.ScreenStack.EndInAnimation();
-                    }
-
-                    if (prevScreenStackEntity.HasLeft)
-                    {
-                        await RunToEnd(() => Enter(prevScreenStackEntity, true));
-                    }
-                }
-
+                await RemoveCancelled(screenStackEntity, prevScreenStackEntity);
                 throw;
+            }
+        }
+
+        // The one below is on top again, as before.
+        async UniTask RemoveCancelled(ScreenStackEntity screenStackEntity, ScreenStackEntity below)
+        {
+            await Remove(screenStackEntity);
+
+            if (below == null)
+            {
+                return;
+            }
+
+            if (!screenStackEntity.ScreenStackData.IsOverlayOpen)
+            {
+                below.ScreenStack.EndInAnimation();
+            }
+
+            if (below.HasLeft)
+            {
+                await RunToEnd(() => Enter(below, true));
             }
         }
 
