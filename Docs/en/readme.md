@@ -1,5 +1,7 @@
 # Lighthouse — Feature Reference
 
+What is up to your project, with examples: [Tips for Your Project](./tips.md)
+
 ## Table of Contents
 
 - [Scene System](#scene-system)

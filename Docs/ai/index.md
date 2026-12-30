@@ -1,7 +1,8 @@
 # Lighthouse — AI Reference Index
 
 This file is intended to be loaded by an AI agent at the start of a session to understand the Lighthouse framework's capabilities, interfaces, and file locations.  
-For full implementation details, read the source files referenced in each section directly.
+For full implementation details, read the source files referenced in each section directly.  
+What Lighthouse leaves to the product (time limits, priorities of dialogs, Play Mode without domain reload): [Tips for Your Project](../en/tips.md).
 
 ---
 
