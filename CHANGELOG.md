@@ -107,5 +107,6 @@ Projects with 1.1.0 can update without changes to their registration code. No pu
 
 - The [setup guide](https://github.com/lisearcheleeds/Lighthouse/blob/master/Docs/en/setup.md) is rewritten. It leads from an empty project to an app with two scenes and a dialog. (#34)
 - The feature guide says in which order the hooks run, when scenes are loaded, and where to load data. (#44)
+- [Tips for your project](https://github.com/lisearcheleeds/Lighthouse/blob/master/Docs/en/tips.md): what Lighthouse leaves to the product, for example time limits, dialogs during a transition, and Play Mode without domain reload. (#48)
 - `Tools/InstallCheck` installs the packages into empty projects and follows the setup guide. `Tools/DocsCheck` compares the languages. (#33, #34)
 - `Tools/Tests` runs all tests in batch mode. `Tools/Release` sets the version and makes the `.unitypackage` files. (#46)
