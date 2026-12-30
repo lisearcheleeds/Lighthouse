@@ -103,7 +103,7 @@ UniTask Launch(CancellationToken cancellationToken = default);   // OnFirstLaunc
 UniTask Reboot(CancellationToken cancellationToken = default);   // wait transition → SaveSceneState → OnPreReboot → OnLeave and OnUnload → load Launcher (Single) → OnLaunch → entry transition → unload Launcher
 ```
 
-From the call of `Reboot` until the Launcher scene is loaded, input is blocked and transitions are refused, also inside `OnPreReboot` (only system dialogs work there). An exception in `SaveSceneState`, `OnLeave` or `OnUnload` is logged and the reboot goes on. It waits at most 5 seconds in total for `OnLeave` and `OnUnload`, but without a limit for `SaveSceneState`. A scene whose `OnEnter` failed is not saved, but gets its `OnLeave`. The token of the caller is ignored once `OnPreReboot` has ended. Never await `Reboot` inside a transition (`OnEnter`, ...): it waits for the end of the transition.
+From the call of `Reboot` until the Launcher scene is loaded, input is blocked and transitions are refused, also inside `OnPreReboot` (only system dialogs work there). An exception in `SaveSceneState`, `OnLeave` or `OnUnload` is logged and the reboot goes on. It waits for the end of these calls without a time limit, so set one in the scene when it waits for a server. A scene whose `OnEnter` failed is not saved, but gets its `OnLeave`. The token of the caller is ignored once `OnPreReboot` has ended. Never await `Reboot` inside a transition (`OnEnter`, ...): it waits for the end of the transition.
 
 ### IApplicationLaunchProcess (implemented by the product)
 **File:** `Lighthouse/Runtime/Scripts/Scene/IApplicationLaunchProcess.cs`  
@@ -386,7 +386,7 @@ Thrown by `TransitionScene` / `BackScene` for a request that cannot start (see `
 **File:** `Lighthouse/Runtime/Scripts/Scene/LHSceneInterceptException.cs`  
 **Namespace:** `Lighthouse.Scene`
 
-Throw inside `TransitionDataBase.LoadSceneState` to redirect the transition to a different scene. Only valid in `LoadNextSceneStatePhase` (`CanTransitionIntercept = true`). Throwing in any other phase is a developer error and is reported as `InvalidOperationException`. More than 10 redirects in a row are reported in the same way, because two scenes that redirect to each other would never end.
+Throw inside `TransitionDataBase.LoadSceneState` to redirect the transition to a different scene. Only valid in `LoadNextSceneStatePhase` (`CanTransitionIntercept = true`). Throwing in any other phase is a developer error and is reported as `InvalidOperationException`. Two scenes that redirect to each other never end.
 
 ```csharp
 public LHSceneInterceptException(TransitionDataBase redirectTo)
@@ -500,10 +500,6 @@ Fixes the scene the Editor enters Play Mode from. Applied by the internal `PlayM
 | `enablePlayModeStartScene` | Default off. When off, Play Mode starts from the open scene as usual, and a start scene that the project or another tool set with `EditorSceneManager.playModeStartScene` is left as it is |
 | `startScene` | The scene Play Mode starts from. Enabled with no start scene logs an error and Play Mode starts from the open scene |
 | `excludedScenes` | Scenes played on their own (benchmarks, sandboxes). While one of them is the active scene, Play Mode starts from it |
-
-### PlayModeCompileGuard
-**File:** `Lighthouse/Editor/Scripts/PostProcess/PlayModeStart/PlayModeCompileGuard.cs` (internal, enabled by `enablePlayModeCompileGuard` of `PlayModeStartSceneSettings`, off by default)  
-While domain reload on entering Play Mode is disabled, cancels entering Play Mode when scripts are compiling or start compiling during the entry, and logs an error. Wait for the compilation to finish, then enter Play Mode again. Does nothing with domain reload enabled.
 
 ---
 

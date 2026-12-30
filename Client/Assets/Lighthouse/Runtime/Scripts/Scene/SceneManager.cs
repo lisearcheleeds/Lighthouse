@@ -17,12 +17,6 @@ namespace Lighthouse.Scene
     /// </summary>
     public sealed class SceneManager : ISceneManager, ISceneHistory, IDisposable
     {
-        // A scene that waits longer than this while it is left in a reboot is destroyed as it is.
-        static readonly TimeSpan RebootLeaveTimeLimit = TimeSpan.FromSeconds(5);
-
-        // More redirects in a row than this do not end, for example when two scenes redirect to each other.
-        const int RedirectLimit = 10;
-
         sealed class HistoryEntry
         {
             public SceneHistoryEntryId Id { get; }
@@ -216,8 +210,7 @@ namespace Lighthouse.Scene
             TransitionDirectionType transitionDirectionType,
             TransitionType transitionType,
             MainSceneId backMainSceneId,
-            CancellationToken cancelToken,
-            int redirectCount = 0)
+            CancellationToken cancelToken)
         {
             var nextTransitionData = nextEntry.TransitionData;
 
@@ -297,22 +290,13 @@ namespace Lighthouse.Scene
                     removedEntryIds.Add(nextEntry.Id);
                 }
 
-                if (redirectCount == RedirectLimit)
-                {
-                    throw new InvalidOperationException(
-                        $"[SceneManager] LoadSceneState has redirected more than {RedirectLimit} times in a row, " +
-                        $"the last time from '{nextTransitionData.MainSceneId}' to '{interceptRedirect.MainSceneId}'. " +
-                        "Check that these scenes do not redirect to each other.");
-                }
-
                 // Belongs to this transition. So it goes on also when a reboot has been requested in the meantime, which waits for its end.
                 await TransitionSceneCore(
                     new HistoryEntry(IssueEntryId(), interceptRedirect),
                     TransitionDirectionType.Forward,
                     TransitionType.Auto,
                     null,
-                    cancelToken,
-                    redirectCount + 1);
+                    cancelToken);
                 return;
             }
 
@@ -400,7 +384,7 @@ namespace Lighthouse.Scene
             await beforeLeave();
 
             // There is no way back from here, so nothing below throws because of a scene.
-            await RebootSequence.Leave(mainScenes, moduleScenes, context, RebootLeaveTimeLimit, transitionCancellationToken);
+            await RebootSequence.Leave(mainScenes, moduleScenes, context, transitionCancellationToken);
             await mainSceneManager.PreReboot();
             await moduleSceneManager.PreReboot();
 

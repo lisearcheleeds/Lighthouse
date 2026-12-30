@@ -18,7 +18,6 @@
   - [启动与重启](#启动与重启)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode 起始场景（仅限编辑器）](#play-mode-起始场景仅限编辑器)
-  - [进入 Play Mode 时的编译保护（仅限编辑器）](#进入-play-mode-时的编译保护仅限编辑器)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [调用失败时](#调用失败时)
@@ -289,7 +288,7 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 
 拦截仅在 `LoadNextSceneStatePhase` 执行期间有效。在其他阶段抛出会导致 `InvalidOperationException`。
 
-重定向到的场景也可以再次重定向。连续超过 10 次时，过渡会以 `InvalidOperationException` 失败，因为互相重定向的场景永远不会结束。
+重定向到的场景也可以再次重定向。请不要让两个场景互相重定向，否则过渡永远不会结束。
 
 ---
 
@@ -384,7 +383,7 @@ await applicationLauncher.Reboot();               // 返回标题画面、过渡
 - `Reboot()` 会等待场景过渡完成，因此不要在 `OnEnter` 等场景过渡处理内部 await 它（请用 `Forget()` 调用）。
 - 从调用 `Reboot()` 到 Launcher 场景加载完成为止，输入会被阻止，新的过渡会被拒绝。在 `OnPreReboot` 中也不能进行过渡。在那里等待用户操作的对话框，请将 `IsSystem` 设为 `true`。
 - 尚未完全进入的场景不会被保存。只要调用过场景的 `OnEnter`，即使它失败了，也会调用该场景的 `OnLeave`。
-- 场景在保存或离开时抛出异常，会输出到日志并继续重启。`OnLeave` 和 `OnUnload` 合计最多等待 5 秒。`SaveSceneState` 没有时间上限，因此在其中进行通信时请自行设置时限。
+- 场景在保存或离开时抛出异常，会输出到日志并继续重启。重启会一直等到 `SaveSceneState`、`OnLeave` 和 `OnUnload` 结束，因此在其中等待服务器通信等操作时，请自行设置时限。
 - `OnPreReboot` 抛出异常时，重启就此结束，画面上的场景保持不变。传给 `Reboot()` 的 `CancellationToken` 也只能在 `OnPreReboot` 结束之前停止重启，之后会被忽略。
 - 在场景过渡过程中调用 `ISceneManager.PreReboot()` 会抛出 `InvalidOperationException`。
 
@@ -438,15 +437,6 @@ public class BattleScene : CanvasMainSceneBase<BattleScene.BattleTransitionData>
 - `startScene`：Play Mode 的起始场景。启用但未设置起始场景时，会作为错误输出日志，并从当前打开的场景开始 Play Mode。
 - `excludedScenes`：用于单独运行的场景（基准测试、沙盒等）。当其中之一为活动场景时，从该场景开始 Play Mode。
 - 在 Unity Test Framework 的测试运行期间不会切换起始场景。Test Framework 是可选引用（`versionDefines`），没有它时仅通过 PlayMode 测试用场景（`Assets/InitTestScene*`）进行检测。
-
----
-
-### 进入 Play Mode 时的编译保护（仅限编辑器）
-
-如果禁用了进入 Play Mode 时的域重新加载（Enter Play Mode Options），当脚本编译插入到进入过程中时，域会在中途重新加载，首个场景会在注入之前运行。例如，切换分支后立即按下 Play 就会发生。在 `PlayModeStartSceneSettings` 中开启 **Enable Play Mode Compile Guard** 后，此时会取消进入 Play Mode，并输出错误日志。默认关闭。
-
-- 请等待编译结束后，再次进入 Play Mode
-- 启用域重新加载时，它不做任何事
 
 ---
 

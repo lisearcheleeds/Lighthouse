@@ -20,25 +20,19 @@ namespace Lighthouse.Scene
         {
             foreach (var scene in mainScenes.Where(x => x.IsEntered))
             {
-                await Call(scene, nameof(scene.SaveSceneState), scene.SaveSceneState, cancelToken, cancelToken);
+                await Call(scene, nameof(scene.SaveSceneState), scene.SaveSceneState, cancelToken);
             }
         }
 
         /// <summary>
         /// Calls OnLeave of the scenes that were entered and not left yet, and OnUnload of all scenes, in the order of an Exclusive transition.
-        /// All calls share the time limit. When it is over, the calls that are left are made without waiting for their end.
         /// </summary>
         public static async UniTask Leave(
             IReadOnlyList<MainSceneBase> mainScenes,
             IReadOnlyList<ModuleSceneBase> moduleScenes,
             ISceneTransitionContext context,
-            TimeSpan timeLimit,
             CancellationToken cancelToken)
         {
-            using var waitCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
-            using var timer = waitCancellationTokenSource.CancelAfterSlim(timeLimit, DelayType.Realtime);
-            var waitCancelToken = waitCancellationTokenSource.Token;
-
             await CallAll(mainScenes.Where(x => x.NeedsLeave), "OnLeave", (scene, token) => scene.Leave(context, token));
             await CallAll(moduleScenes.Where(x => x.NeedsLeave), "OnLeave", (scene, token) => scene.Leave(context, token));
             await CallAll(mainScenes, "OnUnload", (scene, _) => scene.OnUnload());
@@ -46,7 +40,7 @@ namespace Lighthouse.Scene
 
             UniTask CallAll(IEnumerable<SceneBase.SceneBase> scenes, string hookName, Func<SceneBase.SceneBase, CancellationToken, UniTask> hook)
             {
-                return UniTask.WhenAll(scenes.Select(scene => Call(scene, hookName, token => hook(scene, token), waitCancelToken, cancelToken)));
+                return UniTask.WhenAll(scenes.Select(scene => Call(scene, hookName, token => hook(scene, token), cancelToken)));
             }
         }
 
@@ -54,23 +48,18 @@ namespace Lighthouse.Scene
             SceneBase.SceneBase scene,
             string hookName,
             Func<CancellationToken, UniTask> hook,
-            CancellationToken waitCancelToken,
             CancellationToken cancelToken)
         {
             cancelToken.ThrowIfCancellationRequested();
             try
             {
-                var call = hook(waitCancelToken);
-                await (call.Status.IsCompleted() ? call : call.AttachExternalCancellation(waitCancelToken));
+                var call = hook(cancelToken);
+                await (call.Status.IsCompleted() ? call : call.AttachExternalCancellation(cancelToken));
             }
             catch (Exception) when (cancelToken.IsCancellationRequested)
             {
                 // The application ends, and the scenes with it.
                 throw new OperationCanceledException(cancelToken);
-            }
-            catch (OperationCanceledException) when (waitCancelToken.IsCancellationRequested)
-            {
-                LHLogger.LogError($"[RebootSequence] {scene.GetType().Name}.{hookName} did not end in time. The reboot goes on without waiting for it.");
             }
             catch (Exception e)
             {

@@ -148,32 +148,20 @@ namespace Lighthouse.Tests.PlayMode
         });
 
         [UnityTest]
-        public IEnumerator Reboot_DoesNotWaitForeverForAScene() => UniTask.ToCoroutine(async () =>
+        public IEnumerator Reboot_WaitsForOnLeave() => UniTask.ToCoroutine(async () =>
         {
             await LaunchAndGoTo(Home);
-            AfterCall = call => call == "Home.OnLeave" ? UniTask.Never(CancellationToken.None) : UniTask.CompletedTask;
+            var isLeaving = true;
+            AfterCall = call => call == "Home.OnLeave" ? UniTask.WaitWhile(() => isLeaving) : UniTask.CompletedTask;
 
-            // The other scenes get their calls after that, but there is no time left for them.
-            foreach (var call in RebootCalls.Skip(1))
-            {
-                LogAssert.Expect(LogType.Error, new Regex($"{call.Split('.')[1]} did not end in time"));
-            }
+            var rebooting = launcher.Reboot();
+            await UniTask.DelayFrame(10);
 
-            // The game may be paused.
-            Time.timeScale = 0;
-            var startTime = Time.realtimeSinceStartup;
-            try
-            {
-                await launcher.Reboot();
-            }
-            finally
-            {
-                Time.timeScale = 1;
-            }
+            CollectionAssert.Contains(Calls, "Home.OnLeave");
+            CollectionAssert.DoesNotContain(Calls, "Home.OnUnload");
+            isLeaving = false;
+            await rebooting;
 
-            // The limit is 5 seconds.
-            Assert.Less(Time.realtimeSinceStartup - startTime, 10);
-            CollectionAssert.IsSubsetOf(RebootCalls, Calls);
             await AssertStartedAgain();
         });
 

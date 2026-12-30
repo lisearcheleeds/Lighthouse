@@ -61,7 +61,6 @@ namespace Lighthouse.Tests.EditMode
             try
             {
                 Assert.IsFalse(playModeSettings.EnablePlayModeStartScene);
-                Assert.IsFalse(playModeSettings.EnablePlayModeCompileGuard);
             }
             finally
             {

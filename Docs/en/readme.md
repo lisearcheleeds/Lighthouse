@@ -18,7 +18,6 @@
   - [Launch and Reboot](#launch-and-reboot)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode Start Scene (Editor only)](#play-mode-start-scene-editor-only)
-  - [Play Mode Compile Guard (Editor only)](#play-mode-compile-guard-editor-only)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [When a Call Fails](#when-a-call-fails)
@@ -289,7 +288,7 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 
 Interception is only valid during `LoadNextSceneStatePhase`. Throwing in any other phase results in an `InvalidOperationException`.
 
-The scene that it redirects to can redirect again. After more than 10 redirects in a row, the transition fails with an `InvalidOperationException`: two scenes that redirect to each other would never end.
+The scene that it redirects to can redirect again. Do not let two scenes redirect to each other, because the transition would never end.
 
 ---
 
@@ -384,7 +383,7 @@ await applicationLauncher.Reboot();               // returning to the title, aft
 - `Reboot()` waits for the scene transition to complete, so do not await it from inside scene transition processing such as `OnEnter` (call it with `Forget()`).
 - From the call of `Reboot()` until the Launcher scene is loaded, the input is blocked and new transitions are refused, also inside `OnPreReboot`. A dialog that waits for the user there needs `IsSystem` set to `true`.
 - A scene that has not been entered completely is not saved. A scene whose `OnEnter` was called gets its `OnLeave`, even when `OnEnter` failed.
-- When a scene throws while it is saved or left, the exception is logged and the reboot goes on. It waits at most 5 seconds in total for `OnLeave` and `OnUnload`. There is no limit for `SaveSceneState`, so set your own time limit when you communicate with a server there.
+- When a scene throws while it is saved or left, the exception is logged and the reboot goes on. It waits for the end of `SaveSceneState`, `OnLeave` and `OnUnload` without a limit, so set your own time limit when you wait for a server there, for example.
 - When `OnPreReboot` throws, the reboot ends there and the scene on screen stays. The `CancellationToken` passed to `Reboot()` can also stop the reboot only until `OnPreReboot` has ended. After that it is ignored.
 - `ISceneManager.PreReboot()` throws `InvalidOperationException` when called during a scene transition.
 
@@ -438,15 +437,6 @@ Entering Play Mode from an arbitrary open scene (for example a module scene) bui
 - `startScene`: the scene Play Mode starts from. Enabled with no start scene is reported as an error and Play Mode starts from the open scene.
 - `excludedScenes`: scenes meant to be played on their own (benchmarks, sandboxes). While one of them is the active scene, Play Mode starts from it.
 - During a Unity Test Framework run the start scene is never redirected. The Test Framework is an optional reference (`versionDefines`); without it only the PlayMode test scene (`Assets/InitTestScene*`) is detected.
-
----
-
-### Play Mode Compile Guard (Editor only)
-
-With the domain reload on entering Play Mode disabled (Enter Play Mode Options), a script compilation that cuts into the entry reloads the domain halfway, and the first scene runs before its injection. This happens when you press Play right after switching branches, for example. Turn on **Enable Play Mode Compile Guard** in `PlayModeStartSceneSettings` to cancel entering Play Mode in that case, with an error in the log. It is off by default.
-
-- Wait for the compilation to finish, then enter Play Mode again
-- With domain reload enabled the guard does nothing
 
 ---
 

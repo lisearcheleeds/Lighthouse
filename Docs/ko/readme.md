@@ -18,7 +18,6 @@
   - [실행과 재시작](#실행과-재시작)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode 시작 씬 (에디터 전용)](#play-mode-시작-씬-에디터-전용)
-  - [Play Mode 진입 시의 컴파일 감시 (에디터 전용)](#play-mode-진입-시의-컴파일-감시-에디터-전용)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [호출이 실패했을 때](#호출이-실패했을-때)
@@ -289,7 +288,7 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 
 인터셉트는 `LoadNextSceneStatePhase` 실행 중에만 유효합니다. 다른 페이즈에서 throw하면 `InvalidOperationException`이 됩니다.
 
-리다이렉트된 씬도 다시 리다이렉트할 수 있습니다. 10회를 넘게 이어지면 전환은 `InvalidOperationException`으로 실패합니다. 서로 리다이렉트하는 씬이 있으면 끝나지 않기 때문입니다.
+리다이렉트된 씬도 다시 리다이렉트할 수 있습니다. 두 씬이 서로 리다이렉트하면 전환이 끝나지 않으므로 피하세요.
 
 ---
 
@@ -384,7 +383,7 @@ await applicationLauncher.Reboot();               // 타이틀로 돌아갈 때,
 - `Reboot()`는 씬 전환 완료를 기다리므로 `OnEnter` 등 씬 전환 처리 안에서 await하지 마세요(`Forget()`으로 호출합니다).
 - `Reboot()`를 호출한 때부터 Launcher 씬이 로드될 때까지 입력이 막히고 새 전환은 거부됩니다. `OnPreReboot` 안에서도 전환할 수 없습니다. 거기서 사용자의 조작을 기다리는 다이얼로그는 `IsSystem`을 `true`로 설정하세요.
 - 진입이 끝나지 않은 씬은 저장하지 않습니다. `OnEnter`가 호출된 씬에는 `OnEnter`가 실패했더라도 `OnLeave`를 호출합니다.
-- 저장이나 이탈 도중에 씬이 예외를 던져도 로그를 남기고 재시작을 계속합니다. `OnLeave`와 `OnUnload`는 합쳐서 최대 5초까지 기다립니다. `SaveSceneState`에는 제한이 없으므로 통신을 할 때는 직접 시간 제한을 두세요.
+- 저장이나 이탈 도중에 씬이 예외를 던져도 로그를 남기고 재시작을 계속합니다. `SaveSceneState`, `OnLeave`, `OnUnload`는 끝날 때까지 기다립니다. 서버와의 통신 등을 기다릴 때는 직접 시간 제한을 두세요.
 - `OnPreReboot`가 예외를 던지면 재시작은 거기서 끝나고 화면에 있는 씬은 그대로 남습니다. `Reboot()`에 전달한 `CancellationToken`으로 멈출 수 있는 것도 `OnPreReboot`가 끝날 때까지입니다. 그 뒤에는 무시됩니다.
 - `ISceneManager.PreReboot()`는 씬 전환 중에 호출하면 `InvalidOperationException`이 발생합니다.
 
@@ -438,15 +437,6 @@ UI용 카메라는 [세팅 가이드의 Step 1](./setup/step1.md)처럼 **Render
 - `startScene`: Play Mode를 시작할 씬. 활성화되어 있는데 시작 씬이 설정되지 않은 경우 오류로 로그에 출력하고, 열린 씬에서 Play Mode를 시작합니다.
 - `excludedScenes`: 단독으로 재생하기 위한 씬(벤치마크, 샌드박스 등). 이 중 하나가 활성 씬일 때는 그 씬에서 Play Mode를 시작합니다.
 - Unity Test Framework의 테스트 실행 중에는 시작 씬을 바꾸지 않습니다. Test Framework는 선택적 참조(`versionDefines`)이며, 없으면 PlayMode 테스트용 씬(`Assets/InitTestScene*`)만으로 감지합니다.
-
----
-
-### Play Mode 진입 시의 컴파일 감시 (에디터 전용)
-
-Play Mode에 들어갈 때의 도메인 리로드를 비활성화한 경우(Enter Play Mode Options), 진입 도중에 스크립트 컴파일이 끼어들면 도메인이 도중에 다시 로드되어 첫 씬이 주입 전에 실행됩니다. 예를 들어 브랜치를 전환한 직후에 Play를 누르면 발생합니다. `PlayModeStartSceneSettings`의 **Enable Play Mode Compile Guard** 를 켜면 이때 Play Mode 진입을 취소하고 오류를 로그에 출력합니다. 기본값은 꺼짐입니다.
-
-- 컴파일이 끝나기를 기다린 후 다시 Play Mode에 들어가세요
-- 도메인 리로드가 활성화되어 있으면 아무것도 하지 않습니다
 
 ---
 

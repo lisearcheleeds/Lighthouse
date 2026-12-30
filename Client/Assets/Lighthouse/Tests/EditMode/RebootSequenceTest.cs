@@ -109,7 +109,7 @@ namespace Lighthouse.Tests.EditMode
             IReadOnlyList<ModuleSceneBase> moduleScenes,
             CancellationToken cancelToken = default)
         {
-            return RebootSequence.Leave(mainScenes, moduleScenes, CreateContext(), TimeSpan.FromSeconds(30), cancelToken);
+            return RebootSequence.Leave(mainScenes, moduleScenes, CreateContext(), cancelToken);
         }
 
         static ISceneTransitionContext CreateContext()

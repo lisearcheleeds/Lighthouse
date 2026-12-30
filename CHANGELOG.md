@@ -15,14 +15,13 @@ Projects with 1.1.0 can update without changes to their registration code. No pu
 - `TransitionScene` and `BackScene` throw an `OperationCanceledException` when the transition is canceled. They returned normally before. If you reboot on every exception, leave this one out. (#30)
 - The `CancellationToken` of the scene hooks is canceled when the app or the scope of `SceneManager` ends, and when another part of the transition fails. It was never canceled before. (#30, #39)
 - Requests that cannot start (during a transition or a reboot, to the scene on screen, with a `backMainSceneId` that is not in the history) throw the new `LHSceneTransitionRefusedException`. It derives from `InvalidOperationException`, so an existing `catch` still gets it. (#39)
-- More than 10 redirects of `LoadSceneState` in a row throw. (#43)
 - `OnLoad` is called in the frame in which Unity activates a scene. Other scenes of the group may still be loading. No camera of the group is on in the meantime, so the screen can stand still for longer than before. The [feature reference](https://github.com/lisearcheleeds/Lighthouse/blob/master/Docs/en/readme.md#scenecameramanager) describes how to show a loading screen in this time. (#43)
 - Mistakes in the setup, for example a scene that is not in the build or a group that is missing, throw an `InvalidOperationException` that says what to do. Some of them only logged an error. (#33)
 
 **Reboot** (#39)
 
 - The order is `SaveSceneState`, `OnPreReboot`, `OnLeave` and `OnUnload`, Launcher scene, `OnLaunch`. Until 1.1.0, `SaveSceneState` came after `OnPreReboot`, and `OnLeave` and `OnUnload` were not called. In a reboot, `context.SceneTransitionDiff.NextMainSceneId` is `null` in these two.
-- What a scene throws is logged, and the reboot goes on. It waits at most 5 seconds in total for `OnLeave` and `OnUnload`.
+- What a scene throws is logged, and the reboot goes on. It waits until `OnLeave` and `OnUnload` have ended, like a transition.
 - A scene whose `OnEnter` has not completed is not saved.
 - The `CancellationToken` of `Reboot()` counts until `OnPreReboot` has ended. After that it is ignored.
 - Transitions and buttons are blocked from the call of `Reboot()` on. A dialog that waits for the user in `OnPreReboot` needs `IsSystem`.
@@ -67,7 +66,6 @@ Projects with 1.1.0 can update without changes to their registration code. No pu
 
 - `IInputBlocker.IsBlocked`, and a constructor of `InputLayerController` that stops the layers while the input is blocked. If you have your own `IInputBlocker`, implement `IsBlocked` before you use it. (#42)
 - `IInputLayerController.PushLayer` with a priority: the layer stays above the others, whatever is pushed later. (#42)
-- **Enable Play Mode Compile Guard** in `PlayModeStartSceneSettings`: with domain reload disabled, Play Mode does not start while scripts are compiling. Otherwise the first scene can run without its injected objects. It is off by default. (#31, issue #26)
 - The TextTable window keeps unsaved edits when scripts are reloaded, in Play Mode and when it is closed, and asks before it overwrites the change of somebody else. (#35)
 - **Check Missing** looks at every language. (#35)
 - The script generators ask before they overwrite files. (#43)

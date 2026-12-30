@@ -18,7 +18,6 @@
   - [起動と再起動](#起動と再起動)
   - [SceneCameraManager](#scenecameramanager)
   - [Play Mode の開始シーン（エディター専用）](#play-mode-の開始シーンエディター専用)
-  - [Play Mode 開始時のコンパイルの見張り（エディター専用）](#play-mode-開始時のコンパイルの見張りエディター専用)
 - [ScreenStack](#screenstack)
   - [IScreenStackModule API](#iscreenstackmodule-api)
   - [呼び出しが失敗したとき](#呼び出しが失敗したとき)
@@ -289,7 +288,7 @@ public override async UniTask LoadSceneState(TransitionDirectionType dir, Cancel
 
 インターセプトは `LoadNextSceneStatePhase` の実行中のみ有効です。他のフェーズでスローした場合は `InvalidOperationException` になります。
 
-リダイレクト先のシーンも、さらにリダイレクトできます。10 回を超えて続くと、遷移は `InvalidOperationException` で失敗します。互いにリダイレクトし合うシーンがあると、いつまでも終わらないためです。
+リダイレクト先のシーンも、さらにリダイレクトできます。2 つのシーンが互いにリダイレクトし合うと、遷移がいつまでも終わらないので避けてください。
 
 ---
 
@@ -384,7 +383,7 @@ await applicationLauncher.Reboot();               // タイトルへ戻る、遷
 - `Reboot()` はシーン遷移の完了を待つため、`OnEnter` などシーン遷移の処理の中から await しないでください（`Forget()` で呼びます）。
 - `Reboot()` を呼んでから Launcher シーンを読み込むまでの間は、入力が止まり、新しい遷移は断られます。`OnPreReboot` の中でも遷移はできません。そこで操作を待つダイアログは、`IsSystem` を `true` にしてください。
 - 入場が終わっていないシーンは保存しません。`OnEnter` が呼ばれたシーンには、`OnEnter` が失敗していても `OnLeave` を呼びます。
-- 保存や離脱の途中でシーンが例外を投げても、ログに出して再起動を続けます。`OnLeave` と `OnUnload` を待つのは、合わせて 5 秒までです。`SaveSceneState` には上限がないので、通信をするときは自分で時間の上限を付けてください。
+- 保存や離脱の途中でシーンが例外を投げても、ログに出して再起動を続けます。`SaveSceneState`、`OnLeave`、`OnUnload` は、終わるまで待ちます。サーバーとの通信などを待つときは、自分で時間の上限を付けてください。
 - `OnPreReboot` が例外を投げると、再起動はそこで終わり、表示中のシーンはそのまま残ります。`Reboot()` に渡した `CancellationToken` で止められるのも、`OnPreReboot` が終わるまでです。その後は無視します。
 - `ISceneManager.PreReboot()` はシーン遷移中に呼ぶと `InvalidOperationException` になります。
 
@@ -438,15 +437,6 @@ UI 用カメラは、[セットアップガイドの Step 1](./setup/step1.md) �
 - `startScene`: Play Mode を開始するシーン。有効なのに開始シーンが未設定の場合はエラーとしてログに出し、開いているシーンから Play Mode を開始します。
 - `excludedScenes`: 単体で再生するためのシーン（ベンチマーク、サンドボックスなど）。いずれかがアクティブシーンのときは、そのシーンから Play Mode を開始します。
 - Unity Test Framework のテスト実行中は開始シーンを切り替えません。Test Framework は任意の参照（`versionDefines`）で、無い場合は PlayMode テスト用のシーン（`Assets/InitTestScene*`）だけで検出します。
-
----
-
-### Play Mode 開始時のコンパイルの見張り（エディター専用）
-
-Play Mode に入るときのドメインリロードを無効にしていると（Enter Play Mode Options）、開始処理にスクリプトのコンパイルが割り込むとドメインが作り直され、依存性が注入される前に最初のシーンが動いてしまいます。たとえば、ブランチを切り替えた直後に Play を押すと起きます。`PlayModeStartSceneSettings` の **Enable Play Mode Compile Guard** をオンにすると、このとき Play Mode に入るのを取り消し、エラーをログに出します。既定ではオフです。
-
-- コンパイルが終わるのを待ってから、もう一度 Play Mode に入ってください
-- ドメインリロードが有効なときは何もしません
 
 ---
 

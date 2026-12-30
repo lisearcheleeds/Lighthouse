@@ -38,6 +38,7 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
 
         static readonly List<string> Calls = new();
         static string dialogOfNextScene;
+        static Action onSetupOfNextScene;
         static Exception exceptionOfNextScene;
         static string dialogThatNeverEnds;
 
@@ -51,6 +52,7 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
         {
             Calls.Clear();
             dialogOfNextScene = null;
+            onSetupOfNextScene = null;
             exceptionOfNextScene = null;
             dialogThatNeverEnds = null;
             groups = CreateGroups(true);
@@ -150,6 +152,19 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
 
             AssertOrder("Home.OnEnter", "B.PlayOutAnimation", "B.Dispose", "A.OnInitialize", "A.PlayInAnimation");
             AssertOrder("Home.InAnimation", "B.Dispose");
+        });
+
+        // For example a message about a lost connection. So the input layer of the scene can be pushed after the one of the dialog.
+        [UnityTest]
+        public IEnumerator DialogOpenedBeforeTheNextSceneIsEntered_Stays([Values(TransitionType.Exclusive, TransitionType.Cross)] TransitionType transitionType) => UniTask.ToCoroutine(async () =>
+        {
+            await sceneManager.TransitionScene(new TransitionData(Home));
+            onSetupOfNextScene = () => screenStackModule.Open(new DialogData("A")).Forget();
+
+            await sceneManager.TransitionScene(new TransitionData(Shop), transitionType);
+
+            AssertOrder("A.OnEnter", "Shop.OnEnter");
+            await AssertDialogs("| A");
         });
 
         [UnityTest]
@@ -337,6 +352,12 @@ namespace LighthouseExtends.ScreenStack.Tests.PlayMode
 
             [Inject]
             public IScreenStackModule ScreenStackModule { get; private set; }
+
+            protected override UniTask OnSetup()
+            {
+                onSetupOfNextScene?.Invoke();
+                return base.OnSetup();
+            }
 
             protected override async UniTask OnEnter(TransitionData transitionData, ISceneTransitionContext context, CancellationToken cancelToken)
             {
