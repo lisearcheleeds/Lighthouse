@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
@@ -11,26 +10,14 @@ namespace LighthouseExtends.TextTable.Editor
     /// </summary>
     static class TextTableDialog
     {
-        /// <summary>
-        /// Takes the title of a dialog and returns the number of the button. A test sets this, because a dialog waits for a user.
-        /// </summary>
-        public static Func<string, int> answer;
-
         public static void Tell(string title, string message)
         {
-            if (answer != null)
-            {
-                answer(title);
-            }
-            else
-            {
-                EditorUtility.DisplayDialog(title, message, "OK");
-            }
+            EditorUtility.DisplayDialog(title, message, "OK");
         }
 
         public static bool Confirm(string title, string message, string ok)
         {
-            return answer != null ? answer(title) == 0 : EditorUtility.DisplayDialog(title, message, ok, "Cancel");
+            return EditorUtility.DisplayDialog(title, message, ok, "Cancel");
         }
 
         /// <summary>
@@ -38,7 +25,7 @@ namespace LighthouseExtends.TextTable.Editor
         /// </summary>
         public static int Choose(string title, string message, string ok, string alternative)
         {
-            return answer != null ? answer(title) : EditorUtility.DisplayDialogComplex(title, message, ok, "Cancel", alternative);
+            return EditorUtility.DisplayDialogComplex(title, message, ok, "Cancel", alternative);
         }
 
         /// <summary>
@@ -65,7 +52,7 @@ namespace LighthouseExtends.TextTable.Editor
         /// </summary>
         public static bool TrySaveOpenScenes()
         {
-            return answer != null ? answer("Save Open Scenes") == 0 : EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo();
+            return EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo();
         }
     }
 }

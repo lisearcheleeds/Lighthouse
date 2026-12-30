@@ -59,8 +59,6 @@ namespace LighthouseExtends.TextTable.Editor
         string tableLoadError;
         Vector2 tableScroll;
 
-        internal TextTableEditorSession Session => session;
-
         IReadOnlyList<string> Languages => session.Document.Languages;
         string TableFolder => settings != null ? settings.AbsoluteTextTableFolderPath : string.Empty;
 
@@ -88,7 +86,7 @@ namespace LighthouseExtends.TextTable.Editor
             base.DiscardChanges();
         }
 
-        internal void OnEnable()
+        void OnEnable()
         {
             saveChangesMessage = "The TextTable window has unsaved changes.";
             EditorApplication.projectChanged += RefreshAssetList;
@@ -106,7 +104,7 @@ namespace LighthouseExtends.TextTable.Editor
             LoadTable(() => session.Document.Load(TableFolder));
         }
 
-        internal void OnDisable()
+        void OnDisable()
         {
             // The changes are not a serialized field of the window. They would become a part of the window layouts,
             // and come back when the user loads such a layout later, maybe in another project.
@@ -769,7 +767,7 @@ namespace LighthouseExtends.TextTable.Editor
             }
         }
 
-        internal void SwitchToLHTextMeshProViewAndFocus(TextKeyRow row)
+        void SwitchToLHTextMeshProViewAndFocus(TextKeyRow row)
         {
             var rowIndex = session.Rows.IndexOf(row);
             if (rowIndex < 0)
@@ -855,7 +853,7 @@ namespace LighthouseExtends.TextTable.Editor
         // Globalize / Localize
         // ─────────────────────────────────────────────────────────────────
 
-        internal void GlobalizeKey(string key)
+        void GlobalizeKey(string key)
         {
             var otherScopes = session.Document.GetScopes(key)
                 .Except(new[] { TextTableDocument.GlobalScope, session.Entry.tsvBaseName }, TextTableNameComparer.Names)
@@ -937,7 +935,7 @@ namespace LighthouseExtends.TextTable.Editor
             DuplicateKeysWindow.Show(duplicates);
         }
 
-        internal void CheckMissingTexts()
+        void CheckMissingTexts()
         {
             if (!TryReadFilesForCheck())
             {
@@ -970,7 +968,7 @@ namespace LighthouseExtends.TextTable.Editor
             }
         }
 
-        internal List<MissingText.Reference> ReadTextKeys(IReadOnlyList<AssetEntry> entries, out List<string> unreadableAssets)
+        List<MissingText.Reference> ReadTextKeys(IReadOnlyList<AssetEntry> entries, out List<string> unreadableAssets)
         {
             var references = new List<MissingText.Reference>();
             unreadableAssets = new List<string>();
@@ -1022,7 +1020,7 @@ namespace LighthouseExtends.TextTable.Editor
         // Data management
         // ─────────────────────────────────────────────────────────────────
 
-        internal bool TryChangeSettings(TextTableEditorSettings next)
+        bool TryChangeSettings(TextTableEditorSettings next)
         {
             if (!TryLeaveChanges())
             {
@@ -1039,7 +1037,7 @@ namespace LighthouseExtends.TextTable.Editor
             return true;
         }
 
-        internal bool TrySelectAsset(AssetEntry entry)
+        bool TrySelectAsset(AssetEntry entry)
         {
             if (!TryLeaveChanges() || !TryOpenScene(entry))
             {
@@ -1089,7 +1087,7 @@ namespace LighthouseExtends.TextTable.Editor
             return choice == 0 ? Save() : choice == 2;
         }
 
-        internal bool Save()
+        bool Save()
         {
             string error;
             while (!TrySave(out error) && 0 < session.Document.Conflicts.Count)
@@ -1169,7 +1167,7 @@ namespace LighthouseExtends.TextTable.Editor
             });
         }
 
-        internal void AddLanguage(string langCode)
+        void AddLanguage(string langCode)
         {
             if (settings == null)
             {
@@ -1297,7 +1295,7 @@ namespace LighthouseExtends.TextTable.Editor
         // Asset discovery
         // ─────────────────────────────────────────────────────────────────
 
-        internal void RefreshAssetList()
+        void RefreshAssetList()
         {
             assetListError = null;
             try

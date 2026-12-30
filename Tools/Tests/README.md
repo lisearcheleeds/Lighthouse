@@ -9,7 +9,7 @@ FILTER=ScreenStackManager Tools/Tests/run-tests.sh         # only tests whose fu
 ```
 
 It runs on macOS and in Git Bash on Windows. Unity must be installed and activated, and `Client` must not be open in the editor.
-Some tests open an editor window for a moment, and some look at what a camera has rendered, so a graphics device is needed.
+Some tests look at what a camera has rendered, so a graphics device is needed. No test opens a window.
 
 | Variable | Meaning | Default |
 |---|---|---|
